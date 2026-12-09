@@ -2099,7 +2099,7 @@ export default function Lab() {
      the add would be thrown away with the node it was on. And the panel only
      exists on the horizontal timeline, so a lane row also navigates there —
      locating a lane on a view that has no lanes is not locating anything. */
-  const flashLayer = useCallback((id: string) => {
+  const flashLayer = useCallback((id: string, scroll = true) => {
     // AND A CLOSED PANEL HAS NO ROWS AT ALL. "Locate it in the panel" has to
     // put the panel back first, or the loop below spends 40 frames looking for
     // a row with no height and gives up without a word — which is exactly what
@@ -2115,7 +2115,8 @@ export default function Lab() {
     const g = Layers.groupOf(id);
     if (g && g.collapsed && !Layers.visible(id)) Layers.collapse(g.id);
     const find = () => document.querySelector(`.tl-lrow[data-lid="${CSS.escape(id)}"]`) as HTMLElement | null;
-    const bring = () => { const r = find(); if (r) r.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+    // `scroll` false: a landing's centreMark owns the sheet (see goToSubject).
+    const bring = () => { const r = find(); if (r && scroll) r.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
     let tries = 0;
     const tick = () => {
       const row = find();
@@ -2351,7 +2352,14 @@ export default function Lab() {
     // case flashLayer never covered, and the case the founder hit.
     if (to === 'zoom') centreMark(id);
     if (moved && plan.layer) {
-      flashLayer(plan.layer);                          // …and locate the lane it took
+      // …and locate the lane it took. ON THE ZOOM VIEW THE FLASH DOES NOT SCROLL:
+      // the mark's row IS that lane's row, and centreMark is already bringing it
+      // in. Two scrollers raced here — flashLayer's smooth scrollIntoView was
+      // still gliding when centreMark's first tick wrote, centreMark read the
+      // glide as the reader's own hand and stood down, and the landing stopped
+      // wherever the glide did (a temporary Europe · Wars lane, 900px down,
+      // never reached the window).
+      flashLayer(plan.layer, to !== 'zoom');
       setNotice({ text: didLine(plan), n: ++noticeN });
     } else setNotice(null);                            // nothing changed, nothing to say
   }, [go, flashLayer, centreMark]);
