@@ -1674,7 +1674,7 @@ body.tl-dragging { cursor: grabbing; }
    of the same 30px header — which is the one gesture in this frame a reader has
    to be able to reach on a phone, because on a phone a panel is a sheet over the
    canvas and folding it is how you get the canvas back. The painted control
-   stays 24px: the header is 30px tall and a 36px button inside it would push the
+   stays 20px (§9): the header is 24px (34px as a phone sheet) and a 36px button inside it would push the
    header, and the header's height is what makes a folded panel read as a chip.
    So it grows a hit area instead, the same trick and the same reasoning as the
    layers switch above — 44px of target, zero pixels of layout. */
@@ -1698,4 +1698,74 @@ body.tl-dragging { cursor: grabbing; }
    smaller loss than a rail that does not fit. */
 @media (pointer: coarse) {
   .tl-field--cmdk .tl-kbd { display: none; }
+}
+
+/* ── 9. READING AND CONTROLS, ONE SIZE DOWN ───────────────────────────────────
+   "Reading, Controls seem too big."
+
+   They were sized as the app's primary surface — 264px of glass, 13px prose,
+   32px buttons and 28px chips, the same density as the rail — and they are not
+   the primary surface: the drawing is. Every view floats them over its canvas,
+   so every pixel they hold is a pixel of Flow, of the map, of the timeline the
+   reader came for.
+
+   ONE RULE, TWO PANELS, EVERY VIEW. Both columns hold nothing else that needs
+   to stay big, so the step is taken on `.tl-col > .tl-panel` — Reading in the
+   left column, Controls (and the opened-on-purpose Related / In transit) in the
+   right — rather than view by view. The panel is ~26% narrower (264 → 196, and
+   232 → 172 in the 760–1023 band), and the SIZE TOKENS are redefined on the
+   panel itself rather than every control being restyled: .chip, .btn, .caption,
+   .tl-seg__item and the selects all read --tl-ctl / --tl-text-* already, so one
+   step down in the tokens is one step down in all of them, and #cubeChain's
+   row arithmetic (--tl-chip-h) follows by itself.
+
+   DESKTOP ONLY. Below 760 the panels are bottom sheets that span the screen,
+   so width is moot there; and control HEIGHTS only shrink under a fine pointer
+   — on a finger the tap floor tokens.css sets (36/32) still wins, because a
+   22px chip is a smaller panel for a mouse and a missed press for a thumb. */
+@media (min-width: 760px) {
+  :root { --tl-panel-w: 196px; }
+  .tl-col > .tl-panel {
+    --tl-text-2xs: 9px;
+    --tl-text-xs: 10px;
+    --tl-text-sm: 11px;
+    --tl-text-base: 12px;
+    --tl-text-prose: 12px;
+    --tl-group-pad: var(--tl-space-4);
+  }
+  .tl-col > .tl-panel .tl-panel__hd {
+    height: 24px;
+    gap: var(--tl-space-3);
+    padding: 0 var(--tl-space-1) 0 var(--tl-space-4);
+  }
+  .tl-col > .tl-panel .tl-panel__bd {
+    gap: var(--tl-space-4);
+    padding: var(--tl-space-4);
+  }
+  .tl-col > .tl-panel .caption { line-height: 1.4; }
+  .tl-col > .tl-panel :is(.chip, .tl-chip) { padding: 0 var(--tl-space-3); gap: var(--tl-space-2); }
+  .tl-col > .tl-panel :is(.chip, .tl-chip) .dot { width: 6px; height: 6px; }
+  .tl-col > .tl-panel :is(.btn, .tl-btn) { padding: 0 var(--tl-space-4); gap: var(--tl-space-2); }
+  .tl-col > .tl-panel .tl-btn svg { width: 11px; height: 11px; }
+  /* flow.ts writes the region chips' "only" tag with an inline 7px inset; the
+     chip around it just lost 2px a side, so the tag gives up the same. */
+  .tl-col > .tl-panel .chip .only { padding-left: 5px !important; }
+}
+@media (min-width: 760px) and (max-width: 1023px) {
+  :root { --tl-panel-w: 172px; }
+}
+@media (min-width: 760px) and (pointer: fine) {
+  .tl-col > .tl-panel { --tl-ctl: 26px; --tl-ctl-sm: 22px; }
+}
+/* The short-viewport density step (§ Responsive, max-height 820) writes its chip
+   and button heights as LITERALS — 25px and 28px — which would now be taller
+   than the compact defaults above. Restated one notch below them, so a short
+   screen is never the one place the panels grow back. */
+@media (min-width: 760px) and (max-height: 820px) and (pointer: fine) {
+  .tl-col > .tl-panel .tl-panel__bd {
+    --tl-chip-h: 20px;
+    gap: var(--tl-space-3);
+    padding: var(--tl-space-3) var(--tl-space-4);
+  }
+  .tl-col > .tl-panel .tl-panel__bd :is(.btn, .tl-btn) { height: 22px; }
 }

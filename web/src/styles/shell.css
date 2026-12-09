@@ -273,6 +273,44 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   background: var(--tl-ink);
 }
 
+/* THE THEME ROW — the moon's new home, and deliberately the quietest line in
+   the menu: a caps label in --tl-ink-3 and the app's own segmented control,
+   one notch smaller than a panel's. "Make light/dark mode selection more hidden
+   somehow." The checked member wears the seg's pressed plate; aria-checked is
+   the menuitemradio's state, so it is mapped onto the same look as aria-pressed
+   rather than inventing a fourth idea of "on". */
+.tl-menu__sep {
+  height: var(--tl-border);
+  margin: var(--tl-space-2) var(--tl-space-2);
+  background: var(--tl-rule-soft);
+}
+.tl-menu__theme {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tl-space-4);
+  min-height: var(--tl-tap);
+  padding: 0 var(--tl-space-2) 0 var(--tl-space-4);
+}
+.tl-menu__label {
+  font-size: var(--tl-text-2xs);
+  font-weight: var(--tl-w-semi);
+  letter-spacing: var(--tl-track-caps);
+  text-transform: uppercase;
+  color: var(--tl-ink-3);
+}
+.tl-menu__theme .tl-seg__item {
+  height: 20px;
+  padding: 0 var(--tl-space-3);
+  font-size: var(--tl-text-2xs);
+}
+.tl-menu__theme .tl-seg__item[aria-checked="true"] {
+  background: var(--tl-surface);
+  color: var(--tl-ink);
+  font-weight: var(--tl-w-semi);
+  box-shadow: inset 0 0 0 var(--tl-border) var(--tl-rule), 0 1px 1px rgba(0, 0, 0, .07);
+}
+
 .tl-rail__mid {
   display: flex;
   align-items: center;
