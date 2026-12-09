@@ -1,0 +1,214 @@
+/* =============================================================================
+   onboarding.css — the welcome card, the field-notes legend, the "?" ping.
+   Imported by components/Onboarding.tsx. Survey tokens only; no new colours.
+   ============================================================================= */
+
+/* ── Shared: the legend glyph ─────────────────────────────────────────────── */
+.tl-ob-glyph {
+  width: 32px; height: 20px;
+  flex: none;
+  display: block;
+  color: var(--tl-ink-2);
+  overflow: visible;
+}
+
+/* ── Field notes body: one line, a key, a move ───────────────────────────── */
+.tl-ob-gist {
+  font-size: var(--tl-text-md);
+  line-height: var(--tl-lh-ui);
+  color: var(--tl-ink);
+  text-wrap: pretty;
+}
+.tl-ob-legend {
+  list-style: none;
+  margin: 0; padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tl-ob-legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--tl-space-5);
+  padding: var(--tl-space-3) 0;
+  font-size: var(--tl-text-base);
+  line-height: var(--tl-lh-ui);
+  color: var(--tl-ink-2);
+}
+.tl-ob-legend li + li { border-top: var(--tl-border) solid var(--tl-rule-soft); }
+.tl-ob-act {
+  display: flex;
+  align-items: center;
+  gap: var(--tl-space-5);
+  margin: 0 calc(var(--tl-space-6) * -1);
+  padding: var(--tl-space-5) var(--tl-space-6);
+  background: var(--tl-surface-2);
+  border-top: var(--tl-border) solid var(--tl-rule-soft);
+  border-bottom: var(--tl-border) solid var(--tl-rule-soft);
+  font-size: var(--tl-text-base);
+  line-height: var(--tl-lh-ui);
+  color: var(--tl-ink-2);
+}
+.tl-ob-act .tl-ob-glyph { color: var(--tl-ink); }
+/* The act strip runs edge to edge; when it is the last thing in the body it
+   should sit on the popover's floor, not float above a 12px gutter. */
+.tl-pop__bd > .tl-ob-act:last-child { margin-bottom: calc(var(--tl-space-5) * -1); border-bottom: 0; }
+
+/* Header of the notes popover: title, then the two quiet controls. */
+.tl-pop__hd .tl-ob-basics {
+  height: var(--tl-tap);
+  padding: 0 var(--tl-space-4);
+  font-size: var(--tl-text-xs);
+  color: var(--tl-ink-3);
+}
+.tl-pop__hd .tl-ob-basics:hover { color: var(--tl-ink); }
+.tl-pop__hd .tl-pop__title { margin-top: 0; padding-top: 5px; }
+
+/* ── Welcome ──────────────────────────────────────────────────────────────── */
+.tl-ob {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  z-index: calc(var(--tl-z-pop) + 1);
+  width: min(452px, calc(100% - var(--tl-space-8)));
+  height: fit-content;
+  max-height: calc(100% - var(--tl-space-8));
+  overflow-y: auto;
+  padding: var(--tl-space-9) var(--tl-space-8) var(--tl-space-7);
+  background: var(--tl-surface);
+  border: var(--tl-border) solid var(--tl-rule);
+  border-radius: var(--tl-radius-lg);
+  box-shadow: var(--tl-shadow-pop);
+  color: var(--tl-ink);
+}
+.tl-ob__x { position: absolute; top: var(--tl-space-4); right: var(--tl-space-4); }
+
+.tl-ob__title {
+  font-family: var(--tl-font-mark);
+  font-weight: var(--tl-w-regular);
+  font-size: var(--tl-text-2xl);
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+  color: var(--tl-ink);
+  text-wrap: balance;
+  padding-right: var(--tl-space-9);
+}
+.tl-ob__lede {
+  margin-top: var(--tl-space-4);
+  font-size: var(--tl-text-prose);
+  line-height: var(--tl-lh-ui);
+  color: var(--tl-ink-2);
+  text-wrap: pretty;
+}
+
+.tl-ob__moves {
+  list-style: none;
+  margin: var(--tl-space-7) 0 0;
+  padding: 0;
+  border-top: var(--tl-border) solid var(--tl-rule);
+  border-bottom: var(--tl-border) solid var(--tl-rule);
+}
+.tl-ob__moves li {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  grid-template-areas: "g verb" "g what";
+  column-gap: var(--tl-space-6);
+  row-gap: 1px;
+  align-items: center;
+  padding: var(--tl-space-5) 0;
+}
+.tl-ob__moves li + li { border-top: var(--tl-border) solid var(--tl-rule-soft); }
+.tl-ob__moves .tl-ob-glyph { grid-area: g; color: var(--tl-ink); }
+.tl-ob__verb {
+  grid-area: verb;
+  font-size: var(--tl-text-md);
+  font-weight: var(--tl-w-semi);
+  line-height: var(--tl-lh-tight);
+  color: var(--tl-ink);
+}
+.tl-ob__verb .tl-kbd { margin-right: var(--tl-space-2); vertical-align: 1px; }
+.tl-ob__what {
+  grid-area: what;
+  font-size: var(--tl-text-base);
+  line-height: var(--tl-lh-ui);
+  color: var(--tl-ink-2);
+}
+
+.tl-ob__ft {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tl-space-6);
+  margin-top: var(--tl-space-7);
+}
+.tl-ob__hint {
+  display: flex;
+  align-items: center;
+  gap: var(--tl-space-4);
+  font-size: var(--tl-text-sm);
+  line-height: var(--tl-lh-ui);
+  color: var(--tl-ink-3);
+}
+.tl-ob__hint b { color: var(--tl-ink-2); font-weight: var(--tl-w-semi); }
+.tl-ob__q { width: 16px; height: 16px; flex: none; color: var(--tl-ink-2); }
+.tl-ob__go { height: 34px; padding: 0 var(--tl-space-7); font-size: var(--tl-text-base); flex: none; }
+
+/* Pointer-specific copy. */
+.tl-ob-coarse { display: none; }
+@media (pointer: coarse) {
+  .tl-ob-fine { display: none; }
+  .tl-ob-coarse { display: inline; }
+}
+
+/* ── Motion: rises in; folds into the "?" button on the way out ──────────── */
+.tl-ob[data-anim="in"] { animation: tl-ob-in var(--tl-dur-slow) var(--tl-ease) both; }
+.tl-ob[data-anim="out"] {
+  animation: tl-ob-fold 300ms cubic-bezier(.55, 0, .75, .3) both;
+  pointer-events: none;
+  transform-origin: center;
+}
+@keyframes tl-ob-in {
+  from { opacity: 0; transform: translateY(10px) scale(.985); filter: blur(2px); }
+  to   { opacity: 1; transform: none; filter: none; }
+}
+@keyframes tl-ob-fold {
+  0%   { opacity: 1; transform: none; border-radius: var(--tl-radius-lg); }
+  70%  { opacity: .9; }
+  100% { opacity: 0; transform: translate(var(--ob-dx, 0px), var(--ob-dy, -12px)) scale(.06); border-radius: 40%; }
+}
+
+/* The "?" button pings once when the welcome folds into it. ::after is the
+   unread dot, so the ring is ::before. Accent, because it is the same signal
+   as the dot: "something here for you". */
+#notesBtn[data-ping]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--tl-radius-sm);
+  box-shadow: 0 0 0 1.5px var(--tl-accent);
+  animation: tl-ob-ping 900ms var(--tl-ease) 260ms 2 both;
+  pointer-events: none;
+}
+@keyframes tl-ob-ping {
+  0%   { opacity: 0; transform: scale(.7); }
+  25%  { opacity: 1; }
+  100% { opacity: 0; transform: scale(1.45); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tl-ob[data-anim], #notesBtn[data-ping]::before { animation-duration: 0.01ms !important; }
+}
+
+/* ── Phone ────────────────────────────────────────────────────────────────── */
+@media (max-width: 759px) {
+  .tl-ob {
+    inset: var(--tl-space-4) var(--tl-space-4) auto;
+    width: auto;
+    max-height: calc(100% - var(--tl-space-6));
+    padding: var(--tl-space-8) var(--tl-space-7) var(--tl-space-6);
+  }
+  .tl-ob__title { font-size: 28px; }
+  .tl-ob__moves li { padding: var(--tl-space-4) 0; }
+  .tl-ob__ft { flex-direction: column-reverse; align-items: stretch; gap: var(--tl-space-5); }
+  .tl-ob__go { width: 100%; height: 40px; }
+  .tl-ob__hint { justify-content: center; }
+}

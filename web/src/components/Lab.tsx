@@ -44,6 +44,7 @@ import { searchCorpus, searchLayers, queryMatch, yearOf, type Haystack, type Hit
 import { Layers, layerDef, planReveal, reveal, type RevealPlan } from '@/render/layers';
 import { describe, perspectiveSpan, setPolityAliases, type Subject } from '@/render/subject';
 import { railPos, railYear, railNum, railEraOf, SNAPSHOTS } from './rail';
+import { ViewNotes, Welcome, type WelcomeState } from './Onboarding';
 
 // The extent the engraved scale actually covers (rail.ts's first and last stop).
 // A subject that runs past either end is drawn with an OPEN edge there rather
@@ -302,44 +303,9 @@ const VIEW_HAY = Object.fromEntries(
 // `src` SURVIVES IN ONE PLACE ONLY. It is now what the name always said it was —
 // a source line — and the map's is an attribution to a GPL-3.0 dataset, which is
 // an obligation rather than an explanation. Every other one was prose.
-interface Notes { body: React.ReactNode; src?: React.ReactNode }
-
-const NOTES: Record<ViewId, Notes> = {
-  map: {
-    body: <p>Every border on Earth at eighteen real dates, 3000 BCE to 1994, coloured by whoever ruled. <strong>Drag the rail along the bottom</strong> and the world moves with it.</p>,
-    src: <>Borders: aourednik/historical-basemaps (GPL-3.0) &mdash; a scholarly approximation, since historical borders are fuzzy and contested by nature.</>,
-  },
-  pop: {
-    body: <p>Where people concentrated, not who owned the ground &mdash; a density field, one cell at a time. It is an illustration of shape, not a census. <strong>Press play.</strong></p>,
-  },
-  horizon: {
-    body: <p>Not what happened &mdash; what word had reached you yet. The rings are how far news had travelled after a week, a month, six months. <strong>Pick a city and a year.</strong></p>,
-  },
-  vertical: {
-    body: <p>The same timeline read downward, past at the top, so every mark has a full line for its name. <strong>Drag it like a map</strong> &mdash; through time, and across the world.</p>,
-  },
-  zoom: {
-    body: <p>A map of time with level of detail: zoom in and smaller things fade in. A bar lasted, a dot is a moment, colour says which domain. <strong>Click anything to select it</strong> &mdash; everything related stays lit.</p>,
-  },
-  flow: {
-    body: <p>Empires as ribbons whose thickness is their weight in the world, forking and merging as they inherit one another. <strong>Hover one</strong> to light its whole ancestry.</p>,
-  },
-  braid: {
-    body: <p>Beliefs as streams that fork at schisms and occasionally merge &mdash; Christianity at 1054 and 1517, Islam at 632. Thickness is reach. <strong>Hover one</strong> to light its lineage.</p>,
-  },
-  ideology: {
-    body: <p>The same rivers, two centuries wide: liberalism, socialism, nationalism forking out of the Enlightenment. Thickness is reach. <strong>Hover one</strong> to light its lineage.</p>,
-  },
-  conn: {
-    body: <p>What is linked to what. Ribbons last, dots are moments inside them, and the four lanes overlap on purpose. <strong>Click anything</strong>: its relations stay lit and everything else dims to context.</p>,
-  },
-  cube: {
-    body: <p>Latitude &times; longitude &times; time as one solid block: eighteen world maps stacked, and a traced empire is a volume through them. <strong>Drag to orbit, scroll to zoom.</strong></p>,
-  },
-  concepts: {
-    body: <p>The divergent ideas, scored and pruned &mdash; and the unlock underneath them: <strong>history is one 3-D block, and every good view is a slice of it.</strong></p>,
-  },
-};
+// THE COPY MOVED to Onboarding.tsx (VIEW_NOTES), in the same three-part order
+// but drawn as a legend — one line, a key per mark, the one move — rather than
+// sentences. The welcome that precedes all of it lives there too.
 
 // ── Boot ────────────────────────────────────────────────────────────────────
 function boot() {
@@ -1134,6 +1100,12 @@ export default function Lab() {
      (onAnimationEnd below). Without the second flag `hidden` lands on the same
      frame as the close and there is nothing left on screen to animate. */
   const [notesVis, setNotesVis] = useState(false);
+  /* THE WELCOME (Onboarding.tsx). 'in' while it is up, 'out' while it folds
+     into the "?" button, 'off' otherwise. `welcomePending` is decided at boot
+     from localStorage, synchronously, so the per-view notes timer below can
+     stand down for it before either has opened. */
+  const [welcome, setWelcome] = useState<WelcomeState>('off');
+  const welcomePending = useRef(false);
   // TWO PANELS, TWO ANSWERS. "you might want to hide/show both" — so Controls
   // and Reading each keep their own, and each wears the same chevron in the
   // same corner of its own header. Null means "nobody has said", which resolves
@@ -1249,7 +1221,10 @@ export default function Lab() {
   useEffect(() => {
     if (!ready || seen.current.has(view)) return;
     const t = setTimeout(() => {
-      if (seen.current.has(view) || SelCard.open) return;
+      // …and the WELCOME is a fourth: on the very first visit it replaces the
+      // landing view's notes, which stay unread (the dot on "?") rather than
+      // dropping a second panel the moment the first one is dismissed.
+      if (seen.current.has(view) || SelCard.open || welcomePending.current) return;
       openNotes(true, view);
     }, 320);
     return () => clearTimeout(t);
@@ -1261,6 +1236,40 @@ export default function Lab() {
     setView(v);
   }, []);
   useEffect(() => { setGotoTab(go); }, [go]);
+
+  /* ── THE WELCOME, ONCE, ON THE VERY FIRST VISIT ────────────────────────────
+     Same posture as the notes above: after the data lands and the canvas has
+     painted, on a timer, and called off if the reader arrived by a link that
+     already opened a card. Closing persists `tl-welcome-seen`, folds the card
+     into the "?" button and pings it once, so the last thing the welcome
+     teaches is where help lives. "The basics" in the notes header re-opens it. */
+  useEffect(() => {
+    if (!ready || !welcomePending.current) return;
+    const t = setTimeout(() => {
+      if (!welcomePending.current) return;
+      if (SelCard.open) { welcomePending.current = false; return; }
+      setWelcome('in');
+    }, 420);
+    return () => clearTimeout(t);
+  }, [ready]);
+  const closeWelcome = useCallback(() => {
+    welcomePending.current = false;
+    try { localStorage.setItem('tl-welcome-seen', '1'); } catch { /* ignore */ }
+    const inside = !!document.activeElement?.closest('.tl-ob');
+    setWelcome(w => (w === 'in' ? 'out' : w));
+    const b = document.getElementById('notesBtn');
+    if (b) {
+      b.removeAttribute('data-ping'); void b.offsetWidth; b.setAttribute('data-ping', '');
+      setTimeout(() => b.removeAttribute('data-ping'), 2200);
+      if (inside) b.focus({ preventScroll: true });
+    }
+  }, []);
+  const openWelcome = useCallback(() => { setNotesOpen(false); setWelcome('in'); }, []);
+  useEffect(() => {
+    if (welcome !== 'out') return;
+    const t = setTimeout(() => setWelcome('off'), 320);
+    return () => clearTimeout(t);
+  }, [welcome]);
 
   /**
    * The URL, written from state. Every route into a view goes through setView
@@ -1329,6 +1338,7 @@ export default function Lab() {
       const raw = localStorage.getItem('tl-notes-seen');
       if (raw) seen.current = new Set(JSON.parse(raw) as string[]);
     } catch { /* private mode — the dot just stays on */ }
+    try { welcomePending.current = !localStorage.getItem('tl-welcome-seen'); } catch { /* private mode: no welcome */ }
     paintUnread(seen.current, viewRef.current);
     (async () => {
       try {
@@ -2923,13 +2933,14 @@ export default function Lab() {
          never under them, so a reader with both open means the menu. Focus goes
          back to whatever was pressed to open it, in both cases. */
       if (e.key === 'Escape') {
+        if (welcome === 'in') { closeWelcome(); return; }
         if (openGroup) { const id = openGroup; setOpenGroup(null); document.getElementById(`tab-btn-${id}`)?.focus(); }
         else if (markOpen) { setMarkOpen(false); document.getElementById('markBtn')?.focus(); }
         else if (notesOpen) { setNotesOpen(false); document.getElementById('notesBtn')?.focus(); }
         return;
       }
       if (typing) return;
-      if (e.key === '?') { e.preventDefault(); openNotes(true); return; }
+      if (e.key === '?') { e.preventDefault(); if (welcome === 'in') closeWelcome(); openNotes(true); return; }
       // T cycles the theme — the keyboard half of taking its button off the rail.
       // Bare key only: ⌘T / Ctrl+T are the browser's and must stay the browser's.
       if ((e.key === 't' || e.key === 'T') && !e.metaKey && !e.ctrlKey && !e.altKey) { cycleTheme(); return; }
@@ -4122,10 +4133,9 @@ export default function Lab() {
             onAnimationEnd={onNotesAnimEnd} style={{ top: 12, right: 12 }}>
             <span className="tl-pop__arrow" style={{ right: 48 }} aria-hidden="true" />
             <div className="tl-pop__hd">
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="tl-pop__eyebrow">Field notes</div>
-                <h2 className="tl-pop__title">{meta.name}</h2>
-              </div>
+              <h2 className="tl-pop__title" style={{ flex: 1, minWidth: 0 }}>{meta.name}</h2>
+              <button type="button" className="tl-btn tl-btn--quiet tl-ob-basics" onClick={openWelcome}
+                title="The four basic moves">The basics</button>
               <button className="tl-iconbtn" id="notesClose" aria-label="Close field notes"
                 onClick={() => { setNotesOpen(false); document.getElementById('notesBtn')?.focus(); }}>
                 {I.close}
@@ -4156,8 +4166,7 @@ export default function Lab() {
                 <summary>Related<span className="tl-disc__v">what is linked to the selection</span></summary>
                 <div className="tl-disc__bd"><div className="relpanel" id="connPanel" /></div>
               </details>
-              {NOTES[view].body}
-              {NOTES[view].src && <p className="tl-pop__src">{NOTES[view].src}</p>}
+              <ViewNotes view={view} />
             </div>
             {/* THE HOTKEY STRIP IS GONE. "Dont show the hotkeys info in field
                 notes lets make it real small." Four shortcuts under a
@@ -4180,6 +4189,9 @@ export default function Lab() {
                 both gone the notes have no footer at all, so the element goes
                 with them. */}
           </aside>
+
+          {/* ══ THE WELCOME — first visit only; see Onboarding.tsx ══════════ */}
+          <Welcome state={welcome} onClose={closeWelcome} />
 
           {/* ══ THE NOTICE ═══════════════════════════════════════════════════
               What going to a subject had to change about the board, or why it
