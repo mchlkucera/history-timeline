@@ -58,19 +58,24 @@
      Founder: "make it all a bit smaller". The card is read BESIDE the canvas,
      so every pixel it gives back is canvas. */
   width: 296px;
-  max-height: min(58vh, 460px);
+  /* feat/select (Dec 2026) — the owner: "make this draggeable better looking
+     more modern". Calmer and roomier rather than bigger: 312px, 16px sides,
+     12px radius, a soft three-layer shadow (--tl-shadow-card) instead of one
+     hard drop, and 12px between blocks. */
+  width: 312px;
+  max-height: min(62vh, 500px);
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 10px var(--tl-space-5) var(--tl-space-5);
+  gap: var(--tl-space-5);
+  padding: var(--tl-space-2) var(--tl-space-6) var(--tl-space-6);
   overflow: hidden;                       /* only the relations list scrolls */
   overscroll-behavior: contain;
   background: var(--tl-surface-over);
   -webkit-backdrop-filter: blur(14px) saturate(1.3);
   backdrop-filter: blur(14px) saturate(1.3);
-  border: var(--tl-border) solid var(--tl-rule);
-  border-radius: var(--tl-radius-md);
-  box-shadow: var(--tl-shadow-pop);
+  border: var(--tl-border) solid var(--tl-rule-soft);
+  border-radius: var(--tl-radius-sheet);
+  box-shadow: var(--tl-shadow-card);
   color: var(--tl-ink);
   font-family: var(--tl-font-ui);
   font-size: var(--tl-text-sm);
@@ -110,44 +115,81 @@
    sanctioned crossing from the eight data hues into the chrome (DESIGN.md §3),
    and it is a 7px disc, never a fill, a border or a state.
 */
-.tl-selcard__head { display: flex; flex-direction: column; gap: var(--tl-space-4); }
+.tl-selcard__head { display: flex; flex-direction: column; gap: var(--tl-space-5); }
 
-/* THE IDENTITY BLOCK — picture, kicker, name, dates — and THE DRAG HANDLE.
-   Founder: "Would be great to be able to drag around the [card] window". The
-   grab cursor is the affordance; touch-action:none hands a finger's drag to
-   selcard.ts instead of the page's scroll. Buttons inside keep their pointer
-   (the × sets its own cursor) and are refused as handles in dragStart(). */
+/* THE HEADER IS THE HANDLE — grip, picture, name, dates and the chip row.
+   Founder: "Would be great to be able to drag around the [card] window"; the
+   owner: "make this draggeable". The pill on top says it before the cursor
+   does; grab/grabbing confirm it. touch-action:none hands a finger's drag to
+   selcard.ts instead of the page's scroll. The × keeps its own pointer and is
+   refused as a handle in dragStart(). */
+.tl-selcard__grip {
+  flex: none;
+  position: relative;
+  width: 56px; height: 12px;
+  margin: 0 auto calc(var(--tl-space-4) * -1);
+  cursor: grab;
+  touch-action: none;
+}
+.tl-selcard__grip::before {
+  content: "";
+  position: absolute;
+  left: 50%; top: 4px;
+  width: 32px; height: 4px;
+  margin-left: -16px;
+  border-radius: var(--tl-radius-full);
+  background: var(--tl-rule-strong);
+  transition: background var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-selcard:hover .tl-selcard__grip::before,
+.tl-selcard[data-drag] .tl-selcard__grip::before { background: var(--tl-ink-3); }
+
 .tl-selcard__id {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr);
-  align-items: start;
-  column-gap: 10px;
+  grid-template-columns: 40px minmax(0, 1fr) 28px;
+  align-items: center;
+  column-gap: var(--tl-space-5);
   cursor: grab;
   touch-action: none;
 }
 .tl-selcard[data-drag],
-.tl-selcard[data-drag] .tl-selcard__id { cursor: grabbing; user-select: none; }
-.tl-selcard[data-drag] { box-shadow: var(--tl-shadow-pop), 0 0 0 var(--tl-border) var(--tl-rule-strong); }
-.tl-selcard__idtext { min-width: 0; display: flex; flex-direction: column; gap: var(--tl-space-1); }
+.tl-selcard[data-drag] .tl-selcard__id,
+.tl-selcard[data-drag] .tl-selcard__meta,
+.tl-selcard[data-drag] .tl-selcard__grip { cursor: grabbing; user-select: none; }
+.tl-selcard[data-drag] { box-shadow: var(--tl-shadow-card), var(--tl-shadow-pop); }
+.tl-selcard__idtext { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+/* ONLY THE GRIP IS UNSELECTABLE. The name and the dates stay copyable (review
+   11); a press there becomes a drag only after the 4px dead zone, at which
+   point [data-drag] turns selection off for the whole card and dragStart()
+   clears any range the press had begun. */
+.tl-selcard__grip { -webkit-user-select: none; user-select: none; }
 
-.tl-selcard__top {
+/* THE CHIP ROW — the category as a small coloured chip, then the place path in
+   quiet ink. The chip quotes the canvas hue through --tl-dot: the dot at full
+   strength, the ground a 12% wash of it, the word in ink. That is the card's
+   one sanctioned crossing from the eight data hues into the chrome
+   (DESIGN.md §3): a legend key back to the mark you clicked. */
+.tl-selcard__meta {
   display: flex;
   align-items: center;
   gap: var(--tl-space-4);
-  min-height: 16px;
-}
-.tl-selcard__meta {
-  flex: 1 1 auto;
   min-width: 0;
-  display: flex;
+  cursor: grab;
+  touch-action: none;
+}
+.tl-selcard__chip {
+  flex: none;
+  display: inline-flex;
   align-items: center;
   gap: var(--tl-space-3);
+  height: 22px;
+  padding: 0 var(--tl-space-4) 0 7px;
+  border-radius: var(--tl-radius-full);
+  background: color-mix(in srgb, var(--tl-dot, var(--tl-ink-3)) 12%, transparent);
   font-size: var(--tl-text-xs);
-  letter-spacing: var(--tl-track-xs);
-  color: var(--tl-ink-3);
+  font-weight: var(--tl-w-medium);
+  color: var(--tl-ink);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .tl-selcard__dot {
   flex: none;
@@ -155,34 +197,34 @@
   border-radius: var(--tl-radius-full);
   background: var(--tl-dot, currentColor);
 }
-.tl-selcard__meta b { font-weight: var(--tl-w-medium); color: var(--tl-ink-2); }
-/* THE ELLIPSIS HAS TO BE ON THE TEXT, NOT ON THE ROW. .tl-selcard__meta is a
-   FLEX container holding the domain dot and one text span, and text-overflow
-   only ever applies to a box's own inline content — so the rule above clipped
-   the span at the row's edge and drew nothing to say it had: Cubism's kicker
-   read "Art & culture · movement · Western art movemen". The truncation now
-   happens on the span, where there is inline text for the ellipsis to sit at
-   the end of. min-width:0 because a flex item's automatic minimum size is its
-   content, which would otherwise refuse to shrink at all. */
-.tl-selcard__kicker {
+/* THE ELLIPSIS ON THE TEXT, NOT THE ROW — a flex row clips its items without
+   one (Cubism's old kicker read "…Western art movemen"), so the path span
+   carries its own, with min-width:0 to let it shrink at all. */
+.tl-selcard__path {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: var(--tl-text-xs);
+  color: var(--tl-ink-3);
 }
 
+/* CLOSE — a 28px round ghost. Quiet ink at rest, a neutral wash on hover. It
+   deselects (selcard.ts act('close')), so the dock leaves with it. */
 .tl-selcard__x {
   flex: none;
-  width: 20px; height: 20px;
-  margin-right: -2px;
+  align-self: start;
+  width: 28px; height: 28px;
+  margin: -2px -6px 0 0;
   display: grid; place-items: center;
-  border-radius: var(--tl-radius-xs);
+  border-radius: var(--tl-radius-full);
   color: var(--tl-ink-3);
+  cursor: pointer;
   transition: background var(--tl-dur-fast) var(--tl-ease), color var(--tl-dur-fast) var(--tl-ease);
 }
 .tl-selcard__x:hover { background: var(--tl-hover); color: var(--tl-ink); }
-.tl-selcard__x svg { width: 12px; height: 12px; display: block; }
-.tl-selcard__x { cursor: pointer; }
+.tl-selcard__x:active { background: var(--tl-press); }
+.tl-selcard__x svg { width: 14px; height: 14px; display: block; }
 
 
 /* ── 02b  The picture ─────────────────────────────────────────────────────────
@@ -197,7 +239,7 @@
   width: 40px; height: 40px;
   display: grid; place-items: center;
   overflow: hidden;
-  border-radius: var(--tl-radius-sm);
+  border-radius: 10px;
   background: var(--tl-surface-2);
   border: var(--tl-border) solid var(--tl-rule-soft);
   color: var(--tl-ink-2);
@@ -225,7 +267,7 @@
    directly beneath it.
 */
 .tl-selcard__name {
-  font-size: var(--tl-text-prose);
+  font-size: 16px;                        /* the spec's 16px; no token sits there */
   font-weight: var(--tl-w-semi);
   letter-spacing: var(--tl-track-tight);
   line-height: var(--tl-lh-tight);
@@ -234,8 +276,8 @@
   hyphens: auto;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
 }
 
@@ -262,14 +304,14 @@
    own span drawn against it, so this block can be purely the thing you clicked.
    A DATE IS A MEASUREMENT, so it is mono. */
 .tl-selcard__ends {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--tl-space-4);
-  font-family: var(--tl-font-mono);
-  font-size: var(--tl-text-2xs);
+  /* ONE QUIET LINE — "1756 – 1791 · 35 years". The UI face with tabular
+     figures rather than mono: it is read as a phrase under the name now. */
+  font-size: var(--tl-text-sm);
   font-variant-numeric: tabular-nums;
-  letter-spacing: var(--tl-track-xs);
   color: var(--tl-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .tl-selcard__ends b { font-weight: var(--tl-w-medium); color: var(--tl-ink-2); }
 
@@ -295,13 +337,13 @@
 
 /* ── 05  The note — the only prose on the card ────────────────────────────── */
 .tl-selcard__note {
-  font-size: var(--tl-text-sm);
-  line-height: var(--tl-lh-ui);
+  font-size: var(--tl-text-base);
+  line-height: 1.5;
   color: var(--tl-ink-2);
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
   overflow: hidden;
 }
 
@@ -362,6 +404,10 @@
   row-gap: var(--tl-space-3);
 }
 .tl-selcard__go > .tl-selcard__lanes { grid-column: 1 / -1; }
+/* One destination: a compact cell at the start of the row, not a lone bar
+   stretched across the card (V11a). */
+.tl-selcard__dests[data-n="1"] { width: auto; justify-self: start; }
+.tl-selcard__dests[data-n="1"] .tl-selcard__dest { padding: 0 var(--tl-space-5); }
 
 .tl-selcard__lead {
   font-size: var(--tl-text-xs);
@@ -374,24 +420,24 @@
   display: flex;
   gap: var(--tl-space-1);
   width: 100%;
-  padding: var(--tl-space-1);
+  padding: 3px;
   background: var(--tl-surface-2);
   border: var(--tl-border) solid var(--tl-rule-soft);
-  border-radius: var(--tl-radius-sm);
+  border-radius: var(--tl-radius-lg);
 }
 
 .tl-selcard__dest {
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
-  height: 22px;
+  height: 26px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--tl-space-3);
   padding: 0 var(--tl-space-3);
   border: var(--tl-border) solid transparent;
-  border-radius: var(--tl-radius-xs);
+  border-radius: var(--tl-radius-md);
   background: transparent;
   color: var(--tl-ink-2);
   font-size: var(--tl-text-xs);
@@ -412,16 +458,21 @@
 
 /* YOU ARE HERE — the inverted cell, and the strip's only state. The cell stays
    live: clicking it re-frames the view you are already on. */
+/* CALMER (feat/select): the raised cell of a modern segmented control — the
+   card's own ground, a hairline and a contact shadow, ink at semibold — rather
+   than a solid ink block. Still the strip's ONE state, still no hue. */
 .tl-selcard__dest[aria-current="true"] {
-  background: var(--tl-ink);
-  border-color: var(--tl-ink);
-  color: var(--tl-ink-invert);
+  background: var(--tl-surface);
+  border-color: var(--tl-rule);
+  color: var(--tl-ink);
+  font-weight: var(--tl-w-semi);
+  box-shadow: 0 1px 2px var(--tl-press);
   z-index: 1;
 }
 /* Neutral overlay: darkens a light block, lightens a dark one. Theme-agnostic,
    and it cannot introduce a second hue. */
-.tl-selcard__dest[aria-current="true"]:hover  { background: var(--tl-ink); border-color: var(--tl-ink); color: var(--tl-ink-invert); box-shadow: inset 0 0 0 999px rgba(128, 128, 128, .16); }
-.tl-selcard__dest[aria-current="true"]:active { box-shadow: inset 0 0 0 999px rgba(128, 128, 128, .26); }
+.tl-selcard__dest[aria-current="true"]:hover  { background: var(--tl-surface); border-color: var(--tl-rule-strong); color: var(--tl-ink); }
+.tl-selcard__dest[aria-current="true"]:active { background: var(--tl-surface-3); }
 
 /* NOT NOW, as opposed to NEVER. A destination that is real for this KIND of
    thing but empty at the current year greys and stays put, with the reason on
@@ -468,19 +519,17 @@
 .tl-selcard__lanes {
   display: flex;
   flex-direction: column;
-  padding: var(--tl-space-2);
+  padding: 3px;
   background: var(--tl-surface-2);
   border: var(--tl-border) solid var(--tl-rule-soft);
-  border-radius: var(--tl-radius-sm);
+  border-radius: var(--tl-radius-lg);
 }
 .tl-selcard__laneshd {
   padding: var(--tl-space-4) var(--tl-space-3) var(--tl-space-2);
   margin-top: var(--tl-space-2);
   border-top: var(--tl-border) solid var(--tl-rule-soft);
-  font-size: var(--tl-text-2xs);
-  font-weight: var(--tl-w-semi);
-  letter-spacing: var(--tl-track-caps);
-  text-transform: uppercase;
+  font-size: var(--tl-text-xs);
+  font-weight: var(--tl-w-medium);
   color: var(--tl-ink-3);
 }
 .tl-selcard__lane {
@@ -489,9 +538,9 @@
   align-items: center;
   gap: var(--tl-space-3);
   width: 100%;
-  min-height: 26px;
-  padding: var(--tl-space-2) var(--tl-space-3);
-  border-radius: var(--tl-radius-xs);
+  min-height: 28px;
+  padding: var(--tl-space-2) var(--tl-space-4);
+  border-radius: var(--tl-radius-md);
   font-size: var(--tl-text-sm);
   color: var(--tl-ink-2);
   transition: background var(--tl-dur-fast) var(--tl-ease),
@@ -561,8 +610,8 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--tl-space-2);
-  padding-top: var(--tl-space-4);
+  gap: var(--tl-space-3);
+  padding-top: var(--tl-space-5);
   border-top: var(--tl-border) solid var(--tl-rule-soft);
 }
 .tl-selcard__relshd {
@@ -607,9 +656,9 @@
   align-items: center;
   gap: var(--tl-space-4);
   width: 100%;
-  min-height: 22px;
+  min-height: 26px;
   padding: var(--tl-space-1) var(--tl-space-3);
-  border-radius: var(--tl-radius-xs);
+  border-radius: var(--tl-radius-md);
   transition: background var(--tl-dur-fast) var(--tl-ease);
 }
 .tl-selcard__rel:hover { background: var(--tl-hover); }
@@ -693,8 +742,8 @@
   border: 0;
 }
 
-/* The sheet grip — desktop has no use for it. */
-.tl-selcard__grip { display: none; }
+/* (The grip is drawn on every width now — see §02. On the sheet it is the
+   sheet's handle picture; on desktop it is the drag handle.) */
 
 
 /* ── 10  Narrow — one sheet grammar on a phone ────────────────────────────────
@@ -722,17 +771,11 @@
     bottom: var(--tl-rail-time);
     z-index: var(--tl-z-sheet);
   }
-  .tl-selcard__grip {
-    display: block;
-    flex: none;
-    width: 32px; height: 4px;
-    margin: 0 auto var(--tl-space-1);
-    border-radius: var(--tl-radius-full);
-    background: var(--tl-rule-strong);
-  }
+  .tl-selcard__grip { margin: 0 auto calc(var(--tl-space-2) * -1); cursor: auto; touch-action: auto; }
   .tl-selcard__dest { height: var(--tl-tap); }
   /* The sheet has no position to drag — the handle is just a header there. */
-  .tl-selcard__id { cursor: auto; touch-action: auto; }
+  .tl-selcard__id,
+  .tl-selcard__meta { cursor: auto; touch-action: auto; }
   .tl-selcard__rel { min-height: var(--tl-tap); }
   .tl-selcard__lane { min-height: var(--tl-tap); }
   /* THE ONLY WAY OUT OF THE SHEET. On a phone Escape does not exist, so the ×
@@ -742,9 +785,10 @@
      edge so the top row does not get taller. */
   .tl-selcard__x {
     width: var(--tl-tap); height: var(--tl-tap);
-    margin: calc((var(--tl-tap) - 20px) / -2);
-    margin-right: calc((var(--tl-tap) - 20px) / -2 - 2px);
+    margin: calc((var(--tl-tap) - 28px) / -2);
+    margin-right: calc((var(--tl-tap) - 28px) / -2 - 6px);
   }
+  .tl-selcard__id { grid-template-columns: 40px minmax(0, 1fr) 28px; }
   /* "All N →" is 18.5px tall at rest — the same fingertip problem, and the same
      fix: the label is unchanged, the box around it reaches the floor. */
   .tl-selcard__all { min-height: var(--tl-tap); padding-inline: var(--tl-space-3); }

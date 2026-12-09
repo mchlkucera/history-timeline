@@ -163,9 +163,8 @@
 .tl-ldetail {
   appearance: none;
   flex: none;
-  font-family: var(--tl-font-mono);
+  font-family: var(--tl-font-ui);
   font-size: var(--tl-text-2xs);
-  letter-spacing: var(--tl-track-xs);
   color: var(--tl-ink-3);
   background: none;
   border: var(--tl-border) solid transparent;
@@ -191,6 +190,89 @@
 }
 .tl-lrow:hover .tl-lx, .tl-lx:focus-visible { opacity: 1; }
 .tl-lx:hover { color: var(--tl-accent); }
+
+/* ── A FOLDED GROUP IS ONE ROW, AND THE WHOLE ROW OPENS IT ────────────────────
+   Regions, then themes: Culture and Ideas start folded. The canvas reads the
+   row's contents in quiet italic ("Music · Art · Literature"); the panel half
+   is the group's name behind a › chevron. Click anywhere on it to open; the
+   open group's ⌄ chevron folds it back. */
+.tl-lrow--fold { cursor: pointer; box-shadow: inset 0 -1px 0 var(--tl-rule-soft); }
+.tl-lrow--fold .tl-lname--group { cursor: pointer; }
+.tl-lrow--fold:hover .tl-lname--group { color: var(--tl-ink); }
+.tl-lrow--group { align-items: center; }
+/* …and a group showing SOME of its lanes reads as open: its lanes, then what it
+   still folds away as one quiet row below them — "+ Art · Literature". */
+.tl-lrow--rest {
+  /* a <button>: undo the user-agent box so it sits exactly like the div it was */
+  appearance: none; margin: 0; border: 0; background: none; text-align: left;
+  box-sizing: border-box; width: 100%;
+  align-items: center; cursor: pointer;
+  font: italic var(--tl-text-xs, 11px)/20px var(--tl-font-ui);
+  color: var(--tl-ink-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tl-lrow--rest:hover { color: var(--tl-ink); }
+
+/* ── §6 · BESIDE AN OPEN POCKET: what it is, not how it is sorted ("no need for
+   stages, events and we coudl give some info about it in the left menu").
+   Placed by layerpanel.ts at the pocket's own y and drawn height; the text
+   lines up with the lane's name, the stroke with its dot. Not interactive. */
+.tl-lpocket {
+  position: absolute; left: 0; right: 0; z-index: 1;
+  padding: 5px var(--tl-space-3) 0 calc(var(--tl-space-2) + 7px + var(--tl-space-3));
+  overflow: hidden; pointer-events: none;
+}
+.tl-lpocket::before {
+  content: ""; position: absolute; left: calc(var(--tl-space-2) + 2.5px); top: 6px; bottom: 9px;
+  width: 2px; border-radius: 1px; background: var(--c, var(--tl-ink-3)); opacity: .75;
+}
+.tl-lpocket--in { padding-left: calc(18px + 7px + var(--tl-space-3)); }
+.tl-lpocket--in::before { left: calc(18px + 2.5px); }
+.tl-lpocket__k {
+  font: 500 9.5px/12px var(--tl-font-mono); letter-spacing: .03em; color: var(--tl-ink-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tl-lpocket__t {
+  margin-top: 3px; font: 400 11px/14px var(--tl-font-ui); color: var(--tl-ink-2);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* ── A TEMPORARY LANE: a landing opened it because its home was not drawn.
+   Hatched like its band on the canvas, its name in quiet italic, and its two
+   answers — Keep, ✕ — on the SAME line as the name: no second line, no tag. */
+.tl-lrow--temp {
+  background: repeating-linear-gradient(135deg, transparent 0 7px, var(--tl-hover) 7px 8px);
+}
+.tl-lrow--temp .tl-lname { font-style: italic; color: var(--tl-ink-2); }
+/* …AND ITS "HERE IT IS" FLASH IS NEUTRAL. The found flash is the accent, and
+   the accent is minium red: on a lane that is only here for now, a red wash in
+   a red frame read as an error (review round 2, #8). Provisional, not wrong:
+   an ink wash and a strong rule, under the hatch rather than instead of it
+   (background-color only, so the stripes stay). */
+@keyframes tl-found-temp {
+  0%, 70% { background-color: var(--tl-press); box-shadow: inset 0 0 0 1px var(--tl-rule-strong); }
+  100%    { background-color: transparent; box-shadow: inset 0 -1px 0 var(--tl-rule-soft); }
+}
+.tl-lrow--temp.is-found { animation-name: tl-found-temp; }
+@media (prefers-reduced-motion: reduce) {
+  .tl-lrow--temp.is-found {
+    background: repeating-linear-gradient(135deg, transparent 0 7px, var(--tl-hover) 7px 8px) var(--tl-press);
+    box-shadow: inset 0 0 0 1px var(--tl-rule-strong);
+  }
+}
+.tl-ltemp {
+  appearance: none; flex: none;
+  font: var(--tl-w-medium, 500) var(--tl-text-2xs)/1 var(--tl-font-ui);
+  color: var(--tl-ink);
+  background: var(--tl-surface);
+  border: var(--tl-border) solid var(--tl-rule-strong);
+  border-radius: var(--tl-radius-xs);
+  height: 18px; margin-top: 1px; padding: 0 6px;
+  cursor: pointer;
+}
+.tl-ltemp:hover { background: var(--tl-hover); }
+.tl-ltemp--x { padding: 0 5px; color: var(--tl-ink-2); }
+.tl-ltemp--x:hover { color: var(--tl-accent); }
 
 /* ── THE BAR. Two verbs and a count — the whole chrome budget of this
    instrument, and the ONE place in the panel that is allowed to look like a
@@ -227,6 +309,45 @@
   z-index: var(--tl-z-panel);
 }
 .tl-layers__bar[hidden] { display: none; }
+/* THE SIGNPOST TO THE THEMES — a quiet line sitting on the bar while a group's
+   row is under the fold (layerpanel.ts placeThemes). Same width as the column
+   when it is open; a small chip above the Layers chip when it is not. */
+.tl-lthemes {
+  appearance: none;
+  position: absolute;
+  left: 0; bottom: 34px;
+  width: var(--tl-layers-w);
+  display: flex; align-items: center; gap: var(--tl-space-2);
+  height: 24px;
+  padding: 0 var(--tl-space-3);
+  font: italic var(--tl-text-xs)/1 var(--tl-font-ui);
+  color: var(--tl-ink-2);
+  background: var(--tl-surface);
+  border: 0;
+  border-top: var(--tl-border) solid var(--tl-rule-soft);
+  text-align: left;
+  cursor: pointer;
+  z-index: var(--tl-z-panel);
+}
+.tl-lthemes[hidden] { display: none; }
+/* the signpost belongs to the Timeline: when the bar is hidden (Map, Flow…) so is it */
+.tl-layers__bar[hidden] + .tl-lthemes { display: none; }
+.tl-lthemes:hover { color: var(--tl-ink); background: var(--tl-surface-2); }
+.tl-lthemes__k {
+  font: 600 var(--tl-text-2xs)/1 var(--tl-font-ui);
+  font-style: normal;
+  letter-spacing: .06em; text-transform: uppercase;
+  color: var(--tl-ink-3);
+}
+.tl-lthemes__n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-lthemes__a { font-style: normal; color: var(--tl-ink-3); }
+.tl-layers__bar[data-open="false"] + .tl-lthemes {
+  width: auto;
+  border: var(--tl-border) solid var(--tl-rule);
+  border-radius: var(--tl-radius-sm);
+  left: var(--tl-space-3); bottom: 40px;
+  box-shadow: var(--tl-shadow-sm, none);
+}
 .tl-lbtn {
   appearance: none;
   display: inline-flex;

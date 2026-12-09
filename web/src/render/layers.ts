@@ -282,12 +282,16 @@ export function layerDef(id: string): LayerDef | undefined {
 export function resetCatalogue() { _defs = null; _byId = null; }
 
 // ── the tree: a FLAT list, with groups as optional nodes in the same list ────
-export type LNode = { t: 'L'; id: string };
+// `show` — a lane KEPT open inside a folded group (Keep on its temporary row):
+// the group stays folded for the rest of its lanes, this one stays drawn.
+export type LNode = { t: 'L'; id: string; show?: true };
 export type GNode = { t: 'G'; id: string; name: string; collapsed: boolean; kids: LNode[] };
 export type TNode = LNode | GNode;
 
 interface Persisted {
-  v: 1;
+  // v2: a group's `collapsed` hides its lanes on the canvas too. Under v1 it
+  // only hid panel rows, so a v1 group is read back OPEN (load(), below).
+  v: 1 | 2;
   root: TNode[];
   det: Record<string, Detail>;
 }
@@ -306,12 +310,64 @@ const SPINE = ['deep', 'eu-ess', 'eu-pol', 'me-ess', 'me-pol', 'as-ess', 'as-pol
 // untouched old default forward, and nothing else.
 const OLD_SPINE = ['deep', 'eu-ess', 'me-ess', 'as-ess', 'am-ess'];
 
+/* REGIONS, THEN THEMES (pick R). The owner: "I think we shoudl have other
+   broad topics. Music is a meaningful one, or it could be below Culture".
+   Below the regions the board carries two broad themes, each FOLDED to one row
+   until it is asked for: a theme spans every region, so it is the one place a
+   Music or a Science thing has an obvious home, and folded it costs the first
+   sight 24px instead of five bands. The ids are stable — the landing (below,
+   homeGroup) finds a theme by its id first, by its name second. */
+const THEMES: { id: string; name: string; kids: string[] }[] = [
+  { id: 'culture', name: 'Culture', kids: ['mu', 'ar', 'lt'] },
+  { id: 'ideas', name: 'Ideas', kids: ['rl', 'sc'] },
+];
+/** Which theme a curated lane that is NOT on the board belongs to, so a landing
+ *  can open it in its natural place rather than bolting it on at the bottom. */
+const THEME_OF: Record<string, string> = {
+  mu: 'culture', ar: 'culture', lt: 'culture', fm: 'culture', ds: 'culture', mz: 'culture',
+  rl: 'ideas', sc: 'ideas', ph: 'ideas', pi: 'ideas', ec: 'ideas', te: 'ideas', md: 'ideas', ex: 'ideas',
+};
+/** The word a folded row reads a lane by. A lane's own name is a shelf label
+ *  ("Western art movements"); the folded row is a table of contents, which
+ *  wants the one-word topic: "Music · Art · Literature". */
+const SHORT: Record<string, string> = {
+  mu: 'Music', ar: 'Art', lt: 'Literature', rl: 'Religion', sc: 'Science', fm: 'Film',
+  ds: 'Design', mz: 'Mozart', ph: 'Philosophy', pi: 'Ideologies', ec: 'Economics',
+  te: 'Technology', md: 'Medicine', ex: 'Exploration',
+};
+export function shortName(id: string): string { return SHORT[id] || layerDef(id)?.name || id; }
+
+/** The fresh-profile board: the spine, then the folded themes. */
+function defaultRoot(known: Set<string>): TNode[] {
+  const root: TNode[] = SPINE.filter(id => known.has(id)).map(id => ({ t: 'L' as const, id }));
+  for (const th of THEMES) {
+    const kids = th.kids.filter(id => known.has(id)).map(id => ({ t: 'L' as const, id }));
+    if (kids.length) root.push({ t: 'G', id: th.id, name: th.name, collapsed: true, kids });
+  }
+  return root;
+}
+
+/** TEMPORARY LANES — session state, never persisted. A landing whose home lane
+ *  is not drawn opens it in its natural place as a temporary lane: hatched on
+ *  the canvas, "Keep" and "✕" on its panel row. Two kinds, because there are
+ *  two ways a home lane can be missing:
+ *    'add'   it was not on the board at all — inserted, and dropped from save()
+ *    'show'  it is on the board inside a FOLDED group — drawn anyway, the
+ *            group "opening with just this lane" */
+export type TempKind = 'add' | 'show';
+
 let uid = 0;
 const nid = () => 'g' + (++uid) + '-' + Math.random().toString(36).slice(2, 6);
 
 export const Layers = {
   root: [] as TNode[],
   det: {} as Record<string, Detail>,
+  temp: new Map<string, TempKind>(),
+  /** What the most recent landing brought the reader to (goToSubject keeps
+   *  one). "A landed item stays in its row": timeline.ts keeps it drawn after
+   *  the card closes, so letting go of the selection does not pull the mark
+   *  out of its row. One, not one per landing: it is drawn at every zoom. */
+  landed: new Set<string>(),
   _subs: new Set<() => void>(),
   _loaded: false,
 
@@ -326,17 +382,19 @@ export const Layers = {
     let p: Persisted | null = null;
     try {
       const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(KEY) : null;
-      if (raw) { const j = JSON.parse(raw); if (j && j.v === 1 && Array.isArray(j.root)) p = j; }
+      if (raw) { const j = JSON.parse(raw); if (j && (j.v === 1 || j.v === 2) && Array.isArray(j.root)) p = j; }
     } catch { /* private mode, quota, a hand-edited value — fall through to the spine */ }
     if (!p) { this.reset(); return; }
     // sanitise: drop ids the catalogue no longer has, and any duplicate
     const seen = new Set<string>();
-    const keepL = (a: any[]): LNode[] => {
+    const keepL = (a: unknown): LNode[] => {
       const out: LNode[] = [];
-      for (const k of a || []) {
+      // a hand-edited `kids: {}` is not iterable, and this runs outside the try
+      if (!Array.isArray(a)) return out;
+      for (const k of a) {
         if (!k || k.t !== 'L' || typeof k.id !== 'string') continue;
         if (!known.has(k.id) || seen.has(k.id)) continue;
-        seen.add(k.id); out.push({ t: 'L', id: k.id });
+        seen.add(k.id); out.push(k.show === true ? { t: 'L', id: k.id, show: true } : { t: 'L', id: k.id });
       }
       return out;
     };
@@ -346,17 +404,26 @@ export const Layers = {
       if ((nd as any).t === 'L') { root.push(...keepL([nd])); continue; }
       const g = nd as GNode;
       if (typeof g.id !== 'string') continue;
-      root.push({ t: 'G', id: g.id, name: String(g.name || 'Group'), collapsed: !!g.collapsed, kids: keepL(g.kids) });
+      // a v1 group's `collapsed` folded panel rows only — its lanes were drawn,
+      // so it comes back open rather than suddenly hiding them
+      root.push({ t: 'G', id: g.id, name: String(g.name || 'Group'), collapsed: p.v === 2 && !!g.collapsed, kids: keepL(g.kids) });
     }
     // MIGRATION: the default spine changed — it now ships each region's states
     // & empires layer ("show the biggest changes and empires in NORMAL view").
     // A stored board that is exactly the untouched OLD default (the five-lane
     // spine, nothing hidden, every dial at normal) adopts the new default; a
     // board with any customisation is the reader's own arrangement and keeps itself.
-    const untouched = root.length === OLD_SPINE.length
+    // …and the same rule again for the regions-then-themes default: a board that
+    // is exactly the previous default (the nine-lane spine, no groups, every dial
+    // at normal) gets the new one, folded themes and all. Anything else is the
+    // reader's own arrangement and is left exactly as it is.
+    const flatIs = (want: string[]) => root.length === want.length
       && root.every(nd => nd.t === 'L')
-      && OLD_SPINE.every(id => seen.has(id))
+      && want.every(id => seen.has(id))
       && [...seen].every(id => ((p!.det ? p!.det[id] ?? 1 : 1)) === 1);
+    // ONLY FOR v1: a v2 board was written after the themes existed, so a flat
+    // spine there is a reader who removed them, and they stay removed.
+    const untouched = p.v === 1 && (flatIs(OLD_SPINE) || flatIs(SPINE));
     if (untouched) { this.reset(); return; }
     this.root = root;
     // MIGRATION, THE SECOND: `vis` and `gvis` are gone from the model, and a
@@ -377,14 +444,20 @@ export const Layers = {
   },
   reset() {
     const known = new Set(layerDefs().map(d => d.id));
-    this.root = SPINE.filter(id => known.has(id)).map(id => ({ t: 'L' as const, id }));
+    this.root = defaultRoot(known);
     this.det = {};
-    for (const nd of this.root) if (nd.t === 'L') this.det[nd.id] = 1;
+    this.temp.clear();
+    for (const w of this.walk()) if (w.n.t === 'L') this.det[w.n.id] = 1;
     this.save();
   },
   save() {
     try {
-      const p: Persisted = { v: 1, root: this.root, det: this.det };
+      // A temporary lane that was ADDED is not part of the arrangement until it
+      // is kept — a reload is one more way of dismissing it.
+      const drop = (n: TNode) => n.t === 'L' && this.temp.get(n.id) === 'add';
+      const root = this.root.filter(n => !drop(n)).map(n => n.t === 'G'
+        ? { ...n, kids: n.kids.filter(k => !drop(k)) } : n);
+      const p: Persisted = { v: 2, root, det: this.det };
       if (typeof localStorage !== 'undefined') localStorage.setItem(KEY, JSON.stringify(p));
     } catch { /* nothing to do — the session still works, it just will not survive */ }
   },
@@ -413,34 +486,89 @@ export const Layers = {
   },
   detail(id: string): Detail { const d = this.det[id]; return d === 0 || d === 2 ? d : 1; },
   /**
-   * VESTIGIAL — IT IS `has` NOW. Hiding is gone, the founder: "also remove the
-   * hiding/showing of lanes. You can just add or remove." A lane has two states
-   * left, on the board or in the library, and being on the board IS being
-   * drawn, so the second question collapsed into the first.
-   *
-   * It survives only because timeline.ts and search.ts still ask it and are
-   * owned elsewhere. All five of those calls are now either a duplicate of a
-   * `has` they already made or a test on a lane they are iterating BECAUSE it
-   * is on the board — so every one of them is a no-op against this answer.
-   * Delete the five and this goes with them.
+   * IS IT DRAWN? On the board, and not folded away. "Hiding" as a per-lane eye
+   * is still gone (the founder: "also remove the hiding/showing of lanes. You
+   * can just add or remove."), but a FOLDED GROUP is a real second state: its
+   * lanes are on the board and not on the canvas. A lane inside a folded group
+   * is drawn only when it was kept open there (`show`) or a landing opened it
+   * temporarily.
    */
-  visible(id: string): boolean { return this.has(id); },
-  /** The draw order the renderer consumes: group heads and layers, interleaved. */
+  visible(id: string): boolean {
+    for (const nd of this.root) {
+      if (nd.t === 'L') { if (nd.id === id) return true; continue; }
+      const k = nd.kids.find(x => x.id === id);
+      if (k) return !nd.collapsed || !!k.show || this.temp.has(id);
+    }
+    return false;
+  },
+  /** Is this lane on the board only for now? */
+  tempOf(id: string): TempKind | null { return this.temp.get(id) ?? null; },
+  /** The lanes of a folded group that are NOT drawn — what its folded row reads. */
+  foldedKids(g: GNode): string[] {
+    if (!g.collapsed) return [];
+    return g.kids.filter(k => !k.show && !this.temp.has(k.id)).map(k => k.id);
+  },
+  /** The draw order the renderer consumes: group heads and the layers that are
+   *  DRAWN, interleaved. A folded group's undrawn lanes are not in it. */
   lanes(): ({ t: 'L'; id: string; group: GNode | null } | { t: 'G'; g: GNode })[] {
     const out: any[] = [];
     for (const nd of this.root) {
       if (nd.t === 'L') { out.push({ t: 'L', id: nd.id, group: null }); continue; }
       out.push({ t: 'G', g: nd });
-      for (const k of nd.kids) out.push({ t: 'L', id: k.id, group: nd });
+      for (const k of nd.kids) if (this.visible(k.id)) out.push({ t: 'L', id: k.id, group: nd });
     }
     return out;
   },
 
   // ---- the operations ------------------------------------------------------
   setDetail(id: string, d: Detail) { this.det[id] = d; this.emit(); },
-  collapse(gid: string) {
+  /**
+   * FOLD OR OPEN A GROUP — decided by what the reader SEES, not by the flag.
+   * A folded group that is showing a lane (kept open, or opened for now by a
+   * landing) reads as open — ▾, its lanes, then the rest as one quiet row — so
+   * its chevron folds it. A group showing nothing opens whole. Folding is a
+   * clean slate: kept lanes fold with it, and lanes a landing ADDED for now
+   * leave the board (they were never the reader's). Returns the ids that left,
+   * so the caller can close their bands (TL.closeLayer) and let go of a
+   * selection that was only drawn there.
+   */
+  collapse(gid: string): string[] {
     const g = this.root.find(n => n.t === 'G' && n.id === gid) as GNode | undefined;
-    if (g) { g.collapsed = !g.collapsed; this.emit(); }
+    if (!g) return [];
+    const showing = g.kids.length - this.foldedKids(g).length;
+    if (g.collapsed && showing === 0) { this.openGroup(gid); return []; }
+    g.collapsed = true;
+    for (const k of g.kids) delete k.show;
+    const added = g.kids.filter(k => this.temp.get(k.id) === 'add').map(k => k.id);
+    g.kids = g.kids.filter(k => !added.includes(k.id));
+    for (const k of g.kids) this.temp.delete(k.id);
+    for (const id of added) this.temp.delete(id);
+    this.emit();
+    return added;
+  },
+  /** Open a group whole: every lane drawn. The remainder row's verb. */
+  openGroup(gid: string) {
+    const g = this.root.find(n => n.t === 'G' && n.id === gid) as GNode | undefined;
+    if (!g) return;
+    g.collapsed = false;
+    for (const k of g.kids) { delete k.show; if (this.temp.get(k.id) === 'show') this.temp.delete(k.id); }
+    this.emit();
+  },
+  /** Keep a temporary lane: from now on it is an ordinary lane of the board —
+   *  and inside a folded group that means kept open there, whichever way it
+   *  arrived (a lane ADDED into a folded group would otherwise vanish). */
+  keep(id: string) {
+    if (!this.temp.has(id)) return;
+    this.temp.delete(id);
+    for (const nd of this.root) if (nd.t === 'G') { const k = nd.kids.find(x => x.id === id); if (k && nd.collapsed) k.show = true; }
+    this.emit();
+  },
+  /** Dismiss a temporary lane: an added one leaves the board, a shown one folds back. */
+  dismiss(id: string) {
+    const kind = this.temp.get(id); if (!kind) return;
+    this.temp.delete(id);
+    if (kind === 'add') { this.remove(id); return; }
+    this.emit();
   },
   add(id: string) {
     if (this.has(id)) return;
@@ -449,6 +577,7 @@ export const Layers = {
     this.emit();
   },
   remove(id: string) {
+    this.temp.delete(id);
     for (const w of this.walk()) {
       if (w.n.t === 'L' && w.n.id === id) { (w.list as any[]).splice(w.i, 1); break; }
     }
@@ -675,11 +804,12 @@ function detailFor(f: MarkFacts, kind: LayerKind, from: Detail): Detail {
 }
 
 /**
- * What stands between this id and the canvas. There is no `show`: with hiding
- * gone a lane is on the board or in the library, so "present but hidden" is not
- * a state the reader can be in any more.
+ * What stands between this id and the canvas. The per-lane eye is gone, but a
+ * FOLDED GROUP is a real "on the board, not drawn" state, and that is `show`:
+ * reveal() opens the lane temporarily where it stands. `add` is a lane that is
+ * not on the board at all; reveal() puts it in its natural place, temporarily.
  */
-export type RevealNeed = 'ready' | 'add' | 'detail' | 'never';
+export type RevealNeed = 'ready' | 'add' | 'show' | 'detail' | 'never';
 
 export interface RevealPlan {
   need: RevealNeed;
@@ -731,11 +861,16 @@ export function planReveal(id: string): RevealPlan {
   if (pick && f.lanes.includes(pick) && Layers.has(pick)) {
     const def = layerDef(pick);
     if (def) {
-      if (passesDetail(Layers.detail(pick), def.kind, f.lvl, f.type, f.start, f.end)) {
+      const drawn = Layers.visible(pick);
+      if (drawn && passesDetail(Layers.detail(pick), def.kind, f.lvl, f.type, f.start, f.end)) {
         return { need: 'ready', layer: pick, layerName: def.name, detail: null, detailWord: null, why: null };
       }
       const want = detailFor(f, def.kind, Layers.detail(pick));
-      return { need: 'detail', layer: pick, layerName: def.name, detail: want, detailWord: DETAIL_WORDS[want], why: null };
+      const raises = want !== Layers.detail(pick);
+      return {
+        need: drawn ? 'detail' : 'show', layer: pick, layerName: def.name,
+        detail: raises ? want : null, detailWord: raises ? DETAIL_WORDS[want] : null, why: null,
+      };
     }
   }
 
@@ -743,7 +878,7 @@ export function planReveal(id: string): RevealPlan {
   // already drawn by one of them? then there is nothing to do.
   for (const c of cands) {
     const def = layerDef(c); if (!def) continue;
-    if (Layers.has(c)
+    if (Layers.visible(c)
       && passesDetail(Layers.detail(c), def.kind, f.lvl, f.type, f.start, f.end)) {
       return { need: 'ready', layer: c, layerName: def.name, detail: null, detailWord: null, why: null };
     }
@@ -754,14 +889,17 @@ export function planReveal(id: string): RevealPlan {
   for (const c of cands) {
     const def = layerDef(c); if (!def) continue;
     const on = Layers.has(c);
+    const drawn = on && Layers.visible(c);       // on the board but folded away is not drawn
     const cur = Layers.detail(c);                 // a layer off the board still remembers its dial
     const want = detailFor(f, def.kind, cur);
     const raises = want !== cur;
+    // a folded lane costs the same as a dial: it is already the reader's, it
+    // only has to be opened (temporarily) where it already stands
     const cost = on ? 1 : 2;
     if (cost >= bestCost) continue;
     bestCost = cost;
     best = {
-      need: on ? 'detail' : 'add',
+      need: drawn ? 'detail' : on ? 'show' : 'add',
       layer: c, layerName: def.name,
       detail: raises ? want : null,
       detailWord: raises ? DETAIL_WORDS[want] : null,
@@ -792,12 +930,74 @@ export function reveal(plan: RevealPlan): boolean {
   if (plan.need === 'never' || !plan.layer) return false;
   const id = plan.layer;
   let touched = false;
+  // "No new lanes for things that have a home on the board. If the home lane is
+  // not on the board, it appears in its natural place (its region block or its
+  // theme group, opening that group with just this lane) as a temporary lane."
+  // — the build spec, pick A. It used to be appended at the END of the board.
   if (!Layers.has(id)) {
-    Layers.root.push({ t: 'L', id });
+    insertAtHome(id);
+    Layers.temp.set(id, 'add');
     if (Layers.det[id] === undefined) Layers.det[id] = 1;
+    touched = true;
+  } else if (!Layers.visible(id)) {
+    Layers.temp.set(id, 'show');                 // its folded group opens with just this lane
     touched = true;
   }
   if (plan.detail !== null && Layers.det[id] !== plan.detail) { Layers.det[id] = plan.detail; touched = true; }
   if (touched) Layers.emit();
   return touched;
+}
+
+const REGION_KEYS = REGIONS.map(r => r[0]);
+const FACET_ORDER = ['ess', 'pol', 'war', 'sci', 'art'];
+
+/** The group a lane would naturally live in, if the board has it. */
+function homeGroup(id: string): GNode | null {
+  const th = THEME_OF[id]; if (!th) return null;
+  const name = THEMES.find(t => t.id === th)?.name;
+  const gs = Layers.root.filter((n): n is GNode => n.t === 'G');
+  return gs.find(g => g.id === th) || gs.find(g => g.name === name) || null;
+}
+
+/**
+ * WHERE A LANE THAT IS NOT ON THE BOARD GOES. Three homes, tried in order:
+ *   · deep time leads the board;
+ *   · a region facet joins its REGION BLOCK — after its own region's lanes, in
+ *     facet order — or, when the region has none on the board, before the
+ *     first lane of a region that comes after it;
+ *   · a curated lane joins its THEME GROUP's lanes (folded or not — a folded
+ *     group then opens with just this lane, because the lane is temporary).
+ * Anything with no home left is appended, which is what every lane used to get.
+ */
+function insertAtHome(id: string) {
+  const d = layerDef(id);
+  const root = Layers.root;
+  if (!d) { root.push({ t: 'L', id }); return; }
+  if (id === 'deep') { root.unshift({ t: 'L', id }); return; }
+  const ri = REGION_KEYS.indexOf(d.subject);
+  if (ri >= 0 && d.facet !== 'all') {
+    const regionOfNode = (n: TNode) => {
+      if (n.t !== 'L') return -1;
+      const nd = layerDef(n.id);
+      return nd && nd.facet !== 'all' ? REGION_KEYS.indexOf(nd.subject) : -1;
+    };
+    let at = -1;
+    root.forEach((n, i) => {
+      if (regionOfNode(n) !== ri) return;
+      const nf = FACET_ORDER.indexOf(layerDef((n as LNode).id)!.facet);
+      if (nf <= FACET_ORDER.indexOf(d.facet)) at = i + 1;
+      else if (at < 0) at = i;
+    });
+    if (at < 0) {
+      const later = root.findIndex(n => regionOfNode(n) > ri || n.t === 'G');
+      at = later < 0 ? root.length : later;
+    }
+    root.splice(at, 0, { t: 'L', id });
+    return;
+  }
+  const g = homeGroup(id);
+  if (g) { g.kids.push({ t: 'L', id }); return; }
+  // no theme group on this board: before the first group, so the regions stay together
+  const firstG = root.findIndex(n => n.t === 'G');
+  root.splice(firstG < 0 ? root.length : firstG, 0, { t: 'L', id });
 }

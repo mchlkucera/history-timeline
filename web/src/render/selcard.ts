@@ -145,11 +145,10 @@ import { FOLD, roleWord } from './fold';
 // about the canvas. See "THIS FILE IMPORTS NO RENDERER" above.
 // Layers/lanesOf/pickLane feed the Timeline disclosure: the ranked lanes a
 // subject belongs to, which of them are on the board, and the reader's pick.
-import { Layers, lanesOf, pickLane, pickedLane, planReveal } from './layers';
+import { Layers, lanesOf, layerDef, pickLane, pickedLane, planReveal, reveal } from './layers';
 // The card's picture — a glyph per kind of thing, a Wikipedia thumbnail over
 // it when there is one. See selcard-icons.ts.
 import { glyphFor, glyphKey, thumbFailed, thumbFor, thumbKnown } from './selcard-icons';
-import { Pins } from './pins';
 
 const GAP = 10;          // breathing room between the card and the thing it names
 const MARGIN = 10;       // hard viewport inset
@@ -373,12 +372,14 @@ export const SelCard = {
    * WHERE THE READER PUT IT, once they have. Founder: "Would be great to be
    * able to drag around the [card] window". A dragged card is a decision the
    * reader made, so it beats every rule place() knows — anchoring, parking,
-   * dodging panels — until the card is CLOSED (×, Escape, an empty click).
-   * Selecting something else while it is open keeps the spot: the reader moved
-   * it out of the way of what they are reading, and the next thing they click
-   * is usually in the same picture. Viewport px of the card's top-left.
+   * dodging panels — FOR THE SESSION. The owner's spec for the card: "remembers
+   * its position for the session". It used to be dropped on close, so every new
+   * selection after a × jumped back beside its mark; now the spot survives
+   * closing and reopening (sessionStorage, so a reload in the same tab keeps it
+   * and a new tab starts fresh). place() still clamps it into the window on
+   * every call, so a resize can never strand it. Viewport px of the top-left.
    */
-  dragged: null as { x: number; y: number } | null,
+  dragged: readPos() as { x: number; y: number } | null,
   _bound: false,
   _ro: null as ResizeObserver | null,
   _settle: 0,
@@ -672,7 +673,7 @@ export const SelCard = {
   hide(byUser = false) {
     if (byUser) this.dismissed = true;
     this.open = false;
-    this.dragged = null;         // closing gives placement back to place()
+    // the dragged spot is KEPT — "remembers its position for the session"
     this._ro?.disconnect();      // nothing to follow while it is shut
     if (this.el) this.el.hidden = true;
   },
@@ -715,64 +716,48 @@ export const SelCard = {
     const rels = topRelations(s.id, 4);
     const present = this.presence(s);
 
-    // ── head: identity, then the measurement ───────────────────────────────
-    // The two quietest things on the card share the top line, so the name below
-    // gets the full width and a forty-character title never has to wrap around a
-    // floating ×. The domain marker is the card's ONE data hue — its legend key,
-    // the thing that lets you match the card to the mark you clicked.
+    // ── head: identity, then where it lives ─────────────────────────────────
+    // The owner: "make this draggeable better looking more modern". So the head
+    // is the drag handle and reads like one: a pill grip on top, then the 40px
+    // picture, the name (two lines at most) and ONE quiet line of dates and
+    // length, with the round × beside them. Under it the category as a small
+    // chip — the card's ONE data hue, its legend key back to the mark you
+    // clicked — and the place path in quiet ink. No mono uppercase kicker.
     //
     // THE PICTURE LEADS THE IDENTITY BLOCK. Founder: "these dialogs could be
     // made way better visually. They could use some simple icon or image when
     // possible?" A fixed square — the kind's glyph now, a Wikipedia thumbnail
     // laid over it if one arrives (mountThumb) — so the late image changes
-    // nothing's position. The whole block is also the drag handle (dragStart).
+    // nothing's position.
     const dot = CATBY[s.cat] ? ` style="--tl-dot: var(--tl-cat-${s.cat})"` : '';
+    const len = lengthOf(s.start, s.end);
+    const path = this.placePath(s) ?? band ?? null;
     let html =
-      `<div class="tl-selcard__grip" aria-hidden="true"></div>` +
+      `<div class="tl-selcard__grip" aria-hidden="true" title="Drag to move"></div>` +
       `<div class="tl-selcard__head">` +
       `<div class="tl-selcard__id">` +
       `<div class="tl-selcard__media" data-glyph="${glyphKey(s)}" aria-hidden="true">${glyphFor(s)}</div>` +
       `<div class="tl-selcard__idtext">` +
-      `<div class="tl-selcard__top">` +
-      `<div class="tl-selcard__meta"${dot}>` +
-      `<span class="tl-selcard__dot" aria-hidden="true"></span>` +
-      `<span class="tl-selcard__kicker"><b>${esc(catLabel(s))}</b> · ${esc(typeLabel(s))}${band ? ' · ' + esc(band) : ''}</span>` +
-      `</div>` +
-      this.pinButton(s) +
+      `<h3 class="tl-selcard__name">${esc(s.name)}</h3>` +
+      // THE SUBJECT'S DATES, and only the subject's — never TimeStore.year, which
+      // used to sit flush right here and read as a third date (the Copernicus
+      // card printed 1621). The length is the one sum worth doing for the reader.
+      `<div class="tl-selcard__ends" data-kind="${s.end === s.start ? 'moment' : 'span'}">` +
+      `<b>${esc(dates)}</b>${len ? ` · ${esc(len)}` : ''}</div>` +
+      `</div>` +                                        // /idtext
       `<button type="button" class="tl-selcard__x" data-act="close" aria-label="Close" title="Close  Esc">` +
-      `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">` +
-      `<path d="M4 4l8 8M12 4l-8 8"/></svg></button>` +
+      `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">` +
+      `<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button>` +
+      `</div>` +                                        // /id
+      `<div class="tl-selcard__meta">` +
+      `<span class="tl-selcard__chip"${dot} title="${attr(typeLabel(s))}">` +
+      `<span class="tl-selcard__dot" aria-hidden="true"></span>${esc(catLabel(s))}</span>` +
+      (path ? `<span class="tl-selcard__path">${esc(path)}</span>` : '') +
       `</div>` +
-      `<h3 class="tl-selcard__name">${esc(s.name)}</h3>`;
-
-    // THE DATES, AND ONLY THE SUBJECT'S. This line used to end with a second,
-    // unlabelled number flush right — TimeStore.year, in the same mono face at
-    // the same size, a hand's width from the subject's own dates. It read as a
-    // third date belonging to the subject, and it was usually a stale cursor
-    // from whatever gesture happened last: the Copernicus card (1473–1543)
-    // printed 1621, and "Germany unified" (1871) printed 1764.
-    //
-    // Dropped rather than labelled. It is not a fact about the subject, which
-    // is the only kind of fact in this block; the year is already engraved on
-    // the shell's rail at the foot of the window, with the SELECTION'S OWN SPAN
-    // drawn against it (#railSel), so nothing is lost; and where the year
-    // genuinely bears on the subject the card already says so in words on the
-    // presence line below ("not on the map at 1783 (nearest snapshot …)"). A
-    // label would have spent a line of the card's smallest block restating
-    // chrome that never leaves the screen.
-    //
-    // (The miniature rail that used to sit above these dates went earlier, at
-    // the founder's request, for the same reason: a picture that only restates
-    // its own caption is decoration.)
-    //
-    // The dates now sit inside the identity block, under the name, and the
-    // presence line steps OUT of it to a quieter line of its own: the dates are
-    // the subject, the presence line is the map reporting on itself.
-    html += `<div class="tl-selcard__ends" data-kind="${s.end === s.start ? 'moment' : 'span'}"><b>${esc(dates)}</b></div>` +
-      `</div></div>` +                                  // /idtext /id
       (present ? `<div class="tl-selcard__present">${esc(present)}</div>` : '');
 
-    if (s.note) html += `<p class="tl-selcard__note">${esc(s.note)}</p>`;
+    // some notes are written to follow a name ("went deaf in the middle of it…"); on the card they stand alone
+    if (s.note) html += `<p class="tl-selcard__note">${esc(s.note.charAt(0).toUpperCase() + s.note.slice(1))}</p>`;
 
     // A founding or dissolution event fold.ts swallowed into this spread. One
     // fact about the SUBJECT, not a connection to something else, so it sits
@@ -791,10 +776,19 @@ export const SelCard = {
     // A bare border feature has no destination at all now that Core is gone, so
     // the whole block stands down rather than printing a lead over an empty row.
     const dests = this.dests(s);
-    if (dests.length) {
+    // V11a — NOTHING ELSE TO SHOW IT IN, NO ROW. A strip whose only cell is the
+    // view you are already on is one big button that goes nowhere new (Beethoven
+    // on the Timeline: "Show this in [Timeline]"). The row stands down; the
+    // Timeline's lane list below it still shows. One cell that DOES go somewhere
+    // stays, but compact (data-n="1", selcard.css §06) rather than full width.
+    const lone = dests.length === 1 && !!dests[0].current;
+    if (lone) {
+      const lanes = this.laneList(s, dests);
+      if (lanes) html += `<div class="tl-selcard__go">${lanes}</div>`;
+    } else if (dests.length) {
       html += `<div class="tl-selcard__go">` +
         `<span class="tl-selcard__lead" id="tlSelcardShowIn">Show this in</span>` +
-        `<div class="tl-selcard__dests" role="group" aria-labelledby="tlSelcardShowIn">`;
+        `<div class="tl-selcard__dests" role="group" aria-labelledby="tlSelcardShowIn" data-n="${dests.length}">`;
       for (const d of dests) {
         const a = [
           `type="button"`,
@@ -853,6 +847,26 @@ export const SelCard = {
   },
 
   /**
+   * WHERE IT LIVES ON THE BOARD, as a path: "Culture › Music", "Europe › States
+   * & empires". The lane is the one the Timeline cell would land it in (the
+   * reader's pick, else the plan's), the group is whatever folds that lane on
+   * the board, and the lane's own "Region · Facet" name splits into steps.
+   * Null when no lane can draw it — the band label stands in for those.
+   */
+  placePath(s: Subject): string | null {
+    if (s.minimal) return null;
+    let lane = pickedLane(s.id);
+    if (!lane || !Layers.has(lane)) lane = planReveal(s.id).layer;
+    if (!lane) lane = lanesOf(s.id)[0]?.id ?? null;
+    if (!lane) return null;
+    const name = layerDef(lane)?.name; if (!name) return null;
+    const steps = name.split(' · ').map(t => t.trim()).filter(Boolean);
+    const g = Layers.groupOf(lane);
+    if (g && g.name && g.name !== steps[0]) steps.unshift(g.name);
+    return steps.join(' › ');
+  },
+
+  /**
    * LAY THE PICTURE OVER THE GLYPH, if there is one. Called after every paint,
    * and paint runs on every year move — so a known thumbnail is put back
    * INSTANTLY (no fade, it was already there a frame ago), and only the first
@@ -884,25 +898,6 @@ export const SelCard = {
     const known = thumbKnown(id);
     if (known !== undefined) put(known);
     else void thumbFor(id, s.name).then(put);
-  },
-
-  /**
-   * THE PIN, beside the ×. "Make it possible to pin one block - e.g. wolfgang
-   * amadeus … it would stay in place somehow (sticky at the edge)". Offered for
-   * exactly what the Timeline cell is offered for — anything a lane can draw —
-   * because the pin is a Timeline idea: its docked copy rides the time axis.
-   * It borrows the ×'s box, so it is the same size and the same quiet ink, and
-   * says its state with the glyph (outline / filled) and aria-pressed.
-   */
-  pinButton(s: Subject): string {
-    if (s.minimal || planReveal(s.id).need === 'never') return '';
-    const on = Pins.has(s.id);
-    return `<button type="button" class="tl-selcard__x tl-selcard__pin" data-act="pin" aria-pressed="${on}"` +
-      ` aria-label="${on ? 'Unpin' : 'Pin to the timeline'}"` +
-      ` title="${on ? 'Unpin — let it scroll away with its lane' : 'Pin — keep it in sight at the edge of the timeline while you scroll and zoom'}"` +
-      (on ? ` style="color: var(--tl-ink)"` : '') + `>` +
-      `<svg viewBox="0 0 16 16" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">` +
-      `<path d="M6 2.5h4l-.6 4 2.6 2.5H4l2.6-2.5z"/><path d="M8 9v4.5" fill="none"/></svg></button>`;
   },
 
   /**
@@ -1171,9 +1166,6 @@ export const SelCard = {
       // reading of the selection, but it is the only reading that carries a
       // dismiss control, so dismissing it has to mean dismissing the thing.
       case 'close': SelStore.set(null); this.hide(true); break;
-      // PIN — see pins.ts and timeline.ts drawDock. The card repaints so the
-      // button says which state it is in now.
-      case 'pin': Pins.toggle(s.id); this.paint(); break;
       // THE SAME VERB AS A CONNECTIONS ROW. It used to hand over a SPAN, which
       // framed two numbers whether or not any lane drew anything between them —
       // "Make sure its impossible to zoom in on something that does not exist"
@@ -1220,6 +1212,9 @@ export const SelCard = {
     const id = SelStore.id; if (!id) return;
     pickLane(id, laneId);
     if (!Layers.has(laneId)) Layers.add(laneId);
+    // on the board but folded inside a group: open it there for now, the
+    // landing's way (Keep / ✕ in its row) — otherwise the pick draws nothing
+    else if (!Layers.visible(laneId)) reveal(planReveal(id));
     else { this.paint(); this.placeSoon(); }
   },
 
@@ -1245,35 +1240,53 @@ export const SelCard = {
     const el = this.el;
     if (!el || innerWidth < NARROW || e.button !== 0 || !e.isPrimary) return;
     const t = e.target as HTMLElement | null;
-    if (!t?.closest?.('.tl-selcard__id')) return;
+    if (!t?.closest?.('.tl-selcard__grip, .tl-selcard__id, .tl-selcard__meta')) return;
     if (t.closest('button, a, input, select, textarea, [data-act], [data-goid], [data-lane]')) return;
-    e.preventDefault();                     // no text selection, no native pan
+    // ONLY THE GRIP refuses the press outright — it has no text. On the name and
+    // the dates a press may still become a text selection (review 11: the
+    // header had stopped copying), so nothing is prevented until the pointer has
+    // actually travelled the dead zone and this has become a drag.
+    if (t.closest('.tl-selcard__grip')) e.preventDefault();
     const r = el.getBoundingClientRect();
     const ox = e.clientX - r.left, oy = e.clientY - r.top;
     const sx = e.clientX, sy = e.clientY, pid = e.pointerId;
     let moving = false;
+    // SMOOTH: the size is measured ONCE when the drag starts (it cannot change
+    // mid-drag), and the write is coalesced to one per frame — a 120Hz mouse used
+    // to force a layout read and two style writes per event, which juddered.
+    let w = 0, h = 0, raf = 0, px = 0, py = 0, band = vBand();
+    const write = () => {
+      raf = 0;
+      const x = clampN(px - ox, MARGIN, Math.max(MARGIN, innerWidth - MARGIN - w));
+      const y = clampN(py - oy, band.top, Math.max(band.top, band.bottom - h));
+      // a press that began as a text selection on the name does not drag a
+      // highlight across the page once it has become a move
+      getSelection()?.removeAllRanges();
+      this.dragged = { x, y };
+      el.style.left = Math.round(x) + 'px';
+      el.style.top = Math.round(y) + 'px';
+    };
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pid) return;
       if (!moving) {
         if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 4) return;
         moving = true;
         el.dataset.drag = '';
+        el.style.maxHeight = '';                // a REAL drag gives the card its full height back
+        w = el.offsetWidth; h = el.offsetHeight; band = vBand();
         try { el.setPointerCapture(pid); } catch { /* the pointer already left */ }
         if (this._settle) { cancelAnimationFrame(this._settle); this._settle = 0; }
       }
-      el.style.maxHeight = '';
-      const w = el.offsetWidth, h = el.offsetHeight;
-      const x = clampN(ev.clientX - ox, MARGIN, Math.max(MARGIN, innerWidth - MARGIN - w));
-      const y = clampN(ev.clientY - oy, MARGIN, Math.max(MARGIN, innerHeight - MARGIN - h));
-      this.dragged = { x, y };
-      el.style.left = Math.round(x) + 'px';
-      el.style.top = Math.round(y) + 'px';
+      px = ev.clientX; py = ev.clientY;
+      if (!raf) raf = requestAnimationFrame(write);
     };
     const end = (ev: PointerEvent) => {
       if (ev.pointerId !== pid) return;
       removeEventListener('pointermove', move);
       removeEventListener('pointerup', end);
       removeEventListener('pointercancel', end);
+      if (raf) { cancelAnimationFrame(raf); write(); }
+      if (moving) savePos(this.dragged);
       delete el.dataset.drag;
       try { el.releasePointerCapture(pid); } catch { /* never captured */ }
     };
@@ -1287,6 +1300,11 @@ export const SelCard = {
     const el = this.el; if (!el || el.hidden) return;
     // CSS owns the sheet below 760px — clear every inline override placement set
     if (innerWidth < NARROW) { el.style.left = ''; el.style.top = ''; el.style.maxHeight = ''; return; }
+    // V9 — BETWEEN THE HEADER AND THE YEAR RAIL, ALWAYS. Every vertical clamp
+    // below used the window's 10px margin, so a card anchored to a mark that had
+    // scrolled up went up over the top bar, and a drag could park it on the
+    // bottom rail. The stage (#stage) is exactly the grid row between the two.
+    const { top: yMin, bottom: yMax } = vBand();
 
     // THE READER'S SPOT WINS. Once dragged, the card stays where it was put —
     // through a pan, a view switch, a new selection — and is only pulled back
@@ -1295,7 +1313,7 @@ export const SelCard = {
       el.style.maxHeight = '';
       const dw = el.offsetWidth, dh = el.offsetHeight;
       const dx = clampN(this.dragged.x, MARGIN, Math.max(MARGIN, innerWidth - MARGIN - dw));
-      const dy = clampN(this.dragged.y, MARGIN, Math.max(MARGIN, innerHeight - MARGIN - dh));
+      const dy = clampN(this.dragged.y, yMin, Math.max(yMin, yMax - dh));
       el.style.left = Math.round(dx) + 'px';
       el.style.top = Math.round(dy) + 'px';
       return;
@@ -1305,7 +1323,7 @@ export const SelCard = {
     el.style.maxHeight = '';                            // …and at its natural height
     const w = el.offsetWidth;
     let h = el.offsetHeight;
-    const vw = innerWidth, vh = innerHeight;
+    const vw = innerWidth;
     // THE DOCK IS NOT FAIR GAME. Five views give the control column a strip of
     // its own and the canvas takes the rest (shell.css §04); the card sits above
     // panels in z-order, so a spread wide enough to force a stacked placement
@@ -1329,7 +1347,7 @@ export const SelCard = {
         : fitsL ? a.left - GAP - w
           : clampN(a.left, minX, maxX);
       side = fitsR ? 'r' : fitsL ? 'l' : '';
-      y = clampN(a.top - 6, MARGIN, vh - MARGIN - h);
+      y = clampN(a.top - 6, yMin, Math.max(yMin, yMax - h));
       if (!fitsR && !fitsL) {
         // NEITHER SIDE FITS, so it has to stack — and a spread wide enough to
         // force that is usually wider than the window (Ancient Egypt at a 600
@@ -1338,8 +1356,8 @@ export const SelCard = {
         // enough to be in one of them. So it takes the taller gap and SHRINKS
         // into it, scrolling its own body, rather than parking on top of the
         // bar it is describing.
-        const above = a.top - GAP - MARGIN;
-        const below = vh - MARGIN - (a.bottom + GAP);
+        const above = a.top - GAP - yMin;
+        const below = yMax - (a.bottom + GAP);
         const room = Math.max(above, below);
         // THE FLOOR IS MEASURED, NOT GUESSED. It used to be a flat 180px, which
         // was safe while the whole card scrolled; it no longer does — only the
@@ -1350,12 +1368,12 @@ export const SelCard = {
         // the only thing that ever ends up at zero.
         if (h > room) { h = Math.max(this.keepH(), room); el.style.maxHeight = h + 'px'; }
         const belowFirst = below >= above;
-        y = belowFirst ? a.bottom + GAP : Math.max(MARGIN, a.top - GAP - h);
+        y = belowFirst ? a.bottom + GAP : Math.max(yMin, a.top - GAP - h);
         side = belowFirst ? '' : 't';
       }
       if (overlaps(x, y, w, h, a)) {                    // it may NEVER cover its subject
-        const fitsBelow = a.bottom + GAP + h <= vh - MARGIN;
-        y = fitsBelow ? a.bottom + GAP : Math.max(MARGIN, a.top - GAP - h);
+        const fitsBelow = a.bottom + GAP + h <= yMax;
+        y = fitsBelow ? a.bottom + GAP : Math.max(yMin, a.top - GAP - h);
         side = fitsBelow ? '' : 't';
         if (overlaps(x, y, w, h, a)) { x = clampN(a.right + GAP, minX, maxX); side = 'r'; }
       }
@@ -1386,15 +1404,22 @@ export const SelCard = {
       const right = (r ? r.right : vw) - 12;
       const top = (r ? r.top : 60) + 12;
       x = clampN(right - w, minX, maxX);
-      y = clampN(top, MARGIN, Math.max(MARGIN, vh - MARGIN - h));
+      y = clampN(top, yMin, Math.max(yMin, yMax - h));
+      // …BUT NEVER ON ITS SUBJECT. A parked card ignores where the mark is for
+      // choosing its corner, not for covering it: a selection waiting at the top
+      // edge of the timeline runs right under this corner, so the card steps
+      // down below it when the two would meet.
+      if (this.anchor && overlaps(x, y, w, h, this.anchor) && this.anchor.bottom + GAP + h <= yMax) {
+        y = this.anchor.bottom + GAP;
+      }
 
       const hitting = () => this.panelRects().filter(p => overlaps(x, y, w, h, p));
       const on = hitting();
       if (on.length) {
-        let bot = MARGIN, lft = vw;
+        let bot = yMin, lft = vw;
         for (const p of on) { bot = Math.max(bot, p.bottom); lft = Math.min(lft, p.left); }
         const under = bot + GAP;                  // the top of the slot below the stack
-        const room = vh - MARGIN - under;         // …and how much height that slot has
+        const room = yMax - under;                // …and how much height that slot has
         const beside = lft - GAP - w;             // the x of the slot inboard of it
 
         // THE ORDER IS BELOW, THEN BESIDE, THEN SQUEEZE — and "below" has to
@@ -1429,7 +1454,7 @@ export const SelCard = {
         // panel, which the first measurement had no reason to look at.
         if (hitting().length && beside >= minX) {
           x = beside;
-          y = clampN(top, MARGIN, Math.max(MARGIN, vh - MARGIN - h));
+          y = clampN(top, yMin, Math.max(yMin, yMax - h));
         }
       }
     }
@@ -1439,7 +1464,9 @@ export const SelCard = {
     // clamp only ever pulls the card back INTO the viewport, which moves it away
     // from an off-screen anchor, so it cannot introduce an overlap.
     x = clampN(x, minX, maxX);
-    y = clampN(y, MARGIN, Math.max(MARGIN, vh - MARGIN - h));
+    // a card taller than the band shrinks into it (only the related list scrolls)
+    if (h > yMax - yMin) { h = Math.max(this.keepH(), yMax - yMin); el.style.maxHeight = h + 'px'; }
+    y = clampN(y, yMin, Math.max(yMin, yMax - h));
     el.style.left = Math.round(x) + 'px';
     el.style.top = Math.round(y) + 'px';
     // THE CARD SLIDES OUT OF THE THING IT NAMES. Written only when it changes,
@@ -1464,6 +1491,41 @@ export const SelCard = {
   },
 };
 
+
+/** "35 years", "1 year", "4,600 years", "13.8 billion years" — or '' for a moment.
+ *  An open end (still going) counts to now, which is what fmtY already prints. */
+function lengthOf(a: number, b: number): string {
+  const n = Math.round(b - a);
+  if (!(n > 0)) return '';
+  if (n >= 1e9) return `${(n / 1e9).toFixed(1).replace(/\.0$/, '')} billion years`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1).replace(/\.0$/, '')} million years`;
+  return `${n.toLocaleString('en-US')} ${n === 1 ? 'year' : 'years'}`;
+}
+
+/** The vertical band the card may occupy: the stage, i.e. below the top bar and
+ *  above the year rail, inset 8px. Falls back to the window's margins when the
+ *  stage is not laid out (a host that mounts the card elsewhere). */
+function vBand(): { top: number; bottom: number } {
+  const vh = innerHeight;
+  const st = document.getElementById('stage');
+  const r = st ? st.getBoundingClientRect() : null;
+  if (!r || r.height < 160) return { top: MARGIN, bottom: vh - MARGIN };
+  return { top: Math.max(MARGIN, r.top + 8), bottom: Math.min(vh - MARGIN, r.bottom - 8) };
+}
+
+/** The card's dragged spot, for this tab's session (see SelCard.dragged). A
+ *  literal key, not a const: readPos() runs while SelCard's literal is being
+ *  built, above any const declared down here (temporal dead zone). */
+function readPos(): { x: number; y: number } | null {
+  try {
+    const raw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('tl.card.pos.v1') : null;
+    const j = raw ? JSON.parse(raw) : null;
+    return j && Number.isFinite(j.x) && Number.isFinite(j.y) ? { x: j.x, y: j.y } : null;
+  } catch { return null; }
+}
+function savePos(p: { x: number; y: number } | null) {
+  try { if (p && typeof sessionStorage !== 'undefined') sessionStorage.setItem('tl.card.pos.v1', JSON.stringify(p)); } catch { /* private mode */ }
+}
 
 /** The founding/dissolution events this spread has swallowed. */
 function foldedInto(id: string): string[] {

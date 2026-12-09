@@ -11,8 +11,7 @@ import {
   bindPinch, slopFor, armSafariGestureGuard, refuseSafariGestures,
 } from './gesture';
 import { SelCard } from './selcard';
-import { describe, featureLabel, polityForFeature, registerSubject, territoryAt } from './subject';
-import { Pins } from './pins';
+import { describe, featureLabel, interiorPoint, polityForFeature, registerSubject, territoryAt } from './subject';
 
 /* =============================================================================
    THE ATLAS TINT — why 1492 was a soup, and what it is now.
@@ -296,19 +295,6 @@ export const WorldMap = {
       for (const { f, p } of paths) if (onSel(f)) ctx.stroke(p);
       ctx.lineWidth = 0.7 / (this.k * s0);
     }
-    // A PIN SURVIVES THE VIEW SWITCH. The selection is the one thing the map dims
-    // the world for; a pin (pins.ts) is the thing the reader is measuring everything
-    // else against, so it does not dim anything — it keeps a dashed outline in ink
-    // wherever this snapshot draws its territory, selected or not.
-    for (const pid of Pins.ids()) {
-      const pol = describe(pid)?.polity;
-      const at = pol ? territoryAt(pol, y) : null;
-      if (!at || !at.size) continue;
-      ctx.globalAlpha = 1; ctx.strokeStyle = T.ink;
-      ctx.lineWidth = 1.4 / (this.k * s0); ctx.setLineDash([4 / (this.k * s0), 3 / (this.k * s0)]);
-      for (const { f, p } of paths) if (at.has(f.sov) || at.has(f.name)) ctx.stroke(p);
-      ctx.setLineDash([]); ctx.lineWidth = 0.7 / (this.k * s0);
-    }
     ctx.globalAlpha = 1;
     this.labels(ctx, paths, dim, T);
     ctx.restore(); ctx.textAlign = 'left';
@@ -382,7 +368,21 @@ export const WorldMap = {
    * All of it in world units, because that is the space the canvas is in while
    * the transform is up; the font is 11/scale so its metrics are too.
    */
+  /** The names drawn on the last paint, each with its box in world units.
+   *  A CLICK ON A NAME SELECTS THAT NAME'S COUNTRY (review round 2, #7): the
+   *  word "Norway" sits on Norway's interior point but runs out over Sweden,
+   *  so asking only the polygon under the cursor opened Sweden from Norway's
+   *  own label. labelAt() answers first; the polygon answers everywhere else. */
+  _lbl: [] as { f: any; b: number[] }[],
+  labelAt(sx: number, sy: number): any {
+    const dim = this.size(); if (!dim) return null;
+    const s = this.k * dim.s0, mx = (sx - this.tx) / s, my = (sy - this.ty) / s;
+    for (const h of this._lbl) if (mx >= h.b[0] && mx <= h.b[2] && my >= h.b[1] && my <= h.b[3]) return h.f;
+    return null;
+  },
   labels(ctx: CanvasRenderingContext2D, paths: { f: any; p: Path2D }[], dim: { cw: number; ch: number; s0: number }, T: any) {
+    const hits: { f: any; b: number[] }[] = [];
+    this._lbl = hits;
     const scale = this.k * dim.s0;
     const font = fontUI(11 / scale, 600);            // a place name is language
     ctx.font = font;
@@ -395,7 +395,14 @@ export const WorldMap = {
       // feature actually carries — drawn, it would spend a slot on nothing.
       const nm = typeof f.name === 'string' ? f.name.trim() : '';
       if (!f.lc || !nm || nm === '?') continue;
-      const cx = this.px(f.lc[0]), cy = this.py(f.lc[1]);
+      // ON ITS OWN GROUND. The bounding-box centre of a crescent is not in it:
+      // Norway's lands in the middle of Sweden, so "Norway" was painted on
+      // Sweden, Sweden's own name collided with it and was dropped, and a click
+      // on the word opened Sweden. The tested interior point (subject.ts, the
+      // one the core sample drills) is cached on the decoded feature.
+      const lp = f._lp === undefined ? (f._lp = interiorPoint(f)) : f._lp;
+      if (!lp) continue;
+      const cx = this.px(lp[0]), cy = this.py(lp[1]);
       if (cx < x0 || cx > x1 || cy < y0 || cy > y1) continue;
       cand.push({ f, nm, cx, cy });
     }
@@ -420,7 +427,7 @@ export const WorldMap = {
       let clash = false;
       for (const o of boxes) if (b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]) { clash = true; break; }
       if (clash) continue;
-      boxes.push(b); seen.add(c.nm);
+      boxes.push(b); seen.add(c.nm); hits.push({ f: c.f, b });
       ctx.lineWidth = 3 / scale; ctx.strokeStyle = T.bg; ctx.globalAlpha = .55;
       ctx.strokeText(c.nm, c.cx, c.cy);
       ctx.globalAlpha = .95; ctx.fillStyle = T.ink;
@@ -450,7 +457,6 @@ export const WorldMap = {
     // SelStore is global, so the map has to answer it too — this is what makes
     // a selection made on the timeline still mean something over here.
     SelStore.subscribe(() => this.render());
-    Pins.subscribe(() => this.render());          // a pin toggled from the card while on the map
     // TimeStore FIRST, then render. render() paints #yearLabel from the global
     // year, so setting it afterwards left the label one gesture behind: drag to
     // 1815 and the map drew 1815 under a headline still reading 184. The store
@@ -515,7 +521,9 @@ export const WorldMap = {
         // hover is a mouse affordance; on touch the tap opens the card instead
         const r = cv.getBoundingClientRect();
         const [lon, lat] = this.screenToLonLat(e.clientX - r.left, e.clientY - r.top);
-        const f = (lon >= -180 && lon <= 180 && lat >= -60 && lat <= 85) ? featureAt(this.year(), lon, lat) : null;
+        // over a name, the tip names what a click will select: that name's country
+        const f = this.labelAt(e.clientX - r.left, e.clientY - r.top)
+          || ((lon >= -180 && lon <= 180 && lat >= -60 && lat <= 85) ? featureAt(this.year(), lon, lat) : null);
         // The hover name is the SAME name the card will show — nameless ground
         // says so here too rather than hovering a bare "?".
         if (f) {
@@ -544,9 +552,14 @@ export const WorldMap = {
       const wasDrag = drag && drag.moved; drag = null;
       if (wasDrag || P.tapBlocked) return;               // a pinch's last lift is not a click
       const r = cv.getBoundingClientRect();
-      const [lon, lat] = this.screenToLonLat(e.clientX - r.left, e.clientY - r.top);
+      let [lon, lat] = this.screenToLonLat(e.clientX - r.left, e.clientY - r.top);
       const inWorld = lon >= -180 && lon <= 180 && lat >= -60 && lat <= 85;
-      const f = inWorld ? featureAt(this.year(), lon, lat) : null;
+      // A NAME FIRST: a click on "Norway" is Norway, wherever its letters run.
+      // The place it stands for is the name's own anchor (its interior point),
+      // so "Drill down here" drills Norway, not the Sweden under the last letter.
+      const lf = this.labelAt(e.clientX - r.left, e.clientY - r.top);
+      if (lf && lf._lp) [lon, lat] = lf._lp;
+      const f = lf || (inWorld ? featureAt(this.year(), lon, lat) : null);
       if (!f) { SelCard.select(null, null); return; }
       const y = this.year();
       const nm = featureLabel(f, y);

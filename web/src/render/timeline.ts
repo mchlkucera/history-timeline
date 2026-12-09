@@ -12,7 +12,7 @@ import {
   hideTip, reduceMotion, repaintOnFonts, showTip, tokens, yearPill,
   tv, ty, VFULL, timeTicks, withA, hexHsl, varyColor, inkFor, clampV, clampDomain,
   TimeStore, SelStore, evId, LANES, sharpnessOf,
-  textW, ellipsize,
+  textW, ellipsize, clearTextCache,
 } from './shared';
 import {
   REL, SPREADCAT, peakOf, lvlOfWeight, regionOf, relOf, dimAlpha, lit, renderRelatedPanel,
@@ -32,11 +32,14 @@ import { FOLD, roleWord } from './fold';
    boolean, because the canvas dims, it does not rank. */
 import { queryMatch } from './search';
 import { SelCard } from './selcard';
-import { Pins } from './pins';
 import {
-  Layers, layerDef, layerDefs, layerIdFor, layerIdOfEvent, passesDetail, polityLvl,
+  Layers, layerDef, layerDefs, layerIdFor, layerIdOfEvent, passesDetail, polityLvl, shortName,
   type Detail, type GNode,
 } from './layers';
+import {
+  kidsOf, isKidOf, ensureKidSubject, layoutPocket, paintPocket, paintChevron, loadChildren, pocketYears, clearPocketPlans,
+  type PocketGeom, type Kid,
+} from './pocket';
 
 // ── projections of this state ───────────────────────────────────────────────
 // The Timeline group is ONE instrument shown two ways. vertical.ts reads d0/d1, log,
@@ -71,8 +74,8 @@ interface LSpread { it: SpreadItem; row: number; x0: number; x1: number; lodA: n
    labels bit-frozen between rungs while the dots slide under the wheel. */
 interface LEvent {
   ev: any[]; id: string; x0: number; xp: number; row: number; lodA: number;
-  mode: 'right' | 'left' | 'none'; labelW: number; text: string; font: string; dx: number;
-  isMatch: boolean;
+  mode: 'above' | 'right' | 'left' | 'none'; labelW: number; text: string; font: string; dx: number;
+  isMatch: boolean; slot: EvPackSlot;
 }
 interface LaneLayout {
   key: string; label: string; si: number | null; isCur: boolean;
@@ -82,6 +85,10 @@ interface LaneLayout {
   // expanded, dying — is therefore keyed by layer, which is what makes a
   // reorder move a band's followed height along with it.
   layerId: string | null; detail: Detail; grp: GNode | null; isGroupHead: boolean;
+  // a FOLDED group's head reads what it folds away ("Music · Art · Literature");
+  // '' for an open group and for every band. `temp`: a lane a landing opened
+  // for now — hatched until the reader keeps or dismisses it.
+  fold: string; temp: boolean;
   spreads: LSpread[]; events: LEvent[];
   ns: number; ne: number; more: number; exp: boolean;
   isRegion: boolean; era: LSpread[]; eraRow: number; eraOut: string[];
@@ -93,6 +100,14 @@ interface LaneLayout {
   rowY: number[]; rowH: number[]; rowG: number[];
   evY: number[]; evH: number[]; evG: number[];
   headH: number; gapH: number; dying: boolean;
+  // §6 X: the pockets hanging under this band's blocks — the open one, and one
+  // still folding away. `y` is below the block's row, relative to top + headH.
+  pockets: LPocket[];
+}
+/** A pocket as the panel and the painter see it: drawn height `h`, target `hT`. */
+export interface LPocket {
+  id: string; row: number; y: number; h: number; hT: number; geom: PocketGeom;
+  cat: string; start: number; end: number; kind: string; about: string; name: string;
 }
 interface Layout {
   lanes: LaneLayout[]; H: number; G: number; Wp: number;
@@ -346,6 +361,7 @@ const HIT_FLOOR = 0.34;     // below this a row is drawn but NOT hoverable (see 
 const HEAD_PAD = 8;         // pad above the first row of a band that has content, at air 1
 const MIN_LANE_H = 22;      // …and the floor for a band that is empty or hidden — NOT scaled
 const GRP_H = 16;           // a group's rule strip in the plot, at air 1
+const FOLD_H = 24;          // a FOLDED group: one row reading its contents — NOT scaled
 // How many event rows the per-frame pixel packer may open. Not a cap on what is
 // SHOWN — the global height budget below is the only thing that takes a row
 // away — just the width of the packing table. Ten is more rows than a band ever
@@ -570,6 +586,245 @@ interface LabMark {
 interface LabPlan { mode: 'in' | 'right' | 'left' | 'none'; text: string; font: string; x: number; w: number }
 const NO_LAB: LabPlan = { mode: 'none', text: '', font: '', x: 0, w: 0 };
 
+/* ══ §5 · A POINT EVENT IS A MOMENT ON A TIME AXIS, NOT A BULLET ══════════════
+
+   The owner, looking at a coloured dot with its name to its right: "im not sure
+   if this dot on left text on right is the right approach". He was right to be
+   unsure. A dot-and-caption is how a LIST draws an item; what the strip draws is
+   a YEAR, and a year is a position on the axis, not the start of a line of text.
+
+   So the mark is a short vertical TICK (rounded, in the category colour, sized
+   with the type) standing on the strip's BASELINE exactly at the year — every
+   tick of a lane on one line, the way a ruler carries its graduations — and its
+   name sits CENTRED ABOVE IT. The strip's rows are no longer rows of dots; they
+   are LABEL TIERS: tier 0 sits right on top of the ticks.
+
+   A NAME IS ONLY EVER READ AS THE NAME OF THE TICK UNDER IT. The first version
+   let a name slide to start or end at its tick in a crowd, and the review read
+   the result as wrong dates: "Berlin Wall falls · Velvet Revolution" (1989)
+   printed over the nameless ticks of 1453, 1492 and 1517. So, as rules:
+     · a name is CENTRED on its tick; only the plot's edge may push it aside, and
+       then it starts (left edge) or ends (right edge) AT its tick;
+     · on tier 0 — right on top of the ticks — a name may not lie over any other
+       tick, named or not (± EV_TICK_CLEAR);
+     · a name that cannot sit there STEPS UP A TIER, joined to its tick by a
+       hairline LEADER — and only where that leader's way down is clear of every
+       lower name (a leader through a word reads as a strike-through). A leader's
+       column is claimed in every tier it passes, so no later name lands on it.
+     · EVERY NAME ABOVE TIER 0 HAS ITS LEADER. Round two let a cluster's names
+       (1453, 1492, 1517) stack straight up with no line, "the stack is the
+       pointer" — and the review could not tell which word was whose. So a
+       stepped-up name HANGS LIKE A FLAG: the leader runs up the tick's own
+       column and the name starts just right of it (or ends just left of it, at
+       the right edge or when the right is taken). A cluster then stairs up —
+       the rightmost tick's name lowest, each name to its left one tier higher —
+       and every leader passes to the LEFT of the names below it, never through
+       one. That is why names are placed right to left within a rank — and,
+       where flags must hang left (the right edge), left to right: both orders
+       are packed and the one naming more, rank by rank, is kept. A centred
+       name over its leader stays the last resort above tier 0.
+     · On tier 0 a flag needs no leader — the tick is right under its first (or
+       last) letter and no other tick is under the word — so a name that cannot
+       be centred there may hang off its own tick before it climbs.
+     · AT MOST EV_TIERS (3) TIERS of names per strip; more made the strip a
+       wall of text. What does not fit keeps its tick (hover and click still
+       work) and is counted into "+N more"; opening the lane by hand lifts the
+       cap to EV_BOUND. Level 1–2 alone may open ONE more tier (packEventTiers'
+       ndTiers): the whole-history cluster 1453/1492/1517 + 1989 needs four, and
+       production names them.
+
+   WHAT IS KEPT FROM THE OLD STRIP, rule for rule:
+     · IMPORTANCE ORDER — names are placed by level first (then along x), so
+       level 1–2 claim the low tiers before anything else is considered.
+     · LEVEL 1–2 NEVER GO SILENT (ND_LVL) — one that finds no tier tries again one
+       size down; because names are placed by rank, what can still block it is
+       of its own rank or higher (the exception planLabels documents too).
+     · A NAME IS SPENT BEFORE A MARK — a name with no tier keeps its tick and
+       loses only the word; zoom on and the gaps widen back out.
+     · "+N MORE" — counts every tick that lost its name, and a nameless tick
+       that lands on another tick's pixel column is not drawn at all: that is
+       two marks at one pixel.
+     · NEVER HALF A NAME — the painter re-tests the live frame (see render).
+
+   Exported, with the painters below it, so the expand pocket draws its child
+   events with the same grammar instead of a second copy of it. */
+// §6: the chevron's footprint on a block that has children, and the shortest
+// bar that still carries it inside (below that it sits just past the bar's end)
+const CHEV_W = 18;
+const CHEV_MIN = 40;
+const TICK_W = 2.5;         // the tick's width at pitch 1
+const TICK_H = 10;          // …and its height
+const TICK_LIFT = 3;        // tick top → the tier-0 name's baseline
+const TICK_SAME = 3;        // two ticks closer than this share a pixel column
+const EV_TICK_CLEAR = 4;    // a tier-0 name keeps this far off every other tick
+const EV_LAB_PAD = 8;       // clear air between two names in one tier
+const EV_LEAD_PAD = 3;      // …and between a name and a leader passing its tier
+const EV_FLAG = 4;          // a flag's text starts (ends) this far from its leader
+/** A strip names in at most this many tiers; the rest keep a nameless tick. */
+export const EV_TIERS = 3;
+// Names end this far inside the canvas's right edge: the sheet's scroll rail sits
+// OVER the plot there (right 4px, 9px wide), and a name under it reads as clipped.
+const EV_RIGHT = 16;
+
+/** A point event as the packer sees it: a latched x, a rank, a name. */
+export interface EvPackItem { xp: number; lvl: number; name: string }
+/** …and where it went. `x` is the left of the text in the packer's (latched) space. */
+export interface EvPackSlot {
+  row: number;                                  // the label tier (0 = right above the ticks)
+  side: 'above' | 'right' | 'left' | 'none';    // centred above / starts / ends at it (edges) / no name
+  x: number; w: number; text: string; font: string;
+  lead: boolean;                                // row > 0: a leader to the baseline (always, since round 3)
+  drop: boolean;                                // true ⇒ not drawn at all (shares a tick's pixel column)
+}
+const EV_DROP: EvPackSlot = { row: 0, side: 'none', x: 0, w: 0, text: '', font: '', lead: false, drop: true };
+
+/**
+ * Pack point events into label tiers over one shared baseline (§5 above).
+ * `items` is not mutated; ctx.font is (the caller resets it before drawing).
+ * Returns one slot per item, in input order, and how many tiers hold a name.
+ */
+export function packEventTiers(ctx: CanvasRenderingContext2D, items: EvPackItem[],
+  G: number, right: number, font: string, fontS: string, maxTiers: number,
+  ndTiers = maxTiers): { slots: EvPackSlot[]; tiers: number } {
+  // every tick in x order, for "does this span lie over another tick?"
+  const byX: number[] = [];
+  for (let i = 0; i < items.length; i++) byX.push(i);
+  byX.sort((p, q) => items[p].xp - items[q].xp);
+  // A STAIR CLIMBS ONE WAY. Right-hanging flags stair up leftwards and want the
+  // names placed right to left; at the right edge every flag hangs left and the
+  // stair wants left to right. Both are packed and the one that names more —
+  // counted rank by rank, level 1 first — wins (fewer tiers on a tie).
+  const a = packEvOnce(ctx, items, byX, G, right, font, fontS, maxTiers, ndTiers, -1);
+  const b = packEvOnce(ctx, items, byX, G, right, font, fontS, maxTiers, ndTiers, 1);
+  for (let lv = 1; lv <= 6; lv++) {
+    let na = 0, nb = 0;
+    for (let i = 0; i < items.length; i++) {
+      if (Math.min(items[i].lvl, 6) !== lv) continue;
+      if (a.slots[i].side !== 'none') na++;
+      if (b.slots[i].side !== 'none') nb++;
+    }
+    if (na !== nb) return na > nb ? a : b;
+  }
+  return b.tiers < a.tiers ? b : a;
+}
+function packEvOnce(ctx: CanvasRenderingContext2D, items: EvPackItem[], byX: number[],
+  G: number, right: number, font: string, fontS: string, maxTiers: number, ndTiers: number,
+  dir: 1 | -1): { slots: EvPackSlot[]; tiers: number } {
+  const n = items.length;
+  const slots: EvPackSlot[] = new Array(n);
+  const claims: number[][] = [];                 // per tier: flat [a0, b0, owner0, a1, b1, owner1, …]
+  const ticks: number[] = [];
+  let tiers = 0;
+  /** Is [a, b] clear in tier r? Names and leader columns both count. */
+  const free = (r: number, a: number, b: number) => {
+    const c = claims[r]; if (!c) return true;
+    for (let k = 0; k < c.length; k += 3) if (a < c[k + 1] && b > c[k]) return false;
+    return true;
+  };
+  const claim = (r: number, a: number, b: number, own: number) => { (claims[r] || (claims[r] = [])).push(a, b, own); };
+  /** Does [a, b] lie over any tick but `self`'s (or one on its pixel column)? */
+  const overTick = (self: number, a: number, b: number) => {
+    let lo = 0, hi = n;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (items[byX[m]].xp < a) lo = m + 1; else hi = m; }
+    for (let k = lo; k < n && items[byX[k]].xp <= b; k++) {
+      if (byX[k] !== self && Math.abs(items[byX[k]].xp - items[self].xp) >= TICK_SAME) return true;
+    }
+    return false;
+  };
+  const fit = (i: number, f: string) => {
+    const it = items[i], xp = it.xp;
+    // a tick off the plot gets no name: a name with nothing under it is worse
+    // than one you have to pan to (planLabels' rule for bars)
+    if (xp < G || xp > right + EV_RIGHT) return false;
+    ctx.font = f;
+    const w = textW(ctx, it.name, f);
+    if (w > right - G - 4) return false;
+    // centred — or, at an edge, starting (ending) at the tick
+    let cx = xp - w / 2, cs: EvPackSlot['side'] = 'above';
+    if (cx < G + 2) { cx = Math.max(G + 2, xp - 2); cs = 'right'; }
+    else if (cx + w > right) { cx = Math.min(right - w, xp + 2 - w); cs = 'left'; }
+    // the two flags: the text just right (left) of the tick's column
+    const fr = xp + EV_FLAG, fl = xp - EV_FLAG - w;
+    const frOk = fr + w <= right, flOk = fl >= G + 2;
+    const lim = it.lvl <= ND_LVL ? Math.max(maxTiers, ndTiers) : maxTiers;
+    for (let r = 0; r < lim; r++) {
+      // the leader's way down: every tier below must be clear at the tick
+      if (r > 0 && !free(r - 1, xp - EV_LEAD_PAD, xp + EV_LEAD_PAD)) return false;
+      // tier 0: centred first, then a flag; above it: flags first (THE STAIR), centred last
+      for (let c = 0; c < 3; c++) {
+        const k = r === 0 ? c : (c + 1) % 3;
+        let x: number, side: EvPackSlot['side'];
+        if (k === 0) { if (r > 0 && cs !== 'above') continue; x = cx; side = cs; }
+        else if (k === 1) { if (!frOk) continue; x = fr; side = 'right'; }
+        else { if (!flOk) continue; x = fl; side = 'left'; }
+        // a flag's span includes its own leader's column in this tier
+        const a = r > 0 && k === 1 ? xp - EV_LEAD_PAD : x;
+        const b = r > 0 && k === 2 ? xp + EV_LEAD_PAD : x + w;
+        if (!free(r, a - EV_LAB_PAD, b + EV_LAB_PAD)) continue;
+        if (r === 0 && overTick(i, x - EV_TICK_CLEAR, x + w + EV_TICK_CLEAR)) continue;
+        claim(r, a, b, i);
+        for (let q = 0; q < r; q++) claim(q, xp - 1, xp + 1, i);   // the leader's column
+        slots[i] = { row: r, side, x, w, text: it.name, font: f, lead: r > 0, drop: false };
+        if (r + 1 > tiers) tiers = r + 1;
+        return true;
+      }
+    }
+    return false;
+  };
+  // by rank, and along x within a rank (dir -1: right to left, so the rightmost
+  // name of a cluster takes the lowest tier and every leader passes beside it)
+  const order = byX.slice();
+  order.sort((p, q) => items[p].lvl - items[q].lvl || dir * (items[p].xp - items[q].xp));
+  for (const i of order) {
+    const it = items[i];
+    const ok = fit(i, font) || (it.lvl <= ND_LVL && fit(i, fontS));
+    if (!ok) {
+      let same = false;
+      for (const t of ticks) if (Math.abs(t - it.xp) < TICK_SAME) { same = true; break; }
+      slots[i] = same ? EV_DROP
+        : { row: 0, side: 'none', x: it.xp, w: 0, text: '', font, lead: false, drop: false };
+    }
+    if (!slots[i].drop) ticks.push(it.xp);
+  }
+  return { slots, tiers };
+}
+
+/** The tick: `w` wide, `h` tall, standing on `base` at `x`. Sets globalAlpha. */
+export function paintEvTick(ctx: CanvasRenderingContext2D, x: number, base: number, h: number,
+  color: string, a: number, w = TICK_W) {
+  ctx.globalAlpha = a; ctx.fillStyle = color;
+  ctx.beginPath(); ctx.roundRect(x - w / 2, base - h, w, h, w / 2); ctx.fill();
+}
+/** The hairline leader from a stepped-up name down to its tick's top. */
+export function paintEvLeader(ctx: CanvasRenderingContext2D, x: number, yTop: number, yBot: number,
+  color: string, a: number) {
+  if (yBot - yTop < 1) return;
+  const px = Math.round(x) + 0.5;
+  ctx.globalAlpha = a; ctx.strokeStyle = color; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(px, yTop); ctx.lineTo(px, yBot); ctx.stroke();
+}
+/** What joins a stepped-up name (row > 0) to its year: the hairline leader down
+ *  to its tick. A name stacked over its cluster (lead false) and a tier-0 name
+ *  need nothing — they stand right over their tick. */
+export function paintEvLink(ctx: CanvasRenderingContext2D, s: EvPackSlot, x: number, base: number,
+  yLab: number, tickH: number, color: string, a: number) {
+  if (s.row <= 0 || s.side === 'none' || !s.lead) return;
+  paintEvLeader(ctx, x, s.side === 'above' ? yLab + 4 : yLab - 4, base - tickH - 1.5, color, a * 0.6);
+}
+/** The name, left-aligned at `x` on baseline `y`. */
+export function paintEvLabel(ctx: CanvasRenderingContext2D, text: string, font: string,
+  x: number, y: number, ink: string, a: number) {
+  ctx.globalAlpha = a; ctx.font = font; ctx.fillStyle = ink; ctx.fillText(text, x, y);
+}
+/** The tick's height at a drawn pitch and a row growth `g` (0..1): it grows
+ *  with the type (fonts() scales type by clamp(pitch, 0.94, 1.34)). */
+export const evTickH = (pD: number, g: number) => TICK_H * clamp(pD, 1, 1.34) * g;
+/** …and its width, which grows the same way. */
+export const evTickW = (pD: number) => TICK_W * clamp(pD, 1, 1.34);
+/** The baseline of a name in the tier that starts `tierOff` px above the strip's
+ *  baseline `base`, over ticks `tickH` tall. */
+export const evNameY = (base: number, tierOff: number, tickH: number) => base - tierOff - tickH - TICK_LIFT;
+
 export const TL = {
   cv: null as unknown as HTMLCanvasElement, d0: -3000, d1: 2026,
   // Frozen `false`, kept because Lab and the vertical projection still read it. The
@@ -597,6 +852,49 @@ export const TL = {
   // stay capped, so "+7 more" answered a click by saying "+11 more". It now
   // does what it says — the lane keeps every row it has and the band grows.
   expanded: new Set<string>(),
+  /* §6 EXPAND IN PLACE. "always keep only one expanded" — so this is ONE id,
+     not a set: opening another block's pocket folds the first by construction.
+     _pk is the drawn height of every pocket on screen (the open one, and one
+     still folding away), walked toward its target a little each frame. */
+  pocket: null as string | null,
+  _pk: new Map<string, number>(),
+  /** Where each pocket's block was last seen on screen: its band, and the row. */
+  _pkAt: new Map<string, { lane: string; v: LSpread }>(),
+  /** The chevron's verb: open this block's pocket, or fold it if it is open. */
+  togglePocket(id: string) {
+    const was = this.pocket;
+    this.pocket = this.pocket === id ? null : id;
+    if (was && was !== this.pocket) this.pocketFolded(was);
+    this._pkReveal = this.pocket;
+    this.ease(); this.paint();
+  },
+  /** A pocket folded (its chevron, another opening, its band leaving). A child
+   *  that exists only in it — a curated `kid:` — has nowhere left to be drawn:
+   *  no row to dock, no mark to anchor the card to. So it is deselected rather
+   *  than left as a card about something the sheet no longer shows. A child that
+   *  is a real record (a ref) stays selected; it lives in its own lane too. */
+  pocketFolded(id: string) {
+    const s = SelStore.id;
+    if (s && s.startsWith('kid:') && isKidOf(id, s)) queueMicrotask(() => { if (SelStore.id === s) SelCard.select(null, null); });
+  },
+  /* AN OPENED POCKET NEAR THE FOOT OF THE SHEET SCROLLS INTO VIEW — once it has
+     opened (the sheet is only tall enough then), smoothly, and only when its
+     bottom is not already visible; never so far that its block leaves the top. */
+  _pkReveal: null as string | null,
+  revealPocket(lay: Layout) {
+    const id = this._pkReveal; if (!id) return;
+    let L: LaneLayout | null = null, P: LPocket | null = null;
+    for (const l of lay.lanes) { const p = l.pockets.find(q => q.id === id); if (p) { L = l; P = p; break; } }
+    if (this.pocket !== id || !L || !P || P.hT <= 0) { this._pkReveal = null; return; }
+    if (Math.abs(P.h - P.hT) > 0.5) return;                     // still opening
+    this._pkReveal = null;
+    const sc = this.scroller(), cv = this.cv; if (!sc || !cv) return;
+    const cTop = cv.getBoundingClientRect().top, vr = sc.getBoundingClientRect();
+    const bottom = cTop + L.top + L.headH + P.y + P.h;
+    const blockTop = cTop + L.top + L.headH + (L.rowY[P.row] || 0);
+    const dy = Math.min(bottom - (vr.bottom - this._foot - 8), blockTop - (vr.top + AXIS_TOP + 8));
+    if (dy > 1) sc.scrollBy({ top: dy, behavior: reduceMotion() ? 'auto' : 'smooth' });
+  },
 
   // ---- THE LANE REGISTRY IS NOW THE LAYER PANEL ---------------------------
   // It used to be: deep time, then whichever curated lanes the LANES chips had
@@ -611,11 +909,17 @@ export const TL = {
   // file exists to kill. It is remembered here with the index it was removed
   // from, put back in that slot as `dying`, and the slew limiter walks it out
   // at 2.2px/frame; layout() forgets it once it has actually closed.
-  dying: new Map<string, number>(),
+  // Remembered by NEIGHBOUR, not by index (review round 2, #3): the index was
+  // into Layers.lanes(), but laneDefs puts remainder rows and folded kids that
+  // are still closing in between, so an index into one list landed the lane a
+  // row too high in the other. `prev` is the key of the row it followed, `gid`
+  // its group, `at` the old index — the order to re-insert in, and the
+  // fallback when the neighbour has gone too.
+  dying: new Map<string, { at: number; prev: string | null; gid: string | null }>(),
   laneDefs(): {
     key: string; label: string; si: number | null; kind: 'group' | 'region' | 'movements' | 'person';
     isCur: boolean; isRegion: boolean; dying?: boolean; layerId: string | null;
-    detail: Detail; hidden: boolean; grp: GNode | null;
+    detail: Detail; hidden: boolean; grp: GNode | null; fold: string; temp: boolean;
   }[] {
     const out: any[] = [];
     for (const row of Layers.lanes()) {
@@ -623,7 +927,25 @@ export const TL = {
         out.push({
           key: 'g:' + row.g.id, label: row.g.name, si: null, kind: 'group', isCur: false,
           isRegion: false, layerId: null, detail: 1 as Detail, hidden: false, grp: row.g,
+          // one row reading its contents — only while the group shows NOTHING;
+          // a group showing any lane reads as open (see the remainder row below)
+          fold: groupShowsNothing(row.g) ? Layers.foldedKids(row.g).map(shortName).join(' · ') : '',
+          temp: false,
         });
+        // A FOLDED GROUP HIDES ITS LANES ON THE CANVAS TOO (it used to fold the
+        // panel rows only). A lane that has just been folded away still has drawn
+        // geometry, so it closes through the dying path, in place, and leaves
+        // the layout when it is shut — the same walk a removed lane takes.
+        for (const k of row.g.kids) {
+          if (Layers.visible(k.id) || !this._dh.has(k.id)) continue;
+          const d = layerDef(k.id); if (!d) continue;
+          out.push({
+            key: k.id, label: d.name, si: d.si, kind: d.kind,
+            isCur: d.facet === 'all' && d.subject !== 'CO', isRegion: d.kind === 'region',
+            dying: true, layerId: k.id, detail: Layers.detail(k.id), hidden: true, grp: row.g,
+            fold: '', temp: false,
+          });
+        }
         continue;
       }
       const d = layerDef(row.id); if (!d) continue;
@@ -632,17 +954,41 @@ export const TL = {
         isCur: d.facet === 'all' && d.subject !== 'CO',
         isRegion: d.kind === 'region', layerId: row.id,
         detail: Layers.detail(row.id), hidden: !Layers.visible(row.id), grp: row.group,
+        fold: '', temp: !!Layers.tempOf(row.id),
+      });
+    }
+    // THE REMAINDER ROW. A folded group that shows some of its lanes reads as
+    // open, and what it still folds away follows those lanes as one quiet row
+    // — "+ Art · Literature" — that opens the rest (foldAt, below).
+    for (const nd of Layers.root) {
+      if (nd.t !== 'G' || !nd.collapsed || groupShowsNothing(nd)) continue;
+      const rest = Layers.foldedKids(nd);
+      if (!rest.length) continue;
+      let at = -1;
+      out.forEach((d: any, i: number) => { if (d.grp === nd) at = i; });
+      out.splice(at + 1, 0, {
+        key: 'r:' + nd.id, label: nd.name, si: null, kind: 'group', isCur: false,
+        isRegion: false, layerId: null, detail: 1 as Detail, hidden: false, grp: nd,
+        fold: '+ ' + rest.map(shortName).join(' · '), temp: false, rest: true,
       });
     }
     // ...and the ones on their way out, back where they were
     if (this.dying.size) {
-      const pairs = [...this.dying.entries()].sort((a, b) => a[1] - b[1]);
-      for (const [id, at] of pairs) {
+      const pairs = [...this.dying.entries()].sort((a, b) => a[1].at - b[1].at);
+      for (const [id, { at, prev, gid }] of pairs) {
         const d = layerDef(id); if (!d) { this.dying.delete(id); continue; }
-        out.splice(Math.min(at, out.length), 0, {
+        // straight after the row it followed — and when that row is in a group
+        // this lane was not in, past the rest of that group (its remainder row,
+        // its kids still closing), which were never between the two
+        const k = prev === null ? 0 : out.findIndex((r: any) => r.key === prev) + 1;
+        let i = prev !== null && k === 0 ? Math.min(at, out.length) : k;
+        const pg = i > 0 ? out[i - 1].grp?.id ?? null : null;
+        while (pg !== null && pg !== gid && i < out.length && out[i].grp?.id === pg) i++;
+        out.splice(i, 0, {
           key: id, label: d.name, si: d.si, kind: d.kind,
           isCur: d.facet === 'all' && d.subject !== 'CO', isRegion: d.kind === 'region',
           dying: true, layerId: id, detail: Layers.detail(id), hidden: true, grp: null,
+          fold: '', temp: false,
         });
       }
     }
@@ -674,7 +1020,16 @@ export const TL = {
   },
   gutter() { return this.panelOn() ? GUT : GUT_SOLO; },
   /** A layer left the board -- close its band rather than deleting it. */
-  closeLayer(id: string, at: number) { this.dying.set(id, at); this._noSnap = true; },
+  closeLayer(id: string) {
+    // read the board BEFORE the caller takes the lane off it
+    const order = Layers.lanes();
+    const at = order.findIndex(r => r.t === 'L' && r.id === id);
+    this._noSnap = true;
+    if (at < 0) return;                     // not drawn, so there is nothing to close
+    const p = at > 0 ? order[at - 1] : null;
+    const prev = !p ? null : p.t === 'G' ? 'g:' + p.g.id : p.id;
+    this.dying.set(id, { at, prev, gid: Layers.groupOf(id)?.id ?? null });
+  },
   /** Is this band key a curated lane? Kept for vertical.ts and the legend. */
   isCurated(key: string) { return LANES.some(L => L.key === key); },
   /**
@@ -1218,6 +1573,11 @@ export const TL = {
   // same thing for the rung's AIR, and the two are eased on the one settle clock,
   // so a row's mark and the space around it arrive together.
   _pDraw: 1, _aDraw: 1,
+  /** The event packing per lane, and exactly what it was computed from (C12). */
+  _evPk: new Map<string, {
+    G: number; right: number; f: string; fs: string; mt: number; xs: number[]; ids: string[];
+    pk: { slots: EvPackSlot[]; tiers: number };
+  }>(),
   /** A spread row's pitch. THE MARK scales with the rung; THE GUTTER inside the
    *  row scales as sqrt(pitch) — leading, not separation. See the air note above
    *  STEPS. sqrt(1) === 1, so the reference rung is untouched. */
@@ -1361,7 +1721,9 @@ export const TL = {
         // — and nothing can leave it during a zoom at all.
         const wA = this.winV(it.v0, it.v1);
         if (wA <= 0.02) continue;
-        const isLit = lit(it.id, sel, rels);
+        // A LANDED ITEM KEEPS ITS PLACE (Layers.landed): the reader was brought
+        // to it, so letting go of the card does not take it out of its row.
+        const isLit = lit(it.id, sel, rels) || Layers.landed.has(it.id);
         const on = this.showsAt(it.lvl, detail, isCur);                 // at the rung we are ON
         // MEMBERSHIP IS THE RUNG'S. It is a boolean of the rung, the detail dial and
         // the selection — never of the live span — so it cannot change between rungs,
@@ -1422,7 +1784,7 @@ export const TL = {
         }
         const wA = this.winV(tv(ev[0]), tv(ev[0]));
         if (wA <= 0.02) continue;
-        const isLit = lit(id, sel, rels);
+        const isLit = lit(id, sel, rels) || Layers.landed.has(id);   // landed: see spreads
         const on = this.showsAt(ev[4], detail, isCur);
         // Membership is the rung's, so the packer is handed the SAME set for the whole
         // rung — a dot that is still fading in has already been given its slot, and no
@@ -1436,95 +1798,75 @@ export const TL = {
           xp: this.xLatch(tv(ev[0]), G, Wp),        // LATCHED — everything the packing decides
         });
       }
-      /* ── THE PACKING, AND WHY NOTHING FALLS OUT OF IT ANY MORE ────────────
-         The table used to be a FIXED number of rows — the rung's `ev` — and a dot
-         that found no free row in it was dropped into "+N more". That is the same
-         disappearance the row budget used to cause, arriving by a different door,
-         and it is the one the ladder makes WORSE the further in you go: a label's
-         width is a function of the rung's font, so at a fixed window the same dots
-         claim more and more x as the reader zooms in, and one by one they stop
-         fitting. Measured on the corpus, that alone deleted 44 dots on the way in.
+      /* ── THE PACKING: TICKS ON ONE BASELINE, NAMES IN TIERS (§5) ─────────
+         The table used to be rows of DOTS, each name trailing to the right of its
+         dot, packed greedily left to right and then re-planned by rank. A row is
+         now a LABEL TIER over a baseline every tick shares, and packEventTiers
+         places names by rank first — see the §5 note above it for the rules it
+         keeps (importance order, level 1–2 never silent, a name is spent before a
+         mark, "+N more" only for two ticks on one pixel column).
 
-         So the table GROWS. Three placements, tried in order, and only the third
-         can fail:
-           1. a row whose last committed label ends left of this dot,
-           2. failing that, A NEW ROW — the stratum is one row taller and the sheet
-              scrolls, which is the founder's "adding the space as needed",
-           3. failing that (the table is at EV_BOUND), a row whose last DOT is
-              clear, placed WITHOUT its label. The mark survives; the word is what
-              is spent. That is the right thing to lose, and it is reversible —
-              zoom on and the window widens the gaps back out.
-         Only when the DOTS themselves collide is one dropped, which is an honest
-         statement that two marks are at the same pixel.
-
-         AND IT IS PACKED IN LATCHED COORDINATES. The stratum's height is read off
-         the packing now, so the packing may not be a per-frame number: xp comes
-         from the latched window, which moves on a pan and on a rung crossing and
-         at no other time. Between rungs the event rows are therefore bit-frozen,
+         AND IT IS STILL PACKED IN LATCHED COORDINATES. The stratum's height is
+         read off the tier count, so the packing may not be a per-frame number: xp
+         comes from the latched window, which moves on a pan and on a rung
+         crossing and at no other time. Between rungs the tiers are bit-frozen,
          exactly as the spread rows have always been. */
-      const laneEnd: number[] = [];               // rightmost committed x per row (label included)
-      const dotEnd: number[] = [];                // …and the same counting DOTS only
+      // AND IT IS CACHED PER LANE, IN WORLD COORDINATES. The inputs are each
+      // qualifying event's id (which fixes its rank and name), the faces, the tier
+      // cap, the plot's edges — and the latched xs only UP TO ONE SHIFT: a pan moves
+      // every latched x by the same amount, and the packing is then the same answer
+      // translated, so it is reused and moved by dX on paint. Keying on the raw
+      // latched xs missed on every frame of a pan. The edges are the one thing a
+      // shift can change, so a hit also needs every edge decision to still hold: a
+      // tick on (off) the plot stays on (off) it, and every name stays inside it.
+      // The test is exact up to float noise and allocation-free; only a miss builds.
+      const evRight = cw - EV_RIGHT;
+      // AT MOST EV_TIERS TIERS OF NAMES (§5); a lane opened by hand gets them all
+      const maxT = isExp ? EV_BOUND : EV_TIERS;
+      const offPlot = (x: number) => x < G || x > evRight + EV_RIGHT;
+      let ce = this._evPk.get(laneId);
+      let hit = !!ce && ce.G === G && ce.right === evRight && ce.f === uiF && ce.fs === this._fUiS
+        && ce.mt === maxT && ce.xs.length === qual.length;
+      let dX = hit && qual.length ? qual[0].xp - ce!.xs[0] : 0;
+      for (let i = 0; hit && i < qual.length; i++) {
+        const xp = qual[i].xp, x0 = ce!.xs[i], S = ce!.pk.slots[i];
+        hit = ce!.ids[i] === qual[i].id && Math.abs(xp - x0 - dX) < 1e-6 && offPlot(xp) === offPlot(x0)
+          && (S.side === 'none' || (S.x + dX >= G + 2 && S.x + dX + S.w <= evRight));
+      }
+      if (!hit) {
+        dX = 0;
+        const packIn: EvPackItem[] = new Array(qual.length);
+        for (let i = 0; i < qual.length; i++) {
+          packIn[i] = { xp: qual[i].xp, lvl: qual[i].ev[4] || 3, name: qual[i].title };
+        }
+        ce = {
+          G, right: evRight, f: uiF, fs: this._fUiS, mt: maxT,
+          xs: qual.map(Q => Q.xp), ids: qual.map(Q => Q.id),
+          pk: packEventTiers(ctx, packIn, G, evRight, uiF, this._fUiS, maxT, isExp ? maxT : maxT + 1),
+        };
+        this._evPk.set(laneId, ce);
+      }
+      const pk = ce!.pk;
       const evSpare: boolean[] = [];
       const events: LEvent[] = [];
       let more = 0;
-      for (const Q of qual) {
-        const { ev, id, title, x0, xp, a: lodA, isMatch } = Q;
-        const labelW = textW(ctx, title, uiF);
-        let mode: 'right' | 'left' | 'none' = 'right';
-        let lane = laneEnd.findIndex(le => le < xp - 4);
-        if (lane < 0 && laneEnd.length < EV_BOUND) {
-          lane = laneEnd.length; laneEnd.push(-1e18); dotEnd.push(-1e18); evSpare.push(false);
-        }
-        if (lane < 0) {
-          lane = dotEnd.findIndex(de => de < xp - 4);
-          if (lane < 0) { more++; continue; }
-          mode = 'none';
-        }
-        const prevEnd = laneEnd[lane];
-        if (mode === 'right' && xp + 7 + labelW >= cw - 4) mode = (xp - 9 - labelW > Math.max(G, prevEnd + 4)) ? 'left' : 'none';
-        laneEnd[lane] = Math.max(prevEnd, xp + 8 + (mode === 'right' ? labelW : 0));
-        dotEnd[lane] = Math.max(dotEnd[lane], xp + 8);
-        if (isMatch || id === sel) evSpare[lane] = true;
-        events.push({ ev, id, x0, xp, row: lane, lodA, mode, labelW, text: title, font: uiF, dx: xp + 7, isMatch });
+      for (let i = 0; i < qual.length; i++) {
+        const Q = qual[i], S = pk.slots[i];
+        if (S.drop) { more++; continue; }
+        if (S.side === 'none') more++;      // a tick that lost its name: still drawn, still counted
+        while (evSpare.length <= S.row) evSpare.push(false);
+        if (Q.isMatch || Q.id === sel) evSpare[S.row] = true;
+        events.push({
+          ev: Q.ev, id: Q.id, x0: Q.x0, xp: Q.xp, row: S.row, lodA: Q.a,
+          mode: S.side, labelW: S.w, text: S.text, font: S.font || uiF, dx: S.x + dX, isMatch: Q.isMatch, slot: S,
+        });
       }
-      /* ── THE DOTS ARE PACKED. THE NAMES ARE PLANNED SEPARATELY. ───────────
-         Everything above this line is LAYOUT: laneEnd and dotEnd decide which
-         row a dot lands on and therefore how many rows the stratum has, so not
-         one number in it may move. What it also did, as a side effect, was
-         decide the labels — greedily, left to right, with no left-edge test at
-         all (`xp + 7 + labelW >= cw - 4` guards the right edge and nothing
-         guards the other one, which is how "Writing invented (Sumer)" came to
-         be painted as "g invented (Sumer)" against the gutter), and with the
-         earliest dot in the row taking the space whatever its importance. That
-         is what left 1848 and 1871 as anonymous dots beside labelled ones.
-
-         So the labels are re-decided here, by rank, AFTER the packing is final
-         and against exactly the same latched coordinates the packing used. The
-         row set, the row count, every dot's row and every dot's x are the ones
-         the packer chose — this pass reads them and writes back only `mode`,
-         `text`, `font`, `labelW` and `dx`. Nothing it can do moves a mark, so
-         the stratum's height is the same number it was a line ago. */
-      for (let r = 0; r < laneEnd.length; r++) {
-        const inRow = events.filter(e => e.row === r);
-        if (!inRow.length) continue;
-        const lp = this.planLabels(ctx, inRow.map(e => ({
-          // a dot is a point; ±4 is the clearance the packer itself uses, and
-          // iw = 0 says "no inside label" — there is no bar to write on
-          a: e.xp - 4, b: e.xp + 4, rx: e.xp + 7, lx: e.xp - 9,
-          ix: 0, iw: 0, lvl: e.ev[4] || 3, name: e.ev[2],
-        })), G, cw - 4, uiF, uiF, this._fUiS, this._fUiS);
-        for (let i = 0; i < inRow.length; i++) {
-          const P = lp[i], E = inRow[i];
-          E.mode = P.mode === 'in' ? 'none' : P.mode;
-          E.text = P.text; E.font = P.font || uiF; E.labelW = P.w; E.dx = P.x;
-        }
-      }
-      ctx.font = uiF;                       // the planner measured in other faces
+      ctx.font = uiF;                       // the packer measured in other faces
       // THE STRATUM'S HEIGHT is the rung's allowance or the packing's demand,
       // whichever is larger. The rung's floor is what keeps an empty-ish stratum
       // from collapsing as the reader wheels; the packing's demand is what keeps
-      // every dot it placed on a row that has height to stand in.
-      const evRows = Math.max(Math.min(eventCap, nOn), laneEnd.length);
+      // every name it placed on a tier that has height to stand in.
+      const evRows = Math.max(Math.min(eventCap, nOn, maxT), pk.tiers, events.length ? 1 : 0);
       const evRaw = new Array<number>(evRows).fill(1);
       while (evSpare.length < evRows) evSpare.push(false);
       if (foldedMatch.size) for (const v of vis) if (foldedMatch.has(v.it.id)) v.isMatch = true;
@@ -1550,12 +1892,13 @@ export const TL = {
       const L: LaneLayout = {
         key: laneId, label: def.label, si: def.si, isCur,
         layerId: def.layerId, detail, grp: def.grp, isGroupHead: isGrp,
+        fold: def.fold || '', temp: !!def.temp,
         spreads: [], events,
         ns: 0, ne: evRows, more, exp: isExp,
         isRegion: def.isRegion, era, eraRow: -1, eraOut: [],
         top: 0, h: 0, evTop: 0,
         rowY: [], rowH: [], rowG: gRaw, evY: [], evH: [], evG: evRaw,
-        headH: 0, gapH: 0, dying,
+        headH: 0, gapH: 0, dying, pockets: [],
       };
       drafts.push({
         L, vis, gRaw, spare, evRaw, evSpare, gS: [], gE: [], cumS: 0, cumE: 0, hT: 0,
@@ -1583,7 +1926,7 @@ export const TL = {
     // holds. See the note on HEAD_PAD / MIN_LANE_H above the constants.
     const headTarget = (L: LaneLayout, cum: number) =>
       L.dying ? 0
-        : L.isGroupHead ? GRP
+        : L.isGroupHead ? (L.fold ? FOLD_H : GRP)    // a folded group is one ~24px row
           : solo ? MIN_LANE_H                        // room for the name the canvas draws
             : MIN_LANE_H - (MIN_LANE_H - HEAD) * Math.min(1, cum);
     // Rows spend their demand in permanent order and nothing caps them. The
@@ -1694,6 +2037,73 @@ export const TL = {
     // It is also still the whole answer for everything that is NOT a crossing: a
     // pan, a lane toggle, a preset teleport, a search that re-ranks the corpus.
     let anim = false;
+    // ══ THE POCKET (§6 X) — which band holds the open pocket, and how tall ══
+    // It hangs under its block's ROW, so every row below it in the band and
+    // every band below it move down by its drawn height. Only the first band
+    // drawing the block gets it (an anchored copy elsewhere does not). Its
+    // target is zero while the block is not really on screen at this rung, so
+    // zooming out folds it and zooming back in opens it again.
+    // IT NEVER SNAPS TO ZERO. The first version skipped dying bands and forgot
+    // any pocket it did not see this frame, so a band folding, a layer switched
+    // off or a block panned past the pad dropped everything below it by the
+    // pocket's height in one frame — and TL.pocket stayed set, so it sprang back.
+    //   · a pocket in a DYING band folds with it (target 0), and the band
+    //     leaving is the pocket leaving: TL.pocket clears;
+    //   · a block merely CULLED by a pan keeps its pocket's height in the band
+    //     it was last seen in, so nothing below jumps and panning back finds it
+    //     open; the band itself leaving clears it.
+    const pkBy = new Map<string, { id: string; v: LSpread; hT: number; geom: PocketGeom; K: NonNullable<ReturnType<typeof kidsOf>> }[]>();
+    if (this.pocket || this._pk.size) {
+      const live = (yr: number) => this.x(yr, G, Wp), latched = (yr: number) => this.xLatch(tv(yr), G, Wp);
+      const lkey = this._lwV0 + '|' + this._lwV1;
+      const phone = !this.panelOn();
+      const seen = new Set<string>();
+      const add = (lane: string, id: string, v: LSpread, K: NonNullable<ReturnType<typeof kidsOf>>, hT: (g: PocketGeom) => number) => {
+        const head = phone ? `${pocketYears(v.it.start, v.it.end, fmtY)}${K.kind ? ' · ' + K.kind : ''}${K.about ? ' — ' + K.about : ''}` : '';
+        const geom = layoutPocket(ctx, id, K, live, latched, v.it.start, v.it.end, G, cw, lkey, head);
+        const arr = pkBy.get(lane) || [];
+        arr.push({ id, v, hT: hT(geom), geom, K });
+        pkBy.set(lane, arr);
+      };
+      for (const d of drafts) {
+        if (d.L.isGroupHead) continue;
+        for (const v of d.L.spreads) {
+          const id = v.it.id;
+          if ((id !== this.pocket && !this._pk.has(id)) || seen.has(id)) continue;
+          const K = kidsOf(id); if (!K) continue;
+          seen.add(id);
+          if (d.L.dying) {
+            if (id === this.pocket) { this.pocket = null; this.pocketFolded(id); }
+            add(d.L.key, id, v, K, () => 0);
+            continue;
+          }
+          this._pkAt.set(id, { lane: d.L.key, v });
+          const shown = (d.gS[v.row] || 0) >= 0.35 && v.lodA >= HIT_FLOOR;
+          add(d.L.key, id, v, K, g => (id === this.pocket && shown ? g.h : 0));
+        }
+      }
+      for (const id of new Set([...this._pk.keys(), ...(this.pocket ? [this.pocket] : [])])) {
+        if (seen.has(id)) continue;
+        const at = this._pkAt.get(id);
+        const K = kidsOf(id);
+        const d = at && K ? drafts.find(q => q.L.key === at.lane && !q.L.isGroupHead) : undefined;
+        if (d && at && K && d.L.dying) {
+          // a closing band no longer lists its blocks: the pocket folds with it
+          if (id === this.pocket) { this.pocket = null; this.pocketFolded(id); }
+          add(d.L.key, id, at.v, K, () => 0);
+        } else if (d && at && K) {
+          // its block is not drawn this frame (panned away, zoomed past its level,
+          // the detail dial, a search that skips it): the pocket eases shut but stays
+          // the open one, so it comes back when its block does — never a tinted box
+          // hanging under an empty row, never a blank gap.
+          add(d.L.key, id, at.v, K, () => 0);
+        } else {
+          // its band has left the board (folded into a group, switched off)
+          if (id === this.pocket) { this.pocket = null; this.pocketFolded(id); }
+          this._pk.delete(id); this._pkAt.delete(id);
+        }
+      }
+    }
     let top = AXIS_TOP;
     for (const d of drafts) {
       const L = d.L;
@@ -1799,8 +2209,39 @@ export const TL = {
       for (let r = 0; r < L.evH.length; r++) { L.evY[r] = ye; ye += L.evH[r]; sumE += L.evH[r]; }
       const nS = sumS / SPd, nE = sumE / EPd;
       L.gapH = GAPd * Math.min(1, nS) * Math.min(1, nE);
-      L.h = L.headH + sumS + L.gapH + sumE + GAPd * Math.min(1, nS + nE);
-      L.evTop = L.headH + sumS + L.gapH;
+      // the pockets: each walks toward its target (open, or folding to zero),
+      // then the rows under it are pushed down by what it is drawn at now
+      let pkSum = 0;
+      const pks = pkBy.get(L.key);
+      if (pks) {
+        const byRow = new Map<number, number>();
+        const hds: number[] = [];
+        for (const p of pks) {
+          let hd = this._pk.get(p.id) ?? 0;
+          const diff = p.hT - hd;
+          if (snap || reduceMotion() || Math.abs(diff) < 0.5) hd = p.hT;
+          else hd += Math.sign(diff) * Math.min(Math.abs(diff), Math.max(2, Math.abs(diff) * 0.24));
+          if (hd !== p.hT) anim = true;
+          if (hd <= 0 && p.id !== this.pocket) { this._pk.delete(p.id); this._pkAt.delete(p.id); } else this._pk.set(p.id, hd);
+          hds.push(hd);
+          byRow.set(p.v.row, Math.max(byRow.get(p.v.row) || 0, hd));
+        }
+        for (let r = 0; r < L.rowY.length; r++) {
+          let add = 0;
+          for (const [row, h] of byRow) if (row < r) add += h;
+          L.rowY[r] += add;
+        }
+        for (const h of byRow.values()) pkSum += h;
+        // (a held or closing pocket may name a row its band no longer has)
+        const rowEnd = (r: number) => { const q = Math.min(r, L.rowY.length - 1); return q < 0 ? 0 : L.rowY[q] + L.rowH[q]; };
+        L.pockets = pks.map((p, i) => ({
+          id: p.id, row: p.v.row, y: rowEnd(p.v.row), h: hds[i], hT: p.hT,
+          geom: p.geom, cat: p.v.it.cat, start: p.v.it.start, end: p.v.it.end,
+          kind: p.K.kind, about: p.K.about, name: p.v.it.name,
+        })).filter(p => p.h > 0.05);
+      }
+      L.h = L.headH + sumS + pkSum + L.gapH + sumE + GAPd * Math.min(1, nS + nE);
+      L.evTop = L.headH + sumS + pkSum + L.gapH;
       L.top = top; top += L.h;
     }
     // A SETTLE IS ITSELF A REASON TO PAINT AGAIN. The heights may already be at
@@ -1817,7 +2258,7 @@ export const TL = {
     // the crossing is over when the last band has arrived. Measured, not assumed:
     // xlog carries what the settle actually cost, which is the number to argue with.
     if (this._xPend && !anim && sp >= 1) { this._xPend.ms = now - this._xPend.at; this._xPend = null; }
-    return { lanes, H: top + 34, G, Wp, sel, rels, q, anim };
+    return { lanes, H: top + this._foot, G, Wp, sel, rels, q, anim };
   },
 
   /**
@@ -1878,6 +2319,14 @@ export const TL = {
    * findLast still decides, so the topmost mark under the tap keeps winning and
    * the pad only ever adds candidates at the edges of what was already there.
    */
+  /** The folded group whose one row is under this canvas y — the whole row opens it. */
+  /** Set by layerpanel.ts: open a group whole AND bring it into view. */
+  openGroup: null as null | ((gid: string) => void),
+  foldAt(my: number): GNode | null {
+    const lay = this._lay; if (!lay) return null;
+    const L = lay.lanes.find(l => l.isGroupHead && l.fold && my >= l.top && my < l.top + l.h);
+    return L ? L.grp : null;
+  },
   hitAt(mx: number, my: number, pad = 0) {
     const inside = (b: any) => mx >= b.x - pad && mx <= b.x + b.w + pad && my >= b.y - pad && my <= b.y + b.h + pad;
     if (this.q) { const m = this.boxes.findLast((b: any) => b.isMatch && inside(b)); if (m) return m; }
@@ -2081,6 +2530,10 @@ export const TL = {
   _track: null as HTMLElement | null,
   _thumb: null as HTMLElement | null,
   _cue: null as HTMLElement | null,
+  /** The sheet's foot: room under the last row for whatever sits over the
+   *  bottom of the scroller — the layer bar (34px), or on a phone the Controls
+   *  sheet too. Measured in updateRail(), so the last group is reachable. */
+  _foot: 34,
   _railDrag: null as null | { y: number; top: number },
   _railHold: null as null | { y: number; t: number; raf: number },
   /* THE RAIL IS A STICKY FLEX ITEM, and both halves of that matter. STICKY
@@ -2222,8 +2675,24 @@ export const TL = {
     if (r.parentElement !== sc) sc.appendChild(r);
     return r;
   },
+  measureFoot() {
+    const sc = this.scroller(); if (!sc || !sc.clientHeight) return;
+    const sr = sc.getBoundingClientRect();
+    let edge = sr.bottom - 34;
+    const bar = document.getElementById('layerBar');
+    if (bar && !bar.hidden) edge = Math.min(edge, bar.getBoundingClientRect().top);
+    // a Controls panel that runs the full width is a bottom sheet over the plot
+    const ctl = document.querySelector('.tl-panel[aria-label="Controls"]:not([hidden])') as HTMLElement | null;
+    if (ctl && ctl.offsetParent) {
+      const cr = ctl.getBoundingClientRect();
+      if (cr.left <= sr.left + 8 && cr.top < sr.bottom) edge = Math.min(edge, cr.top);
+    }
+    const foot = Math.max(34, Math.round(sr.bottom - edge + 6));
+    if (Math.abs(foot - this._foot) > 1) { this._foot = foot; requestAnimationFrame(() => this.render()); }
+  },
   /** Size and place the rail from the scroller. Called once per painted frame. */
   updateRail() {
+    this.measureFoot();
     const st = this.scrollState();
     if (st.over <= 2) {                       // nothing below the fold — no affordance
       if (this._track) { this._track.style.opacity = '0'; this._track.style.pointerEvents = 'none'; }
@@ -2242,6 +2711,16 @@ export const TL = {
     thumb.style.top = Math.round((h - th) * (st.top / st.over)) + 'px';
     // …and the words go the moment the reader has used them once
     this._cue!.style.opacity = st.top < 8 ? '1' : '0';
+    // CLEAR OF CONTROLS. The panel shares this bottom-right corner, and the cue
+    // sat half under it. It now stands just above the panel's top edge when the
+    // two would meet — measured, because Controls folds and unfolds.
+    if (st.top < 8) {
+      const ctl = document.querySelector('.tl-panel[aria-label="Controls"]:not([hidden])') as HTMLElement | null;
+      const rr = this._rail!.getBoundingClientRect();
+      const cr = ctl && ctl.offsetParent ? ctl.getBoundingClientRect() : null;
+      const lift = cr && cr.left < rr.right - 20 && cr.top < rr.bottom ? rr.bottom - cr.top + 8 : 12;
+      this._cue!.style.bottom = Math.max(12, Math.round(lift)) + 'px';
+    }
   },
   /* The sheet moved under the reader. The canvas itself needs no repositioning —
      it IS the sheet — but three things are pinned to the WINDOW rather than to
@@ -2262,9 +2741,9 @@ export const TL = {
     const sc = this.scroller();
     const echo = !!sc && this._yEcho >= 0 && Math.abs(sc.scrollTop - this._yEcho) < 0.5;
     this._yEcho = -1;
-    // A PINNED BLOCK RIDES THE WINDOW TOO (see drawDock), so a scroll with a pin
-    // on the board is a repaint even when the pointer is not over the plot.
-    if (!echo && (this.hoverX !== null || Pins.list.length)) this.render();
+    // THE SELECTION RIDES THE WINDOW TOO (see drawDock), so a scroll with
+    // something selected is a repaint even when the pointer is not over the plot.
+    if (!echo && (this.hoverX !== null || SelStore.id)) this.render();
     SelCard.reanchor();
   },
   /** Register another projection of this state (vertical.ts). Repainted by paint(). */
@@ -2317,107 +2796,175 @@ export const TL = {
     return lo + (alpha - lo) * clamp(d / R, 0, 1);
   },
 
-  /* ══ THE PIN DOCK — "it would stay in place somehow (sticky at the edge)" ══
-     The founder: "Make it possible to pin one block - e.g. wolfgang amadeus,
-     when i click it from timeline and when i scroll up on the timeline it would
-     stay in place somehow (sticky at the edge)" — so that, scrolling and
-     zooming, he can still "see what existed in world at the same time".
+  /* ══ THE SELECTION WAITS AT THE EDGE — "instead of pinning this is just 'selected'" ══
+     The owner, retiring the pin: "instead of pinning this is just 'selected'",
+     and "we dont need to show background under it when pinned and the left side
+     - we just keep the dialogue open". So there is no second store and no strip
+     any more. The ONE selected mark (SelStore) is the thing that sticks: when
+     its row scrolls out of the window above or below, the mark itself is drawn
+     at that edge of the plot, at its true time-span, lifted (accent ring, soft
+     shadow) — no strip ground, no name pill, no panel label. Clicking it scrolls
+     back to its row; back in view, it simply sits in its row again. The card is
+     the handle: its × deselects, and the dock goes with the selection.
 
-     STICKY IN Y, NOT IN X. The whole point is comparison against the one time
-     axis, so the docked copy is drawn through this.x() exactly like the real
-     block: it pans and zooms with everything else, frame for frame. Only its
-     ROW is taken out of the sheet and held to the window's edge — the top edge
-     when the real block has scrolled up out of sight, the bottom edge when it is
-     below the fold. While the real block is on screen there is no dock at all;
-     the block itself is the pin, wearing a dashed ring in its own hue.
+     STICKY IN Y, NOT IN X. The copy is drawn through this.x() exactly like the
+     real mark, so it pans and zooms with everything else frame for frame; only
+     its ROW is held to the window. And it is CSS-sticky rather than
+     off-screen-only: the moment the bar's natural y passes the edge line, it
+     stops there, so leaving and coming back is one continuous movement.
 
-     WHY IT IS PAINTED HERE AND NOT AS DOM. The rail and the year pill already
-     solve "pinned to the window, drawn on the sheet", and the answer was to
-     paint at the scroll offset — a DOM strip would need its own copy of x(), its
-     own theme and its own idea of which frame it was on. So the dock is painted
-     on the sheet at the scroll offset, AFTER the Y anchor has made its write (the
-     window is only known then), and onScroll repaints while a pin exists. It
-     hit-tests through the same boxes as everything else, pushed LAST so it wins
-     over the marks it covers.
+     IT IS MET BY SCROLLING AWAY, NEVER ARRIVED AT. The owner: "when we enter
+     timeline we should first see the thing in its right place - now we see it
+     directly pinned". A landing (search, map → Timeline, a card row) frames the
+     window and then centreMark walks the sheet for ~2.4s — through all of that
+     the mark is somewhere off-screen, and docking it would be exactly the
+     complaint. So the dock is ARMED, not automatic. It arms only when both have
+     happened since the selection (or the last deliberate framing, frameTo):
+       · the mark has been SEEN in its own row, with no flight in progress, and
+       · the reader has put a hand on the sheet (wheel, press, key, touch on
+         the scroller) — the programmatic scrolls (centreMark's scrollBy,
+         flashLayer's scrollIntoView, the Y anchor) never stamp that clock.
+     A flight already in progress may carry an existing dock, but never start one.
 
-     NOT IN THE LAYOUT IS NOT GONE. A pin carries its own span (pins.ts), so a
-     block that is culled — panned out of the latched window, under this rung's
-     tier, its lane removed — still docks (at the top), with its dates, and an
-     arrow when the bar itself is off the side of the plot. */
+     WHY IT IS PAINTED HERE AND NOT AS DOM: same reason the rail and the year pill
+     are — the window is only known once the Y anchor has made its write, and a
+     DOM copy would need its own x(), its own theme and its own idea of the frame.
+     Its hit box is pushed LAST, isMatch, so it wins over the marks it covers. */
+  _dock: { id: null as string | null, at: 0, seen: false, side: '' as '' | 'top' | 'bot' },
+  _userAt: 0,
+  _flying: 0,
+  /** A deliberate framing (a landing) starts over: seen again, touched again. */
+  disarmDock() { this._dock.at = performance.now(); this._dock.seen = false; },
+  /** Stamps the reader's hand on the sheet. One stable function, so binding it
+   *  again on a re-init (remount, HMR) is a no-op rather than a second listener. */
+  _stamp: null as null | (() => void),
+  /**
+   * THE MARK ITSELF, not its name. A spread has one box; a point event whose
+   * name stepped up a tier has two — the name's, pushed FIRST, and the tick's —
+   * so "the first box with this id" was the name, and the dock's thresholds,
+   * undock's centring and the card's anchor all measured a word floating a tier
+   * above the thing. The tick's box is always the LOWEST of an event's boxes
+   * (it stands on the strip's baseline; every name is above it), so the mark is
+   * the box whose bottom is lowest. Pocket children (kind 'kid') never qualify:
+   * the pocket builder keeps them out of docking, and this keeps that.
+   */
+  markBox(id: string): any {
+    let best: any = null;
+    for (const b of this.boxes) {
+      if (b.id !== id || (b.kind !== 'spread' && b.kind !== 'ev')) continue;
+      if (!best || b.y + b.h > best.y + best.h + 0.5 || (Math.abs(b.y + b.h - best.y - best.h) <= 0.5 && b.w < best.w)) best = b;
+    }
+    return best;
+  },
   drawDock(ctx: CanvasRenderingContext2D, T: any, cw: number, H: number, G: number, Wp: number) {
-    const pins = Pins.list;
-    if (!pins.length) return;
+    const id = SelStore.id, D = this._dock;
+    if (id !== D.id) { D.id = id; D.at = performance.now(); D.seen = false; D.side = ''; }
+    if (!id) return;
+    const real = this.markBox(id);
+    if (!real) { D.side = ''; return; }       // culled at this rung or panned away — nothing to hold
     const st = this.scrollState();
     const vt = st.view ? st.top : 0;
     const vb = st.view ? Math.min(H, st.top + st.view) : H;
-    const DH = 26, BOT_PAD = 30;                    // the bottom 30px are the cursor pill's
+    const BOT_PAD = 30;                       // the bottom 30px are the cursor pill's
     const topEdge = Math.max(vt, AXIS_TOP + 1);
-    let nTop = 0, nBot = 0;
-    for (const p of pins) {
-      const real = this.boxes.find(bx => bx.id === p.id && (bx.kind === 'spread' || bx.kind === 'ev'));
-      let side: 'top' | 'bot' | null = null;
-      if (!real) side = 'top';
-      else if (real.y + real.h < topEdge + 6 + nTop * DH) side = 'top';
-      else if (real.y > vb - BOT_PAD - 6 - nBot * DH) side = 'bot';
-      const col = catColor(p.cat, T);
-      if (!side) {
-        ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.setLineDash([3, 2]);
-        ctx.beginPath(); ctx.roundRect(real.x - 1, real.y - 1, real.w + 2, real.h + 2, 4); ctx.stroke();
-        ctx.restore();
-        continue;
-      }
-      const y = side === 'top' ? topEdge + nTop++ * DH : vb - BOT_PAD - ++nBot * DH;
-      ctx.save();
-      // the strip: the page's own ground, nearly opaque, with a rule on the sheet side
-      ctx.globalAlpha = 0.95; ctx.fillStyle = T.panel; ctx.fillRect(0, y, cw, DH); ctx.globalAlpha = 1;
-      ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.beginPath();
-      const ry = side === 'top' ? Math.round(y + DH) - .5 : Math.round(y) + .5;
-      ctx.moveTo(0, ry); ctx.lineTo(cw, ry); ctx.stroke();
-      // the bar, through the ONE time axis, clipped to the plot
-      const x0 = this.x(p.start, G, Wp), x1 = this.x(Math.max(p.end, p.start), G, Wp);
-      ctx.save(); ctx.beginPath(); ctx.rect(G, y, cw - G, DH); ctx.clip();
-      if (p.end > p.start) this.drawSpread(ctx, x0, Math.max(x1, x0 + 2), y + DH / 2, 12, col, 0.9, 0.85);
-      else { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x0, y + DH / 2, 4, 0, 7); ctx.fill(); }
-      ctx.restore();
-      // the name pill — BESIDE the bar, never on it, so the span stays readable
-      // against the axis: left of its start when there is room, else right of its
-      // end, else (a bar wider than the window) parked at the plot's left edge
-      const dates = p.end > p.start ? `${fmtBig(p.start)} – ${fmtY(p.end)}` : fmtBig(p.start);
-      const pre = x1 < G ? '◂ ' : '', post = x0 > cw ? ' ▸' : '';
-      const nameF = fontUI(11, 600), dateF = fontMono(10);
-      ctx.font = nameF;
-      const name = pre + ellipsize(ctx, p.name, 170, nameF) + post;
-      const nw = ctx.measureText(name).width;
-      ctx.font = dateF; const dw = ctx.measureText(dates).width;
-      const XW = 18, pw = 8 + nw + 8 + dw + 6 + XW;
-      const px = x0 - pw - 6 >= G + 4 ? x0 - pw - 6
-        : x1 + 6 + pw <= cw - 20 ? x1 + 6
-          : clamp(x0, G + 4, Math.max(G + 4, cw - pw - 20));
-      const py = y + 4, ph = DH - 8;
-      ctx.fillStyle = T.panel; ctx.strokeStyle = col; ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.roundRect(px, py, pw, ph, ph / 2); ctx.fill(); ctx.stroke();
-      ctx.textAlign = 'left'; ctx.fillStyle = T.ink; ctx.font = nameF;
-      ctx.fillText(name, px + 8, py + ph / 2 + 4);
-      ctx.fillStyle = T.ink2; ctx.font = dateF;
-      ctx.fillText(dates, px + 8 + nw + 8, py + ph / 2 + 3.5);
-      // ✕ — unpin
-      const xx = px + pw - XW / 2 - 3, xy = py + ph / 2;
-      ctx.strokeStyle = T.ink2; ctx.lineWidth = 1.3; ctx.beginPath();
-      ctx.moveTo(xx - 3.5, xy - 3.5); ctx.lineTo(xx + 3.5, xy + 3.5);
-      ctx.moveTo(xx + 3.5, xy - 3.5); ctx.lineTo(xx - 3.5, xy + 3.5); ctx.stroke();
-      // …and the span ONCE MORE as a 3px rule along the dock's sheet-side edge,
-      // over the pill. On a narrow window the pill has nowhere to go but onto the
-      // bar, and the span against the axis is the one thing the dock is FOR.
-      ctx.save(); ctx.beginPath(); ctx.rect(G, y, cw - G, DH); ctx.clip();
-      ctx.fillStyle = col;
-      ctx.fillRect(x0, side === 'top' ? y + DH - 4 : y + 1, Math.max(x1 - x0, 3), 3);
-      ctx.restore();
-      ctx.restore();
-      // LAST IN, FIRST HIT: the strip over whatever it covers, the ✕ over the strip.
-      // isMatch so a live search's match-first rule cannot reach under the dock.
-      this.boxes.push({ x: 0, y, w: cw, h: DH, kind: 'pin', id: p.id, pin: p, isMatch: true });
-      this.boxes.push({ x: px + pw - XW - 6, y: py - 2, w: XW + 6, h: ph + 4, kind: 'unpin', id: p.id, pin: p, isMatch: true });
+    // the mark's own footprint, without the hit box's 2px margin or its label;
+    // a docked event is a tick standing in a 14px line, the size of its row's
+    const isEv = real.kind === 'ev';
+    const bh = isEv ? Math.max(14, Math.ceil(evTickH(this._pDraw, 1)) + 4) : Math.max(6, real.h - 4);
+    const by = isEv ? real.y + real.h - 2 - bh : real.y + (real.h - bh) / 2;
+    const PAD = 5;                            // the cut-out's margin round mark and name
+    const yTop = topEdge + PAD + 2, yBot = vb - BOT_PAD - PAD - 2 - bh;
+    if (!this._flying && by + bh > topEdge && by < vb - BOT_PAD) D.seen = true;
+    const armed = D.seen && this._userAt > D.at && (!this._flying || !!D.side);
+    const side: '' | 'top' | 'bot' = !armed || yBot <= yTop ? ''
+      : by < yTop ? 'top' : by > yBot ? 'bot' : '';
+    D.side = side;
+    if (!side) return;
+    const y = side === 'top' ? yTop : yBot;
+    const bgHsl = hexHsl(T.panel); const isLight = (bgHsl ? bgHsl[2] : 92) > 50;
+    let x0: number, x1: number, name: string, col: string, sharp = 0.85;
+    if (isEv) {
+      const ev = real.ev;
+      x0 = x1 = this.x(ev[0], G, Wp);
+      name = String(ev[2]); col = catColor(ev[6], T);
+    } else {
+      const it = real.it;
+      x0 = this.x(it.start, G, Wp); x1 = this.x(Math.max(it.end, it.start), G, Wp);
+      name = it.name; sharp = it.sharpness; col = varyColor(catColor(it.cat, T), it.id, isLight)[0];
     }
+    // an event's tick is the strip's, at the drawn pitch (evTickW/evTickH)
+    const W = isEv ? evTickW(this._pDraw) : Math.max(x1 - x0, 3);
+    const mx0 = isEv ? x0 - 5 : x0, mx1 = isEv ? x0 + 5 : x0 + W;   // the mark's extent
+    // ITS OWN NAME, the way its row prints it: inside the bar when it fits,
+    // else beside it — and both sit on the same cut-out, so no halo of its own.
+    const f = fontUI(11, 600);
+    ctx.save();
+    ctx.font = f;
+    const vx0 = Math.max(x0, G), vx1 = Math.min(x0 + W, cw);
+    const inside = !isEv && vx1 - vx0 - 12 >= ctx.measureText(name).width;
+    let tx: number, label = name;
+    if (inside) tx = vx0 + 6;
+    else {
+      label = ellipsize(ctx, name, 220, f);
+      const labW = ctx.measureText(label).width;
+      const after = mx1 + 5;
+      tx = after + labW <= cw - 24 ? after : Math.max(G + PAD + 2, mx0 - 5 - labW);
+      if (mx1 < G) { label = '◂ ' + label; tx = G + PAD + 2; }
+      else if (mx0 > cw) { label = label + ' ▸'; tx = cw - 24 - ctx.measureText(label).width; }
+    }
+    const lw = ctx.measureText(label).width;
+    /* V10a — FLOATING, WITH NO BAND UNDER IT. The owner: "we dont need to show
+       background under it". A docked bar drawn straight onto the sheet half-
+       covered the row beneath it and read as part of that row. So the mark and
+       its name sit on ONE tight cut-out of the page — 5px round their own
+       footprint, never the width of the plot — lifted by a soft shadow, with
+       the accent ring on the mark. It hides only what it physically covers, and
+       the edge of the cut-out is what says "above the sheet". */
+    const ix0 = inside ? mx0 : Math.min(mx0, tx), ix1 = inside ? mx1 : Math.max(mx1, tx + lw);
+    const hx0 = Math.max(G + 1, ix0 - PAD - 2), hx1 = Math.min(cw - 1, ix1 + PAD + 2);
+    const hy = y - PAD, hh = bh + 2 * PAD;
+    ctx.beginPath(); ctx.rect(G, hy - 24, cw - G, hh + 48); ctx.clip();
+    ctx.save();
+    ctx.shadowColor = isLight ? 'rgba(20,24,32,.22)' : 'rgba(0,0,0,.65)';
+    ctx.shadowBlur = 16; ctx.shadowOffsetY = 4;
+    ctx.fillStyle = T.panel; ctx.beginPath(); ctx.roundRect(hx0, hy, Math.max(hx1 - hx0, 8), hh, 7); ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.globalAlpha = 0.9;
+    ctx.beginPath(); ctx.roundRect(hx0 + 0.5, hy + 0.5, Math.max(hx1 - hx0, 8) - 1, hh - 1, 6.5); ctx.stroke();
+    ctx.globalAlpha = 1;
+    if (isEv) {
+      // the SAME tick the strip paints (paintEvTick), standing on the line's
+      // baseline, with the row's own selection ring round it in the accent
+      const tk = evTickH(this._pDraw, 1), base = y + bh - 2;
+      paintEvTick(ctx, x0, base, tk, col, 1, W);
+      ctx.globalAlpha = 1; ctx.strokeStyle = T.accent; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(x0 - 4.5, base - tk - 3, 9, tk + 5, 4.5); ctx.stroke();
+    } else {
+      this.drawSpread(ctx, x0, x0 + W, y + bh / 2, bh, col, 0.95, Math.max(sharp, 0.6), W);
+      ctx.strokeStyle = T.accent; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(x0 - 2, y - 2, W + 4, bh + 4, 4); ctx.stroke();
+    }
+    ctx.textAlign = 'left';
+    ctx.fillStyle = inside ? inkFor(col, T.panel, 0.95, 0.95, T.ink, T.panel) : T.ink;
+    ctx.fillText(label, tx, y + bh / 2 + 4);
+    ctx.restore();
+    // LAST IN, FIRST HIT — the copy over whatever it covers. isMatch so a live
+    // search's match-first rule cannot reach under it.
+    this.boxes.push({ x: hx0, y: hy, w: Math.max(8, hx1 - hx0), h: hh, kind: 'dock', id, side, isMatch: true, it: real.it, ev: real.ev, band: real.band });
+  },
+  /** Back to its row: the sheet scrolls until the real mark sits mid-window. */
+  undock(id: string) {
+    const sc = this.scroller();
+    const real = this.markBox(id);
+    if (!sc || !real) {
+      const w = SelCard.wiring;                // not drawn at all — the full landing
+      if (w) w.showOnTimeline(id);
+      return;
+    }
+    this._yAnchor = null;
+    const r = this.rectOf(real), port = sc.getBoundingClientRect();
+    const dy = (r.top + r.height / 2) - (port.top + port.height / 2);
+    sc.scrollTo({ top: sc.scrollTop + dy, behavior: reduceMotion() ? 'auto' : 'smooth' });
   },
 
   render() {
@@ -2503,6 +3050,29 @@ export const TL = {
       const hs = L.dying ? 0 : clamp(L.h / MIN_LANE_H, 0, 1);
       const solo = G !== GUT;
       if (L.isGroupHead) {
+        if (L.fold) {
+          // A FOLDED GROUP: one row that reads its contents in quiet italic —
+          // "Music · Art · Literature" — the whole of it a button (pointerup
+          // below, foldAt). Its rule is the ordinary band separator.
+          const fa = clamp(L.h / FOLD_H, 0, 1);
+          // the remainder row ("+ Art · Literature") is worded by its panel row;
+          // the canvas words it only when there is no panel to do it
+          const isRest = L.key.startsWith('r:');
+          let x = isRest ? 20 : G + 6;
+          ctx.globalAlpha = fa; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+          if (solo && !isRest) {
+            ctx.fillStyle = T.ink2; ctx.font = fontUI(9.5, 600);
+            const nm = L.label.toUpperCase();
+            ctx.fillText(nm, 20, L.top + 16);
+            x = Math.max(x, 20 + ctx.measureText(nm).width + 12);
+          }
+          ctx.fillStyle = T.ink3; ctx.font = 'italic ' + fontUI(11, 400);
+          if (!isRest || solo) ctx.fillText(L.fold, x, L.top + 16);
+          ctx.strokeStyle = T.line; ctx.globalAlpha = .8 * fa; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(0, Math.round(L.top + L.h) - .5); ctx.lineTo(cw, Math.round(L.top + L.h) - .5); ctx.stroke();
+          ctx.globalAlpha = 1;
+          continue;
+        }
         if (solo && hs > 0.02) {
           ctx.globalAlpha = hs; ctx.fillStyle = T.ink3;
           ctx.font = fontUI(9.5, 600); ctx.textAlign = 'left';
@@ -2513,6 +3083,20 @@ export const TL = {
         ctx.beginPath(); ctx.moveTo(0, Math.round(L.top + L.h - 5) + .5); ctx.lineTo(cw, Math.round(L.top + L.h - 5) + .5); ctx.stroke();
         ctx.globalAlpha = 1;
         continue;
+      }
+      // A TEMPORARY LANE IS HATCHED, with a dashed inset outline: it is on the
+      // board for now, because a landing put it there, until Keep or ✕.
+      if (L.temp && hs > 0.02) {
+        ctx.save();
+        ctx.beginPath(); ctx.rect(0, L.top, cw, L.h); ctx.clip();
+        ctx.globalAlpha = .55 * hs; ctx.strokeStyle = T.line; ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let hx = -L.h; hx < cw; hx += 8) { ctx.moveTo(hx, L.top + L.h); ctx.lineTo(hx + L.h, L.top); }
+        ctx.stroke();
+        ctx.globalAlpha = hs; ctx.setLineDash([4, 3]);
+        ctx.strokeRect(G - 3.5, L.top + 2.5, cw - G - 2, Math.max(0, L.h - 5));
+        ctx.setLineDash([]);
+        ctx.restore();
       }
       // THE BAND SEPARATOR, ON A WHOLE PIXEL. It used to be stroked at the exact
       // fractional boundary, which antialiases a 1px line across two rows — fine
@@ -2588,18 +3172,26 @@ export const TL = {
            TIER_H for the ladder each mark falls down.
            IT MOVES NOTHING. Every input here is already-decided drawn geometry;
            the output is text, a font and an x. */
-        const plan = this.planLabels(ctx, rowItems.map(s => {
+        // §6: a block with children carries a chevron — inside its right end
+        // when the bar is long enough, else just past it — and the label plan
+        // keeps clear of it either way
+        const chevIn = rowItems.map(s => (kidsOf(s.it.id)
+          ? ((Math.min(s.x1, cw) - Math.max(s.x0, G)) >= CHEV_MIN ? 1 : 2) : 0));
+        const plan = this.planLabels(ctx, rowItems.map((s, i) => {
           const vx0 = Math.max(s.x0, G);
+          const ci = chevIn[i];
           return {
-            a: s.x0, b: s.x1, rx: s.x1 + 7, lx: s.x0 - 9,
-            ix: vx0 + 6, iw: (s.x1 - vx0) - 12, lvl: s.it.lvl, name: s.it.name,
+            a: s.x0, b: s.x1 + (ci === 2 ? CHEV_W : 0), rx: s.x1 + 7 + (ci === 2 ? CHEV_W : 0), lx: s.x0 - 9,
+            ix: vx0 + 6, iw: (s.x1 - vx0) - 12 - (ci === 1 ? CHEV_W : 0), lvl: s.it.lvl, name: s.it.name,
           };
         }), G, cw - 4, inF, uiF, this._fInS, this._fUiS);
         for (let i = 0; i < rowItems.length; i++) {
           const s = rowItems[i], it = s.it;
           const searchDim = q ? (s.isMatch ? 1 : 0.12) : 1;
           if (q && s.isMatch) hitCount++;
-          const dimA = dimAlpha(it.id, sel, rels, DIM_FLOOR) * searchDim;
+          // a block whose open pocket holds the selection stays lit: it is the
+          // context the reader opened, not one of the things being dimmed
+          const dimA = (this.pocket === it.id && isKidOf(it.id, sel) ? 1 : dimAlpha(it.id, sel, rels, DIM_FLOOR)) * searchDim;
           // THE RECTANGLE ENLARGES WITH THE RUNG. One multiplier across the whole
           // of TIER_H, so importance still reads as 20:17:14:12:10 at every rung —
           // the sizing ladder is scaled, never re-tuned.
@@ -2677,55 +3269,93 @@ export const TL = {
               h: h + 4, kind: 'spread', id: it.id, it, band: L.label, isMatch: s.isMatch, row: r,
             });
           }
+          // THE CHEVRON, after the block's own box so it wins the click there
+          if (chevIn[i] && textGate > 0.5 && fillA > 0.2) {
+            const cx = chevIn[i] === 1 ? Math.min(s.x1, cw - 16) - 10 : s.x1 + 10;   // clear of the scroll rail
+            if (cx > G + 6 && cx < cw - 6) {
+              const hb = paintChevron(ctx, T, cx, yC, this.pocket === it.id, Math.min(1, fillA + 0.35) * textGate);
+              if (g >= HIT_FLOOR) this.boxes.push({ ...hb, kind: 'chev', id: it.id, it, band: L.label, isMatch: true });
+            }
+          }
         }
       }
 
+      // ---- §6 THE POCKET, hanging from its block's bottom edge ----
+      for (const p of L.pockets) {
+        const slot = L.rowH[p.row] || 0;
+        const rowTop = top0 + p.y - slot;                 // p.y is the row's bottom
+        const host = L.spreads.find(s => s.it.id === p.id);
+        const hBar = host ? (TIER_H[host.it.lvl] || 12) * pD * clamp(slot / SPd, 0, 1) : 0;
+        const yBar = rowTop + slot / 2 + hBar / 2;
+        paintPocket(ctx, T, p.geom, p.cat, yBar, (rowTop + slot - yBar) + p.h, G, cw, sel, this.boxes);
+      }
+
       // ---- EVENT STRATUM: strictly below the spread block (decision 4) ----
-      // Same treatment: an event row is EV_PITCH × the max alpha of its dots, and the
-      // dot keeps its share of the slot, so a stratum opens and closes as smoothly as
-      // the spreads above it.
+      // §5: every tick stands on the strip's BASELINE — its bottom edge — and the
+      // names sit in tiers above it, tier 0 nearest. A tier is one of the follower's
+      // rows, so it opens and closes as smoothly as the spreads above it; tiers are
+      // just counted UP from the baseline instead of down from the top. Three
+      // passes: ticks and their links, then names (so no line is painted over a
+      // word), then the ticks' hit boxes (see C5 below).
       ctx.font = uiF;
       const evTop = L.top + L.evTop;
-      for (const E of L.events) {
+      let evSum = 0;
+      for (let r = 0; r < L.evH.length; r++) evSum += L.evH[r];
+      const evBase = evTop + evSum;
+      const g0 = clamp((L.evH[0] || 0) / EPd, 0, 1);
+      const tkW = evTickW(pD);
+      for (let pass = 0; pass < 3; pass++) for (const E of L.events) {
         const slot = L.evH[E.row] || 0;
         if (slot <= 0.05) continue;
         const g = clamp(slot / EPd, 0, 1);
+        const tk = evTickH(pD, Math.max(g0, g));
+        if (pass === 2) {
+          // C5 — A TICK OUTRANKS ANY NAME AT ITS OWN X. hitAt takes the LAST box
+          // that contains the pointer, and these are pushed after every name, so
+          // a nameless tick under a stepped-up name still answers for itself.
+          if (g0 >= HIT_FLOOR && E.lodA >= HIT_FLOOR) {
+            this.boxes.push({
+              x: E.x0 - 4, y: evBase - tk - 3, w: 8, h: tk + 5, kind: 'ev', id: E.id, ev: E.ev,
+              band: L.label, isMatch: E.isMatch,
+            });
+          }
+          continue;
+        }
         const fade = clamp(g / Math.max(L.evG[E.row] || g, 1e-3), 0, 1);
         const searchDim = q ? (E.isMatch ? 1 : 0.12) : 1;
-        if (q && E.isMatch) hitCount++;
         const a = clamp(E.lodA * dimAlpha(E.id, sel, rels, DIM_FLOOR) * searchDim * fade, 0, 1);
-        const yy = evTop + L.evY[E.row] + slot / 2;
-        ctx.globalAlpha = a; ctx.fillStyle = catColor(E.ev[6], T);
-        ctx.beginPath(); ctx.arc(E.x0, yy, 3.2 * pD * g, 0, 7); ctx.fill();
-        if (E.id === sel) {
-          ctx.globalAlpha = 1; ctx.strokeStyle = T.ink; ctx.lineWidth = 1.6;
-          ctx.beginPath(); ctx.arc(E.x0, yy, 7 * pD * g, 0, 7); ctx.stroke();
-        } else if (E.isMatch) {
-          ctx.globalAlpha = 1; ctx.strokeStyle = T.accent2; ctx.lineWidth = 1.6;
-          ctx.beginPath(); ctx.arc(E.x0, yy, 7 * pD * g, 0, 7); ctx.stroke();
-        }
-        ctx.fillStyle = T.ink;
+        const yLab = evNameY(evBase, L.evY[E.row] || 0, tk);          // the name's baseline
         const textA = clamp((a - 0.10) / 0.15, 0, 1) * clamp((g - LAB_G0) / (LAB_G1 - LAB_G0), 0, 1);
-        // THE LABEL RIDES ITS DOT. The plan is in latched space; the dot is drawn
+        // THE NAME RIDES ITS TICK. The plan is in latched space; the tick is drawn
         // at the live x; the offset between them is the whole of the difference.
         const lx = E.dx + (E.x0 - E.xp);
-        if (textA > 0.02 && E.mode !== 'none'
+        const named = textA > 0.02 && E.mode !== 'none'
           // …AND IT IS NEVER PAINTED HALF. The plan put it inside the plot when
           // it was made, but a wheel moves the live x while the latch stands
           // still, so the frame is re-tested here — a name sliced by the gutter
-          // is worse than a name that waits for the next rung. (map.ts calls the
-          // same rule "a half-label is a collision with the frame".)
-          && lx >= G && lx + E.labelW <= cw - 2) {
-          ctx.globalAlpha = textA; ctx.font = E.font;
-          ctx.fillText(E.text, lx, yy + 4);
+          // (or slid under the scroll rail) is worse than a name that waits for
+          // the next rung. (map.ts: "a half-label is a collision with the frame".)
+          && lx >= G && lx + E.labelW <= cw - 13;
+        if (pass === 0) {
+          if (q && E.isMatch) hitCount++;
+          const col = catColor(E.ev[6], T);
+          paintEvTick(ctx, E.x0, evBase, tk, col, a, tkW);
+          if (named) paintEvLink(ctx, E.slot, E.x0, evBase, yLab, tk, col, textA);
+          if (E.id === sel || E.isMatch) {
+            ctx.globalAlpha = 1; ctx.strokeStyle = E.id === sel ? T.ink : T.accent2; ctx.lineWidth = 1.6;
+            ctx.beginPath(); ctx.roundRect(E.x0 - 4.5, evBase - tk - 4, 9, tk + 6, 4.5); ctx.stroke();
+          }
+          continue;
         }
+        if (named) paintEvLabel(ctx, E.text, E.font, lx, yLab, T.ink, textA);
         ctx.globalAlpha = 1;
-        if (g >= HIT_FLOOR && E.lodA >= HIT_FLOOR) {
-          // the dot, and whatever of its name was actually placed beside it
-          const bx0 = E.mode === 'left' ? Math.min(E.x0 - 8, lx - 2) : E.x0 - 8;
-          const bx1 = E.mode === 'right' ? Math.max(E.x0 + 12, lx + E.labelW + 2) : E.x0 + 12;
+        if (named && g >= HIT_FLOOR && E.lodA >= HIT_FLOOR) {
+          // the NAME's own box — never the union with its tick, which used to
+          // shadow every nameless tick under a tier-0 name (C5)
+          const ny = yLab - slot + 5;
+          const nb = yLab + 4;
           this.boxes.push({
-            x: bx0, y: yy - slot / 2, w: bx1 - bx0, h: slot, kind: 'ev', id: E.id, ev: E.ev,
+            x: lx - 2, y: ny, w: E.labelW + 4, h: nb - ny, kind: 'ev', id: E.id, ev: E.ev,
             band: L.label, isMatch: E.isMatch,
           });
         }
@@ -2735,10 +3365,20 @@ export const TL = {
       if ((L.more > 0 || L.exp) && hs > 0.5) {
         ctx.font = fontMono(10); ctx.fillStyle = T.ink3; ctx.textAlign = 'right';
         const txt = L.exp ? '− less' : `+${L.more} more`;
-        ctx.fillText(txt, cw - 12, L.top + L.h - 6);
         const tw = ctx.measureText(txt).width;
+        // IT SITS ON THE TICK BASELINE, so it steps left into the first gap between
+        // ticks: over a tick it struck the mark through and, its box being pushed
+        // last, it stole the tick's click (Berlin Wall, 1989, at the right edge).
+        let xr = cw - 12;
+        for (let moved = true, n = 0; moved && n < 64 && xr - tw > G + 8; n++) {
+          moved = false;
+          for (const E of L.events) {
+            if (E.x0 > xr - tw - 7 && E.x0 < xr + 11) { xr = E.x0 - 11; moved = true; }
+          }
+        }
+        ctx.fillText(txt, xr, L.top + L.h - 6);
         this.boxes.push({
-          x: cw - 14 - tw, y: L.top + L.h - 17, w: tw + 8, h: 15,
+          x: xr - 2 - tw, y: L.top + L.h - 17, w: tw + 8, h: 15,
           kind: 'more', lane: L.key, band: L.label, exp: L.exp, more: L.more,
         });
         ctx.textAlign = 'left';
@@ -2820,8 +3460,9 @@ export const TL = {
     // the finished one. Before the panel is placed, scrollHeight is a stale answer
     // and every correction taken from it would be one frame behind.
     this.applyYAnchor(lay);
-    // …and the PIN DOCK, after the anchor and for the same reason: it is pinned to
-    // the WINDOW, and the window is only known once the anchor has had its write.
+    this.revealPocket(lay);
+    // …and the SELECTION'S DOCK, after the anchor and for the same reason: it is
+    // held to the WINDOW, and the window is only known once the anchor has written.
     this.drawDock(ctx, T, cw, H, G, Wp);
     // …and the rail, which measures the finished sheet against the window
     this.updateRail();
@@ -2844,9 +3485,11 @@ export const TL = {
   animTo(a: number, b: number, done?: () => void) {
     if (reduceMotion()) { this.d0 = a; this.d1 = b; this._relatch = true; this.paint(); done?.(); return; }
     const va0 = tv(this.d0), vb0 = tv(this.d1), va1 = tv(a), vb1 = tv(b), t0 = performance.now();
+    this._flying++;                    // a flight never STARTS a dock (see drawDock)
     const step = (t: number) => {
       const p = clamp((t - t0) / 650, 0, 1), e = p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
       this.d0 = ty(va0 + (va1 - va0) * e); this.d1 = ty(vb0 + (vb1 - vb0) * e);
+      if (p >= 1) this._flying = Math.max(0, this._flying - 1);
       this._relatch = true; this.paint();
       if (p < 1) requestAnimationFrame(step); else done?.();
     };
@@ -2873,6 +3516,9 @@ export const TL = {
    */
   frameTo(a: number, b: number) {
     this._holdYear = true;
+    // A FRAMING IS A LANDING: the reader must see the mark in its row again
+    // before it may wait at the edge (drawDock's arming rule).
+    this.disarmDock();
     // Cleared on a macrotask, never synchronously: with prefers-reduced-motion
     // animTo calls done() in the same tick as the click, which is BEFORE React
     // has flushed the tab switch — so a synchronous clear would hand the flag
@@ -2927,10 +3573,18 @@ export const TL = {
   /** Where a selected id is on screen right now, or null if it is not drawn. */
   anchorOf(id: string): DOMRect | null {
     if (!this.cv || !this.cv.clientWidth) return null;
-    // the dock's own boxes carry the pin's id too — they are a copy, not the mark,
+    // the dock's box carries the selection's id too — it is a copy, not the mark,
     // and "is it drawn?" (Lab's landing test) must not be answered by the copy
-    const b = this.boxes.find(bx => bx.id === id && bx.kind !== 'pin' && bx.kind !== 'unpin');
-    return b ? this.rectOf(b) : null;
+    // …and it is the MARK, not a stepped-up name (see markBox); anything else
+    // carrying the id (a pocket child, a chevron) answers only when no mark does
+    const b = this.markBox(id) || this.boxes.find(bx => bx.id === id && bx.kind !== 'dock');
+    if (!b) return null;
+    // WHILE IT WAITS AT THE EDGE, the docked copy is where the reader sees it, so
+    // that is what the card sits beside (and never covers). The copy only exists
+    // when the mark itself is drawn, so "is it drawn?" is still answered by the
+    // mark — and a landing never has a dock (drawDock's arming rule).
+    const d = this._dock.side ? this.boxes.find(bx => bx.id === id && bx.kind === 'dock') : null;
+    return this.rectOf(d || b);
   },
 
   _storesBound: false,
@@ -2988,13 +3642,14 @@ export const TL = {
     const box = this.searchInput();
     if (box) box.addEventListener('input', (e: any) => this.setQuery(e.target.value));
     buildGrammarLegend();
-    repaintOnFonts(() => this.render());
+    // the webfonts change every name's width: drop the measured widths AND every
+    // lane's event packing (keyed on the face's name, which did not change), repack
+    repaintOnFonts(() => { this._evPk.clear(); clearPocketPlans(); clearTextCache(); this.render(); });
+    // §6: the curated children arrive after the corpus; chevrons appear with them
+    loadChildren(() => this.paint());
     if (!this._storesBound) {
       this._storesBound = true;
       TimeStore.subscribe(() => this.paint());
-      // a pin added or let go — from the card, or from the dock's own ✕
-      Pins.load();
-      Pins.subscribe(() => this.render());
       SelStore.subscribe(() => {
         this.paint();
         renderRelatedPanel($('#tlRelPanel'), SelStore.id);
@@ -3023,6 +3678,19 @@ export const TL = {
     // keyboard once it has focus. All of them land here.
     const sc = this.scroller();
     if (sc) sc.addEventListener('scroll', () => this.onScroll(), { passive: true });
+    // THE READER'S HAND ON THE SHEET — the one clock that arms the dock (see
+    // drawDock). Capture, passive: it only stamps the time, it decides nothing.
+    // The scroller holds the canvas, the panel and the rail, so a wheel, a press
+    // or a touch anywhere on the board counts, and nothing programmatic does.
+    // Bound per init(), beside the scroll listener, so a remount re-arms it; the
+    // handler is one stable function, so a second init() on the same element adds
+    // nothing (addEventListener ignores an identical listener).
+    if (sc) {
+      const stamp = this._stamp ||= () => { this._userAt = performance.now(); };
+      for (const t of ['wheel', 'pointerdown', 'touchstart', 'keydown']) {
+        sc.addEventListener(t, stamp, { capture: true, passive: true });
+      }
+    }
     /* ══ TOUCH ═══════════════════════════════════════════════════════════════
        ONE FINGER pans time and, because the plot is taller than the window and
        a finger has no Shift key, scrolls the sheet on the same drag. TWO
@@ -3139,20 +3807,38 @@ export const TL = {
       // describes and then has nothing to dismiss it. Tap opens the card, which
       // says more and can be closed.
       if (e.pointerType !== 'mouse') return;
+      // THE DOCK FLOATS OVER EVERYTHING, a folded group's row included — so it is
+      // asked first, or a docked mark over a folded row reads "click to open".
       const b = this.hitAt(mx, my);
+      const fg = b && b.kind === 'dock' ? null : this.foldAt(my);
+      if (fg) {
+        this.render();
+        showTip(e.clientX, e.clientY, `<div class=t>${fg.name}</div><div class=m>Folded — click to open it.</div>`);
+        cv.style.cursor = 'pointer'; return;
+      }
       this.render();
-      if (b && (b.kind === 'pin' || b.kind === 'unpin')) {
-        const pn = b.pin;
-        showTip(e.clientX, e.clientY, b.kind === 'unpin'
-          ? `<div class=t>${pn.name}</div><div class=m>Unpin — let it scroll away with its lane again.</div>`
-          : `<div class=t>${pn.name}</div><div class=m>${fmtBig(pn.start)}${pn.end > pn.start ? ' – ' + fmtY(pn.end) : ''} · pinned</div>` +
-            `<div class=m>Click to go back to it in its lane.</div>`);
+      if (b && b.kind === 'dock') {
+        const nm = b.it ? b.it.name : b.ev ? b.ev[2] : '';
+        showTip(e.clientX, e.clientY, `<div class=t>${nm}</div>` +
+          `<div class=m>Selected · its row is ${b.side === 'top' ? 'above' : 'below'}. Click to scroll back to it.</div>`);
+        cv.style.cursor = 'pointer'; return;
+      }
+      if (b && b.kind === 'chev') {
+        const open = this.pocket === b.id;
+        showTip(e.clientX, e.clientY, `<div class=t>${b.it.name}</div><div class=m>${open
+          ? 'Fold it back' : 'Open it here — what it is made of, under the block'}</div>`);
+        cv.style.cursor = 'pointer'; return;
+      }
+      if (b && b.kind === 'kid') {
+        const k: Kid = b.kid;
+        showTip(e.clientX, e.clientY, `<div class=t>${k.name}</div><div class=m>${fmtBig(k.start)}${k.end !== null ? ' – ' + fmtY(k.end) : ''}</div>` +
+          `<div class=m>${CATBY[k.cat] ? CATBY[k.cat].name : ''} · click to select</div>`);
         cv.style.cursor = 'pointer'; return;
       }
       if (b && b.kind === 'more') {
         showTip(e.clientX, e.clientY, b.exp
           ? `<div class=t>${b.band}</div><div class=m>Collapse this lane back to its row cap.</div>`
-          : `<div class=t>${b.band}</div><div class=m>${b.more} more row${b.more === 1 ? '' : 's'} in this lane. Click to open the lane — the band grows, the zoom does not move.</div>`);
+          : `<div class=t>${b.band}</div><div class=m>${b.more} more in this lane. Click to open the lane — the band grows, the zoom does not move.</div>`);
         cv.style.cursor = 'pointer'; return;
       }
       if (b && b.kind === 'spread') {
@@ -3187,16 +3873,16 @@ export const TL = {
         return;
       }
       const b = this.hitAt(mx, my, pad);
-      // THE DOCK. ✕ lets the pin go; anywhere else on the strip goes back to the
-      // real block — the same landing as the card's Timeline cell, which reveals
-      // its lane if it has to, frames it, scrolls it into the window and selects it.
-      if (b && b.kind === 'unpin') { hideTip(); Pins.remove(b.id); this.render(); return; }
-      if (b && b.kind === 'pin') {
-        hideTip();
-        const w = SelCard.wiring;
-        if (w) w.showOnTimeline(b.id); else SelCard.select(b.id, null);
-        return;
-      }
+      // A FOLDED GROUP'S ROW OPENS IT — the canvas half of the same button —
+      // unless the docked selection is floating over that row (it wins, below).
+      const fg = b && b.kind === 'dock' ? null : this.foldAt(my);
+      if (fg) { hideTip(); if (this.openGroup) this.openGroup(fg.id); else Layers.openGroup(fg.id); return; }
+      // THE DOCK. "Clicking it scrolls back to its row" — the selection is
+      // already this one, so nothing is re-selected and nothing is re-framed.
+      if (b && b.kind === 'dock') { hideTip(); this.undock(b.id); return; }
+      // §6: the chevron opens or folds the pocket; the block body still selects
+      if (b && b.kind === 'chev') { hideTip(); this.togglePocket(b.id); return; }
+      if (b && b.kind === 'kid') { hideTip(); ensureKidSubject(b.kid); SelCard.select(b.id, this.rectOf(b)); return; }
       if (b && b.kind === 'more') {                    // open (or close) the lane — never zoom
         if (b.lane) {
           if (this.expanded.has(b.lane)) this.expanded.delete(b.lane); else this.expanded.add(b.lane);
@@ -3228,6 +3914,11 @@ export const TL = {
      vertical projection consult, so anything that ever wants to hide a category
      globally again has a place to write, and nothing downstream had to change. */
 };
+
+/** A group whose lanes are all folded away is ONE row; anything less reads as open. */
+function groupShowsNothing(g: GNode): boolean {
+  return g.kids.length > 0 && Layers.foldedKids(g).length === g.kids.length;
+}
 
 /** The founding/dissolution events a spread has swallowed, as tooltip lines. */
 function foldLines(id: string): string {

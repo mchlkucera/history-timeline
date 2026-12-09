@@ -76,7 +76,7 @@
 
   {"id":"norse-vikings","name":"Norse and Vikings","start":793,"end":1066,"region":"EU",
    "weight":[[793,1],[900,3],[1016,4],[1066,2]],
-   "from":[],"to":["kievan-rus","england","swedish-empire"],
+   "from":[],"to":["kievan-rus","england","swedish-empire","norway","denmark","sweden"],
    "note":"Scandinavian raiders, traders and settlers who reached Kiev, Normandy and Newfoundland"},
 
   {"id":"kievan-rus","name":"Kievan Rus","start":882,"end":1240,"region":"EU",
@@ -133,6 +133,41 @@
    "weight":[[1611,3],[1648,6],[1690,5],[1721,3]],
    "from":["norse-vikings"],"to":["russian-empire"],
    "note":"Gustavus Adolphus's Sweden ruled the Baltic and decided the Thirty Years' War"},
+
+  {"id":"norway","name":"Kingdom of Norway","start":872,"end":1397,"region":"EU",
+   "weight":[[872,2],[1030,3],[1263,4],[1349,2],[1397,1]],
+   "from":["norse-vikings"],"to":["kalmar-union"],
+   "note":"Harald Fairhair's kingdom, at its height under Haakon IV; joined the Kalmar Union in 1397"},
+
+  {"id":"denmark","name":"Denmark","start":958,"end":2026,"region":"EU",
+   "weight":[[958,3],[1016,5],[1035,3],[1219,4],[1397,4],[1523,3],[1660,3],[1864,2],[2026,3]],
+   "from":["norse-vikings"],"to":["kalmar-union"],
+   "note":"The Jelling kings' realm: Cnut's North Sea empire, then head of the Kalmar Union and of Denmark-Norway"},
+
+  {"id":"sweden","name":"Kingdom of Sweden","start":970,"end":2026,"region":"EU",
+   "weight":[[970,2],[1250,3],[1397,2],[1523,3],[1611,3],[1721,3],[1814,3],[2026,4]],
+   "from":["norse-vikings"],"to":["kalmar-union","sweden-norway"],
+   "note":"Kingdom of the Svear; in the Kalmar Union until Gustav Vasa in 1523, a great power 1611-1721"},
+
+  {"id":"kalmar-union","name":"Kalmar Union","start":1397,"end":1523,"region":"EU",
+   "weight":[[1397,3],[1450,4],[1523,2]],
+   "from":["norway","denmark","sweden"],"to":["denmark-norway"],
+   "note":"Margaret I's union of Denmark, Norway and Sweden under one crown, broken by Sweden in 1523"},
+
+  {"id":"denmark-norway","name":"Denmark–Norway","start":1524,"end":1814,"region":"EU",
+   "weight":[[1524,3],[1660,4],[1720,4],[1814,2]],
+   "from":["kalmar-union"],"to":["sweden-norway"],
+   "note":"Oldenburg twin realm ruled from Copenhagen with Iceland and Greenland; Norway ceded at Kiel in 1814"},
+
+  {"id":"sweden-norway","name":"Sweden–Norway","start":1814,"end":1905,"region":"EU",
+   "weight":[[1814,2],[1880,3],[1905,2]],
+   "from":["denmark-norway","sweden"],"to":["norway-1905"],
+   "note":"Two kingdoms under the Swedish crown, Norway keeping its own constitution, until a peaceful split in 1905"},
+
+  {"id":"norway-1905","name":"Norway","start":1905,"end":2026,"region":"EU",
+   "weight":[[1905,2],[1940,2],[1970,3],[2026,4]],
+   "from":["sweden-norway"],"to":[],
+   "note":"Independent again after the peaceful split from Sweden in 1905; occupied 1940-45, oil-rich from the 1970s"},
 
   {"id":"habsburg-monarchy","name":"Habsburg Monarchy","start":1526,"end":1867,"region":"EU",
    "weight":[[1526,4],[1650,5],[1720,6],[1790,7],[1867,5]],

@@ -1,0 +1,228 @@
+{
+  "_": "Expand-in-place children (§6 X). Keyed by the parent's selection id. kind + about feed the lane panel beside the open pocket (about: one sentence, <= 80 chars). groups order the rows (their names are not drawn). An item without `end` is a moment. `ref` = an id already in the corpus, so a click selects that record.",
+  "polity:habsburg-monarchy": {
+    "kind": "dynasty",
+    "about": "Austria, Bohemia and Hungary under one house until the 1867 Dual Monarchy.",
+    "groups": [
+      { "n": "Lands", "items": [
+        { "name": "Austria", "start": 1526, "end": 1867, "cat": "power" },
+        { "name": "Bohemia & Hungary", "start": 1526, "end": 1867, "cat": "power" },
+        { "name": "Austrian Netherlands", "start": 1714, "end": 1797, "cat": "power" },
+        { "name": "Lombardy–Venetia", "start": 1815, "end": 1866, "cat": "power" }
+      ] },
+      { "n": "Rulers", "items": [
+        { "name": "Ferdinand I", "start": 1526, "end": 1564, "cat": "society" },
+        { "name": "Rudolf II", "start": 1576, "end": 1612, "cat": "society" },
+        { "name": "Ferdinand II", "start": 1619, "end": 1637, "cat": "society" },
+        { "name": "Leopold I", "start": 1657, "end": 1705, "cat": "society" },
+        { "name": "Charles VI", "start": 1711, "end": 1740, "cat": "society" },
+        { "name": "Maria Theresa", "start": 1740, "end": 1780, "cat": "society" },
+        { "name": "Joseph II", "start": 1780, "end": 1790, "cat": "society" },
+        { "name": "Francis II/I", "start": 1792, "end": 1835, "cat": "society" },
+        { "name": "Franz Joseph", "start": 1848, "end": 1916, "cat": "society" }
+      ] },
+      { "n": "Events", "items": [
+        { "name": "Battle of Mohács", "start": 1526, "cat": "war" },
+        { "name": "First siege of Vienna", "start": 1529, "cat": "war" },
+        { "name": "White Mountain", "start": 1620, "cat": "war" },
+        { "name": "Siege of Vienna", "start": 1683, "cat": "war", "ref": "event:Ottomans turned back at Vienna" },
+        { "name": "Pragmatic Sanction", "start": 1713, "cat": "power" },
+        { "name": "Austerlitz", "start": 1805, "cat": "war" },
+        { "name": "1848 revolutions", "start": 1848, "cat": "society", "ref": "event:Revolutions sweep Europe" },
+        { "name": "Königgrätz", "start": 1866, "cat": "war" },
+        { "name": "Compromise", "start": 1867, "cat": "power" }
+      ] }
+    ]
+  },
+  "polity:norway": {
+    "kind": "kingdom",
+    "about": "Harald Fairhair's kingdom, at its height under Haakon IV; into Kalmar in 1397.",
+    "groups": [
+      { "n": "Kings", "items": [
+        { "name": "Harald Fairhair", "start": 872, "end": 930, "cat": "society" },
+        { "name": "Olaf Tryggvason", "start": 995, "end": 1000, "cat": "society" },
+        { "name": "Olaf II (St Olaf)", "start": 1015, "end": 1028, "cat": "society" },
+        { "name": "Harald Hardrada", "start": 1046, "end": 1066, "cat": "society" },
+        { "name": "Sverre", "start": 1184, "end": 1202, "cat": "society" },
+        { "name": "Haakon IV", "start": 1217, "end": 1263, "cat": "society" },
+        { "name": "Magnus the Lawmender", "start": 1263, "end": 1280, "cat": "society" },
+        { "name": "Haakon V", "start": 1299, "end": 1319, "cat": "society" }
+      ] },
+      { "n": "Eras", "items": [
+        { "name": "Civil war era", "start": 1130, "end": 1240, "cat": "war" }
+      ] },
+      { "n": "Events", "items": [
+        { "name": "Hafrsfjord", "start": 872, "cat": "war", "note": "Harald Fairhair's victory, by tradition the unification of Norway" },
+        { "name": "Stiklestad", "start": 1030, "cat": "war", "note": "Olaf II falls in battle and is soon venerated as a saint" },
+        { "name": "Stamford Bridge", "start": 1066, "cat": "war", "note": "Harald Hardrada killed invading England" },
+        { "name": "Bergen founded", "start": 1070, "cat": "society" },
+        { "name": "Iceland & Greenland join", "start": 1262, "cat": "reach", "note": "Iceland swears allegiance to the Norwegian king (Greenland in 1261)" },
+        { "name": "Treaty of Perth", "start": 1266, "cat": "power", "note": "the Hebrides and Man go to Scotland" },
+        { "name": "Law of the Realm", "start": 1274, "cat": "society", "note": "Magnus the Lawmender's one law code for the whole kingdom" },
+        { "name": "Black Death in Bergen", "start": 1349, "cat": "nature" }
+      ] }
+    ]
+  },
+  "polity:norway-1905": {
+    "kind": "kingdom",
+    "about": "Independent again in 1905 after unions with Denmark and Sweden.",
+    "groups": [
+      { "n": "Kings", "items": [
+        { "name": "Haakon VII", "start": 1905, "end": 1957, "cat": "society" },
+        { "name": "Olav V", "start": 1957, "end": 1991, "cat": "society" },
+        { "name": "Harald V", "start": 1991, "end": 2026, "cat": "society" }
+      ] },
+      { "n": "Spans", "items": [
+        { "name": "German occupation", "start": 1940, "end": 1945, "cat": "war" }
+      ] },
+      { "n": "Events", "items": [
+        { "name": "Union with Sweden dissolved", "start": 1905, "cat": "power" },
+        { "name": "Amundsen at the South Pole", "start": 1911, "cat": "reach" },
+        { "name": "Women get the vote", "start": 1913, "cat": "society" },
+        { "name": "NATO founding member", "start": 1949, "cat": "power" },
+        { "name": "Ekofisk oil found", "start": 1969, "cat": "society", "note": "the North Sea field that made Norway an oil state" },
+        { "name": "EU referendum: no", "start": 1972, "cat": "power" },
+        { "name": "Oil fund set up", "start": 1990, "cat": "society" },
+        { "name": "Oslo Accords", "start": 1993, "cat": "power" },
+        { "name": "EU referendum: no again", "start": 1994, "cat": "power" }
+      ] }
+    ]
+  },
+  "entity:Wolfgang Amadeus Mozart": {
+    "kind": "composer",
+    "about": "Salzburg prodigy who toured Europe as a child; died in Vienna at 35.",
+    "groups": [
+      { "n": "Places", "items": [
+        { "name": "Salzburg", "start": 1756, "end": 1781, "cat": "art" },
+        { "name": "Vienna", "start": 1781, "end": 1791, "cat": "art" }
+      ] },
+      { "n": "Travels", "items": [
+        { "name": "Grand tour", "start": 1763, "end": 1766, "cat": "reach", "ref": "event:Grand tour: Munich, Paris, London" },
+        { "name": "Italy", "start": 1770, "end": 1773, "cat": "reach", "ref": "event:Three Italian journeys" },
+        { "name": "Mannheim & Paris", "start": 1777, "end": 1779, "cat": "reach" }
+      ] },
+      { "n": "Works", "items": [
+        { "name": "Abduction", "start": 1782, "cat": "art", "ref": "event:Marries Constanze · Abduction premieres" },
+        { "name": "Figaro", "start": 1786, "cat": "art", "ref": "event:The Marriage of Figaro" },
+        { "name": "Don Giovanni", "start": 1787, "cat": "art", "ref": "event:Don Giovanni premieres in Prague — 'my Praguers understand me'" },
+        { "name": "Last symphonies", "start": 1788, "cat": "art", "ref": "event:Last three symphonies in six weeks" },
+        { "name": "Magic Flute", "start": 1791, "cat": "art", "ref": "event:Magic Flute · unfinished Requiem · dies Dec 5" }
+      ] }
+    ]
+  },
+  "polity:roman-empire": {
+    "kind": "empire",
+    "about": "Augustus to Theodosius: the Mediterranean under one state.",
+    "groups": [
+      { "n": "Dynasties", "items": [
+        { "name": "Julio-Claudians", "start": -27, "end": 68, "cat": "power" },
+        { "name": "Flavians", "start": 69, "end": 96, "cat": "power" },
+        { "name": "Nerva–Antonines", "start": 96, "end": 192, "cat": "power" },
+        { "name": "Severans", "start": 193, "end": 235, "cat": "power" },
+        { "name": "Crisis of the 3rd century", "start": 235, "end": 284, "cat": "war" },
+        { "name": "Tetrarchy", "start": 293, "end": 313, "cat": "power" },
+        { "name": "Constantinians", "start": 306, "end": 363, "cat": "power" },
+        { "name": "Theodosians", "start": 379, "end": 395, "cat": "power" }
+      ] },
+      { "n": "Rulers", "items": [
+        { "name": "Augustus", "start": -27, "end": 14, "cat": "society" },
+        { "name": "Trajan", "start": 98, "end": 117, "cat": "society" },
+        { "name": "Hadrian", "start": 117, "end": 138, "cat": "society" },
+        { "name": "Marcus Aurelius", "start": 161, "end": 180, "cat": "society" },
+        { "name": "Diocletian", "start": 284, "end": 305, "cat": "society" },
+        { "name": "Constantine I", "start": 306, "end": 337, "cat": "society" }
+      ] },
+      { "n": "Events", "items": [
+        { "name": "Great Fire of Rome", "start": 64, "cat": "nature" },
+        { "name": "Vesuvius", "start": 79, "cat": "nature", "ref": "event:Vesuvius buries Pompeii" },
+        { "name": "Greatest extent", "start": 117, "cat": "power" },
+        { "name": "Citizenship for all", "start": 212, "cat": "society" },
+        { "name": "Edict of Milan", "start": 313, "cat": "belief" },
+        { "name": "Constantinople", "start": 330, "cat": "power" },
+        { "name": "Adrianople", "start": 378, "cat": "war" },
+        { "name": "Split East / West", "start": 395, "cat": "power" }
+      ] }
+    ]
+  },
+  "polity:ottoman-empire": {
+    "kind": "empire",
+    "about": "From Osman's beylik to a three-continent empire; abolished in 1922.",
+    "groups": [
+      { "n": "Eras", "items": [
+        { "name": "Rise", "start": 1299, "end": 1453, "cat": "power" },
+        { "name": "Classical age", "start": 1453, "end": 1566, "cat": "power" },
+        { "name": "Transformation", "start": 1566, "end": 1703, "cat": "power" },
+        { "name": "Tanzimat", "start": 1839, "end": 1876, "cat": "society" },
+        { "name": "Constitutional era", "start": 1908, "end": 1920, "cat": "society" }
+      ] },
+      { "n": "Rulers", "items": [
+        { "name": "Osman I", "start": 1299, "end": 1324, "cat": "society" },
+        { "name": "Mehmed II", "start": 1451, "end": 1481, "cat": "society" },
+        { "name": "Selim I", "start": 1512, "end": 1520, "cat": "society" },
+        { "name": "Suleiman", "start": 1520, "end": 1566, "cat": "society" },
+        { "name": "Mahmud II", "start": 1808, "end": 1839, "cat": "society" },
+        { "name": "Abdul Hamid II", "start": 1876, "end": 1909, "cat": "society" }
+      ] },
+      { "n": "Events", "items": [
+        { "name": "Constantinople", "start": 1453, "cat": "war", "ref": "event:Constantinople falls to Ottomans" },
+        { "name": "Chaldiran", "start": 1514, "cat": "war" },
+        { "name": "Egypt", "start": 1517, "cat": "power", "ref": "event:Ottomans take Egypt & the caliphate" },
+        { "name": "Mohács", "start": 1526, "cat": "war" },
+        { "name": "Lepanto", "start": 1571, "cat": "war" },
+        { "name": "Vienna", "start": 1683, "cat": "war", "ref": "event:Ottomans turned back at Vienna" },
+        { "name": "Karlowitz", "start": 1699, "cat": "power" },
+        { "name": "Sultanate abolished", "start": 1922, "cat": "power" }
+      ] }
+    ]
+  },
+  "entity:Napoleon Bonaparte": {
+    "kind": "general · emperor",
+    "about": "Corsican officer who crowned himself emperor and redrew Europe.",
+    "groups": [
+      { "n": "Career", "items": [
+        { "name": "Italian campaign", "start": 1796, "end": 1797, "cat": "war" },
+        { "name": "Egypt & Syria", "start": 1798, "end": 1799, "cat": "war" },
+        { "name": "First Consul", "start": 1799, "end": 1804, "cat": "power" },
+        { "name": "Emperor", "start": 1804, "end": 1814, "cat": "power" },
+        { "name": "Elba", "start": 1814, "end": 1815, "cat": "reach" },
+        { "name": "St Helena", "start": 1815, "end": 1821, "cat": "reach" }
+      ] },
+      { "n": "Events", "items": [
+        { "name": "Born in Ajaccio", "start": 1769, "cat": "society" },
+        { "name": "Toulon", "start": 1793, "cat": "war" },
+        { "name": "Brumaire coup", "start": 1799, "cat": "power" },
+        { "name": "Crowned", "start": 1804, "cat": "power", "ref": "event:Napoleon crowns himself" },
+        { "name": "Austerlitz", "start": 1805, "cat": "war" },
+        { "name": "Russia", "start": 1812, "cat": "war", "ref": "event:Napoleon freezes in Russia" },
+        { "name": "Waterloo", "start": 1815, "cat": "war", "ref": "event:Waterloo — Napoleon done" }
+      ] }
+    ]
+  },
+  "polity:mongol-empire": {
+    "kind": "empire",
+    "about": "Genghis Khan's steppe empire; split into four khanates after 1260.",
+    "groups": [
+      { "n": "Khans", "items": [
+        { "name": "Genghis Khan", "start": 1206, "end": 1227, "cat": "society" },
+        { "name": "Ögedei", "start": 1229, "end": 1241, "cat": "society" },
+        { "name": "Güyük", "start": 1246, "end": 1248, "cat": "society" },
+        { "name": "Möngke", "start": 1251, "end": 1259, "cat": "society" },
+        { "name": "Kublai", "start": 1260, "end": 1294, "cat": "society" }
+      ] },
+      { "n": "Khanates", "items": [
+        { "name": "Golden Horde", "start": 1242, "end": 1502, "cat": "power" },
+        { "name": "Ilkhanate", "start": 1256, "end": 1335, "cat": "power" },
+        { "name": "Yuan dynasty", "start": 1271, "end": 1368, "cat": "power" }
+      ] },
+      { "n": "Events", "items": [
+        { "name": "Kurultai", "start": 1206, "cat": "power", "ref": "event:Genghis Khan unites the Mongols" },
+        { "name": "Zhongdu falls", "start": 1215, "cat": "war" },
+        { "name": "Khwarezm", "start": 1219, "cat": "war" },
+        { "name": "Mohi & Legnica", "start": 1241, "cat": "war" },
+        { "name": "Baghdad sacked", "start": 1258, "cat": "war", "ref": "event:Mongols sack Baghdad" },
+        { "name": "Ain Jalut", "start": 1260, "cat": "war" },
+        { "name": "Yuan falls", "start": 1368, "cat": "power" }
+      ] }
+    ]
+  }
+}

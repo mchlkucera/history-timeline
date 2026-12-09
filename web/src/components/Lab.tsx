@@ -581,7 +581,8 @@ function needTitle(r: { p: RevealPlan; to: ViewId | null }, name: string, here: 
     return `${destWord(here)} does not draw ${name}, `
       + `so this opens it on ${VIEWS[r.to].name}.`;
   }
-  if (p.need === 'add') return `Adds the “${p.layerName}” layer${raise}, then selects ${name} and frames it.`;
+  if (p.need === 'add') return `Opens “${p.layerName}” for now${raise}, then selects ${name} and frames it.`;
+  if (p.need === 'show') return `Opens “${p.layerName}” in its folded group${raise}, then selects ${name} and frames it.`;
   if (p.need === 'detail') return `Raises “${p.layerName}” to “${p.detailWord}”, then selects ${name} and frames it.`;
   return null;
 }
@@ -903,6 +904,10 @@ let noticeN = 0;
    other route into Layers lands there instead. Cleared the instant reveal()
    returns, so a plan that only raised a dial cannot swallow the next real add. */
 let laneClaimed: string | null = null;
+/** Which landing is current — centreMark's loop stands down when a newer one
+ *  starts. Module-level like laneClaimed: a ref read in a callback the render
+ *  passes down trips the compiler's refs-during-render rule. */
+let landingGen = 0;
 
 /** WHAT TO CALL A VIEW ON THE ONE BUTTON THAT GOES THERE. The rail's own word
  *  for it — except the horizontal timeline, where the rail says "Horizontal"
@@ -915,7 +920,8 @@ const destWord = (v: ViewId) => v === 'zoom' ? 'Timeline' : VIEWS[v].seg;
  *  dial is named only when it actually moved (an `add` can carry one too). */
 function didLine(p: RevealPlan): string {
   const at = p.detailWord ? ` at “${p.detailWord}”` : '';
-  if (p.need === 'add') return `Added “${p.layerName}”${at}`;
+  if (p.need === 'add') return `Opened “${p.layerName}” for now${at} — Keep it or ✕ in its row`;
+  if (p.need === 'show') return `Opened “${p.layerName}” in its folded group${at} — Keep it or ✕ in its row`;
   return `Raised “${p.layerName}” to “${p.detailWord}”`;
 }
 
@@ -2097,7 +2103,7 @@ export default function Lab() {
      the add would be thrown away with the node it was on. And the panel only
      exists on the horizontal timeline, so a lane row also navigates there —
      locating a lane on a view that has no lanes is not locating anything. */
-  const flashLayer = useCallback((id: string) => {
+  const flashLayer = useCallback((id: string, scroll = true) => {
     // AND A CLOSED PANEL HAS NO ROWS AT ALL. "Locate it in the panel" has to
     // put the panel back first, or the loop below spends 40 frames looking for
     // a row with no height and gives up without a word — which is exactly what
@@ -2107,10 +2113,17 @@ export default function Lab() {
     // group's children entirely (the lanes still draw — collapsing is a panel
     // gesture, not a visibility one), so "find it in the panel" has to open the
     // group first or there is nothing in the panel to find.
+    // …unless the lane is drawn inside it anyway (kept open, or opened for now
+    // by a landing): "opening that group with just this lane" must not unfold
+    // the rest of it behind the reader's back.
+    // openGroup, never collapse: collapse() is the chevron's toggle and FOLDS a
+    // group that shows any lane, which would wipe its kept lanes and drop the
+    // lanes a landing added (review round 2, #1).
     const g = Layers.groupOf(id);
-    if (g && g.collapsed) Layers.collapse(g.id);
+    if (g && g.collapsed && !Layers.visible(id)) Layers.openGroup(g.id);
     const find = () => document.querySelector(`.tl-lrow[data-lid="${CSS.escape(id)}"]`) as HTMLElement | null;
-    const bring = () => { const r = find(); if (r) r.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+    // `scroll` false: a landing's centreMark owns the sheet (see goToSubject).
+    const bring = () => { const r = find(); if (r && scroll) r.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
     let tries = 0;
     const tick = () => {
       const row = find();
@@ -2171,11 +2184,14 @@ export default function Lab() {
       if (fresh.length !== 1) return;
       const id = fresh[0];
       if (id === laneClaimed) return;                  // goToSubject is announcing this one
+      // A PERMANENT ADD IS NOT "FOR NOW". The library, the card's "Add new
+      // lane" and a restore put a lane on the board for good; only a landing's
+      // temporary lane (Layers.tempOf) is the one with Keep / ✕ in its row.
+      const name = layerDef(id)?.name ?? id;
       setNotice({
-        text: didLine({
-          need: 'add', layer: id, layerName: layerDef(id)?.name ?? id,
-          detail: null, detailWord: null, why: null,
-        }),
+        text: Layers.tempOf(id)
+          ? didLine({ need: 'add', layer: id, layerName: name, detail: null, detailWord: null, why: null })
+          : `Added “${name}”`,
         n: ++noticeN,
       });
       // The panel with the row in it only exists on the horizontal timeline —
@@ -2227,12 +2243,20 @@ export default function Lab() {
    * it draws is on screen by construction and there is nothing for this to do.
    */
   const centreMark = useCallback((id: string) => {
-    /* WHAT THIS LANDING HAS WRITTEN, so it can tell its own scroll from the
-       reader's. Every write is remembered; an offset that is not the one we left
-       came from a hand on the wheel, and the landing stands down at once — the
-       same "the reader is driving" rule TL.scrollBy encodes when it nulls the
-       zoom anchor. */
-    let mine = -1;
+    /* THE READER'S HAND ENDS IT, and only the reader's hand. This used to tell
+       its own scroll from the reader's by remembering the offset it last wrote,
+       and that was wrong twice (review round 2, #2): nothing was remembered
+       until the landing first moved, so a mark already in the band let the
+       reader scroll away and the next tick pulled them back; and an offset that
+       moved without us is not proof of a hand — the browser's scroll anchoring
+       moves it too when lanes above grow, which is exactly when this is needed.
+       So it asks the one clock that only a hand can set: TL._userAt, stamped
+       on a wheel, press, touch or key anywhere on the board (the same clock
+       that arms the dock). Anything after this landing began stands it down.
+       A NEWER LANDING ENDS IT TOO: two loops centring two marks on one
+       scroller would take turns undoing each other. */
+    const gen = ++landingGen;
+    const began = performance.now();
     let done = false;
     const bring = () => {
       // NO "AM I STILL ON ZOOM" TEST, because the geometry already is one: an
@@ -2242,7 +2266,7 @@ export default function Lab() {
       // back inside it gets the landing they asked for.
       const sc = TL.scroller();
       if (!sc || !sc.clientHeight) return;
-      if (mine >= 0 && Math.abs(sc.scrollTop - mine) > 1) { done = true; return; }
+      if (gen !== landingGen || TL._userAt > began) { done = true; return; }
       const r = TL.anchorOf(id);
       if (!r) return;                                   // not drawn yet — ask again
       const port = sc.getBoundingClientRect();
@@ -2254,7 +2278,6 @@ export default function Lab() {
       const dy = (r.top + r.height / 2) - (port.top + port.height / 2);
       if (Math.abs(dy) < 1) return;
       TL.scrollBy(dy);                                  // browser clamps at both ends
-      mine = sc.scrollTop;
     };
     /* IT RUNS FOR THE WHOLE SETTLE, NOT ONCE — the same reason applyYAnchor
        does, and it was measured the hard way. Two one-shot passes (820ms and
@@ -2276,11 +2299,23 @@ export default function Lab() {
        780ms in (just past frameTo's 650ms tween, and past flashLayer's own
        750ms re-bring so the two never argue over the same scroller) to 2400ms,
        which is a second clear of the longest settle measured. */
+    /* …AND UNTIL THE SHEET HAS STOPPED GROWING. 2400ms covered a landing at
+       an era's zoom; a moment framed at 80 years grows every lane above it by
+       hundreds of pixels, and the slew limiter was still walking them out when
+       the window closed — Beethoven's Ninth settled 1,400px below the fold.
+       So past 2400ms it keeps asking while the sheet's height is still
+       changing, until it has held still for 600ms — 12s at most, because a
+       pane that paints slowly (a background tab) was measured still growing
+       at 6s, and a hand on the wheel stands the landing down anyway. */
     const t0 = Date.now();
+    let lastH = -1, still = 0;
     const tick = () => {
       if (done) return;
       bring();
-      if (Date.now() - t0 < 2400) setTimeout(tick, 80);
+      const h = TL.scroller()?.scrollHeight ?? 0;
+      still = h === lastH ? still + 80 : 0; lastH = h;
+      const age = Date.now() - t0;
+      if (age < 2400 || (still < 600 && age < 12000)) setTimeout(tick, 80);
     };
     setTimeout(tick, 780);
   }, []);
@@ -2325,6 +2360,10 @@ export default function Lab() {
     laneClaimed = plan.layer;                          // this one is mine to announce
     const moved = reveal(plan);
     laneClaimed = null;
+    // it stays in its row after the card closes — the LAST landing only: each
+    // landed item is drawn whatever the zoom, so keeping every one for the
+    // session piled their names over whole-history zoom (review round 2, #4)
+    Layers.landed.clear(); Layers.landed.add(id);
     TL.clearSearch();                                  // frame a full world, never 12% of one
     // A REVEAL MEANS YOU POINTED AT NOTHING. selcard.ts's two placements ask
     // one question — was the reader LOOKING at the thing? — and when the lane
@@ -2346,7 +2385,14 @@ export default function Lab() {
     // case flashLayer never covered, and the case the founder hit.
     if (to === 'zoom') centreMark(id);
     if (moved && plan.layer) {
-      flashLayer(plan.layer);                          // …and locate the lane it took
+      // …and locate the lane it took. ON THE ZOOM VIEW THE FLASH DOES NOT SCROLL:
+      // the mark's row IS that lane's row, and centreMark is already bringing it
+      // in. Two scrollers raced here — flashLayer's smooth scrollIntoView was
+      // still gliding when centreMark's first tick wrote, centreMark read the
+      // glide as the reader's own hand and stood down, and the landing stopped
+      // wherever the glide did (a temporary Europe · Wars lane, 900px down,
+      // never reached the window).
+      flashLayer(plan.layer, to !== 'zoom');
       setNotice({ text: didLine(plan), n: ++noticeN });
     } else setNotice(null);                            // nothing changed, nothing to say
   }, [go, flashLayer, centreMark]);

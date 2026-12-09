@@ -74,6 +74,20 @@ const ALIAS = {
   'dutch-empire': ['Netherlands', 'Habsburg Netherlands', 'United Provinces'],
   'polish-lithuanian-commonwealth': ['Poland-Lithuania', 'Poland-Llituania', 'Polish–Lithuanian Commonwealth'],
   'swedish-empire': [['Sweden', 1600, 1783]],
+  // ---- Scandinavia: the kingdoms and the unions between them. "Norway",
+  // "Denmark", "Sweden–Norway" and "Denmark-Norway" (1524–1814) join on their
+  // own names; only the two snapshots where a union string means something
+  // else need saying. At 1000 the atlas's "Denmark-Norway" is Sweyn
+  // Forkbeard's Denmark ruling Norway after Svolder; at 1492 it is the Kalmar
+  // Union. "Sweden" itself needs nothing: the Kingdom of Sweden (970-now)
+  // claims it by core match at every snapshot, and the Swedish Empire
+  // (1611-1721) by the alias above at 1600-1783. Neither name equals the
+  // atlas's "Sweden", so neither gets the name bonus in polityForFeature; both
+  // are in span at 1715, the narrower span wins, and 1715 is the Empire. At
+  // 1600 and 1783 only the Kingdom is in span, so those are the Kingdom.
+  // (Named plain "Sweden", the Kingdom would take the name bonus and 1715.)
+  'denmark': [['Denmark-Norway', 1000, 1000]],
+  'kalmar-union': [['Denmark-Norway', 1397, 1523]],
   'habsburg-monarchy': ['Austrian Empire', 'Imperial Hungary'],
   'austria-hungary': ['Austria Hungary', 'Austro-Hungarian Empire'],
   'prussia': ['Prussia'],
