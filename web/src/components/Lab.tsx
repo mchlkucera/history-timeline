@@ -2290,7 +2290,9 @@ export default function Lab() {
        hundreds of pixels, and the slew limiter was still walking them out when
        the window closed — Beethoven's Ninth settled 1,400px below the fold.
        So past 2400ms it keeps asking while the sheet's height is still
-       changing, until it has held still for 600ms (6s at most). */
+       changing, until it has held still for 600ms — 12s at most, because a
+       pane that paints slowly (a background tab) was measured still growing
+       at 6s, and a hand on the wheel stands the landing down anyway. */
     const t0 = Date.now();
     let lastH = -1, still = 0;
     const tick = () => {
@@ -2299,7 +2301,7 @@ export default function Lab() {
       const h = TL.scroller()?.scrollHeight ?? 0;
       still = h === lastH ? still + 80 : 0; lastH = h;
       const age = Date.now() - t0;
-      if (age < 2400 || (still < 600 && age < 6000)) setTimeout(tick, 80);
+      if (age < 2400 || (still < 600 && age < 12000)) setTimeout(tick, 80);
     };
     setTimeout(tick, 780);
   }, []);
