@@ -146,6 +146,9 @@ import { FOLD, roleWord } from './fold';
 // Layers/lanesOf/pickLane feed the Timeline disclosure: the ranked lanes a
 // subject belongs to, which of them are on the board, and the reader's pick.
 import { Layers, lanesOf, pickLane, pickedLane, planReveal } from './layers';
+// The card's picture — a glyph per kind of thing, a Wikipedia thumbnail over
+// it when there is one. See selcard-icons.ts.
+import { glyphFor, glyphKey, thumbFailed, thumbFor, thumbKnown } from './selcard-icons';
 
 const GAP = 10;          // breathing room between the card and the thing it names
 const MARGIN = 10;       // hard viewport inset
@@ -163,6 +166,16 @@ const SUPPRESS = new Set<string>();
 
 /** Which view each destination lands you on — the aria-current join. */
 const LANDS_ON: Record<string, string> = { persp: 'zoom', flow: 'flow', map: 'map', cube: 'cube', braid: 'braid', conn: 'conn' };
+
+/**
+ * DOORS THAT ARE BOARDED UP, NOT DEMOLISHED. Founder: "Hide connections, cube
+ * from top menu and buttons". The top menu stops offering the two views, so a
+ * cell here that still did would be a door into a room the app no longer
+ * shows. dests() still BUILDS both cells — every test, every title, act('cube')
+ * and act('conn') are untouched — and only this filter drops them at the very
+ * end, so bringing either view back is deleting one word from this set.
+ */
+const HIDDEN_DESTS = new Set<string>(['cube', 'conn']);
 
 /**
  * IS THIS POLITY A RIBBON AT ALL? Flow draws POLITIES and only POLITIES, so a
@@ -355,6 +368,16 @@ export const SelCard = {
   _hint: null as DOMRect | null,
   _pt: null as Place | null,
   _src: 'point' as SelSource,
+  /**
+   * WHERE THE READER PUT IT, once they have. Founder: "Would be great to be
+   * able to drag around the [card] window". A dragged card is a decision the
+   * reader made, so it beats every rule place() knows — anchoring, parking,
+   * dodging panels — until the card is CLOSED (×, Escape, an empty click).
+   * Selecting something else while it is open keeps the spot: the reader moved
+   * it out of the way of what they are reading, and the next thing they click
+   * is usually in the same picture. Viewport px of the card's top-left.
+   */
+  dragged: null as { x: number; y: number } | null,
   _bound: false,
   _ro: null as ResizeObserver | null,
   _settle: 0,
@@ -384,6 +407,9 @@ export const SelCard = {
       const row = t?.closest?.('[data-goid]') as HTMLElement | null;
       if (row) { e.preventDefault(); this.go(row.dataset.goid!); }
     });
+
+    // THE HEADER IS THE HANDLE — see dragStart().
+    el.addEventListener('pointerdown', (e: PointerEvent) => this.dragStart(e));
 
     // ESC CLEARS THE SELECTION, EVERYWHERE.
     //
@@ -645,6 +671,7 @@ export const SelCard = {
   hide(byUser = false) {
     if (byUser) this.dismissed = true;
     this.open = false;
+    this.dragged = null;         // closing gives placement back to place()
     this._ro?.disconnect();      // nothing to follow while it is shut
     if (this.el) this.el.hidden = true;
   },
@@ -692,10 +719,19 @@ export const SelCard = {
     // gets the full width and a forty-character title never has to wrap around a
     // floating ×. The domain marker is the card's ONE data hue — its legend key,
     // the thing that lets you match the card to the mark you clicked.
+    //
+    // THE PICTURE LEADS THE IDENTITY BLOCK. Founder: "these dialogs could be
+    // made way better visually. They could use some simple icon or image when
+    // possible?" A fixed square — the kind's glyph now, a Wikipedia thumbnail
+    // laid over it if one arrives (mountThumb) — so the late image changes
+    // nothing's position. The whole block is also the drag handle (dragStart).
     const dot = CATBY[s.cat] ? ` style="--tl-dot: var(--tl-cat-${s.cat})"` : '';
     let html =
       `<div class="tl-selcard__grip" aria-hidden="true"></div>` +
       `<div class="tl-selcard__head">` +
+      `<div class="tl-selcard__id">` +
+      `<div class="tl-selcard__media" data-glyph="${glyphKey(s)}" aria-hidden="true">${glyphFor(s)}</div>` +
+      `<div class="tl-selcard__idtext">` +
       `<div class="tl-selcard__top">` +
       `<div class="tl-selcard__meta"${dot}>` +
       `<span class="tl-selcard__dot" aria-hidden="true"></span>` +
@@ -726,10 +762,13 @@ export const SelCard = {
     // (The miniature rail that used to sit above these dates went earlier, at
     // the founder's request, for the same reason: a picture that only restates
     // its own caption is decoration.)
-    html += `<div class="tl-selcard__span" data-kind="${s.end === s.start ? 'moment' : 'span'}">` +
-      `<div class="tl-selcard__ends"><b>${esc(dates)}</b></div>` +
-      (present ? `<div class="tl-selcard__present">${esc(present)}</div>` : '') +
-      `</div>`;
+    //
+    // The dates now sit inside the identity block, under the name, and the
+    // presence line steps OUT of it to a quieter line of its own: the dates are
+    // the subject, the presence line is the map reporting on itself.
+    html += `<div class="tl-selcard__ends" data-kind="${s.end === s.start ? 'moment' : 'span'}"><b>${esc(dates)}</b></div>` +
+      `</div></div>` +                                  // /idtext /id
+      (present ? `<div class="tl-selcard__present">${esc(present)}</div>` : '');
 
     if (s.note) html += `<p class="tl-selcard__note">${esc(s.note)}</p>`;
 
@@ -772,7 +811,10 @@ export const SelCard = {
       html += `</div>`;                                 // /go
     }
 
-    // ── connections: a ranked micro-chart, never a list of links ───────────
+    // ── related: a ranked micro-chart, never a list of links ───────────────
+    // Headed "Related", not "Connections": the Connections VIEW is hidden from
+    // the menu (HIDDEN_DESTS), and a heading that names a view you can no
+    // longer open reads like a broken link. The list itself is unchanged.
     // Each row carries the counterpart, the KIND (origin vs opposed-to is a
     // completely different fact about the same pair) and the weight as a bar, so
     // four rows read as a little histogram down the right edge: you learn the
@@ -782,7 +824,7 @@ export const SelCard = {
     if (rels.length) {
       html += `<div class="tl-selcard__rels">` +
         `<div class="tl-selcard__relshd">` +
-        `<span class="tl-selcard__section">Connections</span>` +
+        `<span class="tl-selcard__section">Related</span>` +
         `</div><ul class="tl-selcard__rellist">`;
       for (const r of rels) {
         html += `<li><button type="button" class="tl-selcard__rel" data-goid="${attr(r.id)}">` +
@@ -799,12 +841,47 @@ export const SelCard = {
       // curated links is not thereby unimportant.
       html += `<div class="tl-selcard__rels" data-empty="true">` +
         `<div class="tl-selcard__relshd">` +
-        `<span class="tl-selcard__section">Connections</span>` +
+        `<span class="tl-selcard__section">Related</span>` +
         `<span class="tl-selcard__none">None curated yet.</span>` +
         `</div></div>`;
     }
 
     el.innerHTML = html;
+    this.mountThumb(s);
+  },
+
+  /**
+   * LAY THE PICTURE OVER THE GLYPH, if there is one. Called after every paint,
+   * and paint runs on every year move — so a known thumbnail is put back
+   * INSTANTLY (no fade, it was already there a frame ago), and only the first
+   * arrival fades in. A miss of any kind leaves the glyph, which never left.
+   */
+  mountThumb(s: Subject) {
+    if (s.minimal) return;
+    const id = s.id;
+    const put = (url: string | null) => {
+      if (!url || !this.open || SelStore.id !== id) return;
+      const box = this.el?.querySelector('.tl-selcard__media') as HTMLElement | null;
+      if (!box || box.querySelector('img')) return;
+      const img = new Image();
+      img.className = 'tl-selcard__img';
+      img.alt = '';
+      img.decoding = 'async';
+      img.referrerPolicy = 'no-referrer';
+      img.addEventListener('error', () => {
+        thumbFailed(id); img.remove(); box.removeAttribute('data-img');
+      }, { once: true });
+      img.src = url;
+      box.appendChild(img);
+      if (img.complete && img.naturalWidth) {
+        img.dataset.instant = ''; img.dataset.on = ''; box.dataset.img = '';
+      } else {
+        img.addEventListener('load', () => { img.dataset.on = ''; box.dataset.img = ''; }, { once: true });
+      }
+    };
+    const known = thumbKnown(id);
+    if (known !== undefined) put(known);
+    else void thumbFor(id, s.name).then(put);
   },
 
   /**
@@ -967,7 +1044,7 @@ export const SelCard = {
         ? (this.view === 'braid' || this.view === 'ideology')
         : LANDS_ON[d.act] === this.view;
     }
-    return out;
+    return out.filter(d => !HIDDEN_DESTS.has(d.act));
   },
 
   /**
@@ -1122,11 +1199,83 @@ export const SelCard = {
     else { this.paint(); this.placeSoon(); }
   },
 
+  // ── dragging ──────────────────────────────────────────────────────────────
+  /**
+   * DRAG BY THE HEADER. Founder: "Would be great to be able to drag around the
+   * [card] window and make it all a bit smaller."
+   *
+   * THE HANDLE IS THE IDENTITY BLOCK — picture, kicker, name, dates — because
+   * that is the part that reads as the card's title bar, and the part with
+   * nothing to press in it except the ×. Anything interactive inside it is
+   * refused as a handle, so the × (and any control added later) still clicks.
+   *
+   * POINTER EVENTS, so a finger drags the same as a mouse; touch-action:none on
+   * the handle (selcard.css §02) stops the browser claiming the gesture as a
+   * scroll. A 4px dead zone before anything moves, so a plain click on the name
+   * is still a click and not a 1px nudge that pins the card in place.
+   *
+   * Below 760px the card is the bottom sheet and has no position to move, so
+   * nothing starts there.
+   */
+  dragStart(e: PointerEvent) {
+    const el = this.el;
+    if (!el || innerWidth < NARROW || e.button !== 0 || !e.isPrimary) return;
+    const t = e.target as HTMLElement | null;
+    if (!t?.closest?.('.tl-selcard__id')) return;
+    if (t.closest('button, a, input, select, textarea, [data-act], [data-goid], [data-lane]')) return;
+    e.preventDefault();                     // no text selection, no native pan
+    const r = el.getBoundingClientRect();
+    const ox = e.clientX - r.left, oy = e.clientY - r.top;
+    const sx = e.clientX, sy = e.clientY, pid = e.pointerId;
+    let moving = false;
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== pid) return;
+      if (!moving) {
+        if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 4) return;
+        moving = true;
+        el.dataset.drag = '';
+        try { el.setPointerCapture(pid); } catch { /* the pointer already left */ }
+        if (this._settle) { cancelAnimationFrame(this._settle); this._settle = 0; }
+      }
+      el.style.maxHeight = '';
+      const w = el.offsetWidth, h = el.offsetHeight;
+      const x = clampN(ev.clientX - ox, MARGIN, Math.max(MARGIN, innerWidth - MARGIN - w));
+      const y = clampN(ev.clientY - oy, MARGIN, Math.max(MARGIN, innerHeight - MARGIN - h));
+      this.dragged = { x, y };
+      el.style.left = Math.round(x) + 'px';
+      el.style.top = Math.round(y) + 'px';
+    };
+    const end = (ev: PointerEvent) => {
+      if (ev.pointerId !== pid) return;
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', end);
+      removeEventListener('pointercancel', end);
+      delete el.dataset.drag;
+      try { el.releasePointerCapture(pid); } catch { /* never captured */ }
+    };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', end);
+    addEventListener('pointercancel', end);
+  },
+
   // ── placement ─────────────────────────────────────────────────────────────
   place() {
     const el = this.el; if (!el || el.hidden) return;
     // CSS owns the sheet below 760px — clear every inline override placement set
     if (innerWidth < NARROW) { el.style.left = ''; el.style.top = ''; el.style.maxHeight = ''; return; }
+
+    // THE READER'S SPOT WINS. Once dragged, the card stays where it was put —
+    // through a pan, a view switch, a new selection — and is only pulled back
+    // inside the window if a resize or a taller body would push it out.
+    if (this.dragged) {
+      el.style.maxHeight = '';
+      const dw = el.offsetWidth, dh = el.offsetHeight;
+      const dx = clampN(this.dragged.x, MARGIN, Math.max(MARGIN, innerWidth - MARGIN - dw));
+      const dy = clampN(this.dragged.y, MARGIN, Math.max(MARGIN, innerHeight - MARGIN - dh));
+      el.style.left = Math.round(dx) + 'px';
+      el.style.top = Math.round(dy) + 'px';
+      return;
+    }
 
     el.style.left = '0px'; el.style.top = '0px';        // measure at a known origin
     el.style.maxHeight = '';                            // …and at its natural height
