@@ -2596,11 +2596,32 @@ export const TL = {
   _flying: 0,
   /** A deliberate framing (a landing) starts over: seen again, touched again. */
   disarmDock() { this._dock.at = performance.now(); this._dock.seen = false; },
+  /** Stamps the reader's hand on the sheet. One stable function, so binding it
+   *  again on a re-init (remount, HMR) is a no-op rather than a second listener. */
+  _stamp: null as null | (() => void),
+  /**
+   * THE MARK ITSELF, not its name. A spread has one box; a point event whose
+   * name stepped up a tier has two — the name's, pushed FIRST, and the tick's —
+   * so "the first box with this id" was the name, and the dock's thresholds,
+   * undock's centring and the card's anchor all measured a word floating a tier
+   * above the thing. The tick's box is always the LOWEST of an event's boxes
+   * (it stands on the strip's baseline; every name is above it), so the mark is
+   * the box whose bottom is lowest. Pocket children (kind 'kid') never qualify:
+   * the pocket builder keeps them out of docking, and this keeps that.
+   */
+  markBox(id: string): any {
+    let best: any = null;
+    for (const b of this.boxes) {
+      if (b.id !== id || (b.kind !== 'spread' && b.kind !== 'ev')) continue;
+      if (!best || b.y + b.h > best.y + best.h + 0.5 || (Math.abs(b.y + b.h - best.y - best.h) <= 0.5 && b.w < best.w)) best = b;
+    }
+    return best;
+  },
   drawDock(ctx: CanvasRenderingContext2D, T: any, cw: number, H: number, G: number, Wp: number) {
     const id = SelStore.id, D = this._dock;
     if (id !== D.id) { D.id = id; D.at = performance.now(); D.seen = false; D.side = ''; }
     if (!id) return;
-    const real = this.boxes.find(bx => bx.id === id && (bx.kind === 'spread' || bx.kind === 'ev'));
+    const real = this.markBox(id);
     if (!real) { D.side = ''; return; }       // culled at this rung or panned away — nothing to hold
     const st = this.scrollState();
     const vt = st.view ? st.top : 0;
@@ -2685,7 +2706,7 @@ export const TL = {
   /** Back to its row: the sheet scrolls until the real mark sits mid-window. */
   undock(id: string) {
     const sc = this.scroller();
-    const real = this.boxes.find(bx => bx.id === id && (bx.kind === 'spread' || bx.kind === 'ev'));
+    const real = this.markBox(id);
     if (!sc || !real) {
       const w = SelCard.wiring;                // not drawn at all — the full landing
       if (w) w.showOnTimeline(id);
@@ -3297,7 +3318,9 @@ export const TL = {
     if (!this.cv || !this.cv.clientWidth) return null;
     // the dock's box carries the selection's id too — it is a copy, not the mark,
     // and "is it drawn?" (Lab's landing test) must not be answered by the copy
-    const b = this.boxes.find(bx => bx.id === id && bx.kind !== 'dock');
+    // …and it is the MARK, not a stepped-up name (see markBox); anything else
+    // carrying the id (a pocket child, a chevron) answers only when no mark does
+    const b = this.markBox(id) || this.boxes.find(bx => bx.id === id && bx.kind !== 'dock');
     return b ? this.rectOf(b) : null;
   },
 
@@ -3362,17 +3385,6 @@ export const TL = {
     if (!this._storesBound) {
       this._storesBound = true;
       TimeStore.subscribe(() => this.paint());
-      // THE READER'S HAND ON THE SHEET — the one clock that arms the dock (see
-      // drawDock). Capture, passive: it only stamps the time, it decides nothing.
-      // The scroller holds the canvas, the panel and the rail, so a wheel, a press
-      // or a touch anywhere on the board counts, and nothing programmatic does.
-      const sc = this.scroller();
-      if (sc) {
-        const stamp = () => { this._userAt = performance.now(); };
-        for (const t of ['wheel', 'pointerdown', 'touchstart', 'keydown']) {
-          sc.addEventListener(t, stamp, { capture: true, passive: true });
-        }
-      }
       SelStore.subscribe(() => {
         this.paint();
         renderRelatedPanel($('#tlRelPanel'), SelStore.id);
@@ -3401,6 +3413,19 @@ export const TL = {
     // keyboard once it has focus. All of them land here.
     const sc = this.scroller();
     if (sc) sc.addEventListener('scroll', () => this.onScroll(), { passive: true });
+    // THE READER'S HAND ON THE SHEET — the one clock that arms the dock (see
+    // drawDock). Capture, passive: it only stamps the time, it decides nothing.
+    // The scroller holds the canvas, the panel and the rail, so a wheel, a press
+    // or a touch anywhere on the board counts, and nothing programmatic does.
+    // Bound per init(), beside the scroll listener, so a remount re-arms it; the
+    // handler is one stable function, so a second init() on the same element adds
+    // nothing (addEventListener ignores an identical listener).
+    if (sc) {
+      const stamp = this._stamp ||= () => { this._userAt = performance.now(); };
+      for (const t of ['wheel', 'pointerdown', 'touchstart', 'keydown']) {
+        sc.addEventListener(t, stamp, { capture: true, passive: true });
+      }
+    }
     /* ══ TOUCH ═══════════════════════════════════════════════════════════════
        ONE FINGER pans time and, because the plot is taller than the window and
        a finger has no Shift key, scrolls the sheet on the same drag. TWO
@@ -3517,13 +3542,15 @@ export const TL = {
       // describes and then has nothing to dismiss it. Tap opens the card, which
       // says more and can be closed.
       if (e.pointerType !== 'mouse') return;
-      const fg = this.foldAt(my);
+      // THE DOCK FLOATS OVER EVERYTHING, a folded group's row included — so it is
+      // asked first, or a docked mark over a folded row reads "click to open".
+      const b = this.hitAt(mx, my);
+      const fg = b && b.kind === 'dock' ? null : this.foldAt(my);
       if (fg) {
         this.render();
         showTip(e.clientX, e.clientY, `<div class=t>${fg.name}</div><div class=m>Folded — click to open.</div>`);
         cv.style.cursor = 'pointer'; return;
       }
-      const b = this.hitAt(mx, my);
       this.render();
       if (b && b.kind === 'dock') {
         const nm = b.it ? b.it.name : b.ev ? b.ev[2] : '';
@@ -3580,10 +3607,11 @@ export const TL = {
         TimeStore.set(Math.round(this.ix(mx, G, Wp)), 'tl');
         return;
       }
-      // A FOLDED GROUP'S ROW OPENS IT — the canvas half of the same button.
-      const fg = this.foldAt(my);
-      if (fg) { hideTip(); Layers.collapse(fg.id); return; }
       const b = this.hitAt(mx, my, pad);
+      // A FOLDED GROUP'S ROW OPENS IT — the canvas half of the same button —
+      // unless the docked selection is floating over that row (it wins, below).
+      const fg = b && b.kind === 'dock' ? null : this.foldAt(my);
+      if (fg) { hideTip(); Layers.collapse(fg.id); return; }
       // THE DOCK. "Clicking it scrolls back to its row" — the selection is
       // already this one, so nothing is re-selected and nothing is re-framed.
       if (b && b.kind === 'dock') { hideTip(); this.undock(b.id); return; }
