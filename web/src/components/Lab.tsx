@@ -581,7 +581,8 @@ function needTitle(r: { p: RevealPlan; to: ViewId | null }, name: string, here: 
     return `${destWord(here)} does not draw ${name}, `
       + `so this opens it on ${VIEWS[r.to].name}.`;
   }
-  if (p.need === 'add') return `Adds the “${p.layerName}” layer${raise}, then selects ${name} and frames it.`;
+  if (p.need === 'add') return `Opens “${p.layerName}” for now${raise}, then selects ${name} and frames it.`;
+  if (p.need === 'show') return `Opens “${p.layerName}” in its folded group${raise}, then selects ${name} and frames it.`;
   if (p.need === 'detail') return `Raises “${p.layerName}” to “${p.detailWord}”, then selects ${name} and frames it.`;
   return null;
 }
@@ -915,7 +916,8 @@ const destWord = (v: ViewId) => v === 'zoom' ? 'Timeline' : VIEWS[v].seg;
  *  dial is named only when it actually moved (an `add` can carry one too). */
 function didLine(p: RevealPlan): string {
   const at = p.detailWord ? ` at “${p.detailWord}”` : '';
-  if (p.need === 'add') return `Added “${p.layerName}”${at}`;
+  if (p.need === 'add') return `Opened “${p.layerName}” for now${at} — Keep it or ✕ in its row`;
+  if (p.need === 'show') return `Opened “${p.layerName}” in its folded group${at} — Keep it or ✕ in its row`;
   return `Raised “${p.layerName}” to “${p.detailWord}”`;
 }
 
@@ -2097,7 +2099,7 @@ export default function Lab() {
      the add would be thrown away with the node it was on. And the panel only
      exists on the horizontal timeline, so a lane row also navigates there —
      locating a lane on a view that has no lanes is not locating anything. */
-  const flashLayer = useCallback((id: string) => {
+  const flashLayer = useCallback((id: string, scroll = true) => {
     // AND A CLOSED PANEL HAS NO ROWS AT ALL. "Locate it in the panel" has to
     // put the panel back first, or the loop below spends 40 frames looking for
     // a row with no height and gives up without a word — which is exactly what
@@ -2107,10 +2109,14 @@ export default function Lab() {
     // group's children entirely (the lanes still draw — collapsing is a panel
     // gesture, not a visibility one), so "find it in the panel" has to open the
     // group first or there is nothing in the panel to find.
+    // …unless the lane is drawn inside it anyway (kept open, or opened for now
+    // by a landing): "opening that group with just this lane" must not unfold
+    // the rest of it behind the reader's back.
     const g = Layers.groupOf(id);
-    if (g && g.collapsed) Layers.collapse(g.id);
+    if (g && g.collapsed && !Layers.visible(id)) Layers.collapse(g.id);
     const find = () => document.querySelector(`.tl-lrow[data-lid="${CSS.escape(id)}"]`) as HTMLElement | null;
-    const bring = () => { const r = find(); if (r) r.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+    // `scroll` false: a landing's centreMark owns the sheet (see goToSubject).
+    const bring = () => { const r = find(); if (r && scroll) r.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
     let tries = 0;
     const tick = () => {
       const row = find();
@@ -2346,7 +2352,14 @@ export default function Lab() {
     // case flashLayer never covered, and the case the founder hit.
     if (to === 'zoom') centreMark(id);
     if (moved && plan.layer) {
-      flashLayer(plan.layer);                          // …and locate the lane it took
+      // …and locate the lane it took. ON THE ZOOM VIEW THE FLASH DOES NOT SCROLL:
+      // the mark's row IS that lane's row, and centreMark is already bringing it
+      // in. Two scrollers raced here — flashLayer's smooth scrollIntoView was
+      // still gliding when centreMark's first tick wrote, centreMark read the
+      // glide as the reader's own hand and stood down, and the landing stopped
+      // wherever the glide did (a temporary Europe · Wars lane, 900px down,
+      // never reached the window).
+      flashLayer(plan.layer, to !== 'zoom');
       setNotice({ text: didLine(plan), n: ++noticeN });
     } else setNotice(null);                            // nothing changed, nothing to say
   }, [go, flashLayer, centreMark]);

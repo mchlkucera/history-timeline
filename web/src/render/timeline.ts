@@ -34,7 +34,7 @@ import { queryMatch } from './search';
 import { SelCard } from './selcard';
 import { Pins } from './pins';
 import {
-  Layers, layerDef, layerDefs, layerIdFor, layerIdOfEvent, passesDetail, polityLvl,
+  Layers, layerDef, layerDefs, layerIdFor, layerIdOfEvent, passesDetail, polityLvl, shortName,
   type Detail, type GNode,
 } from './layers';
 
@@ -82,6 +82,10 @@ interface LaneLayout {
   // expanded, dying — is therefore keyed by layer, which is what makes a
   // reorder move a band's followed height along with it.
   layerId: string | null; detail: Detail; grp: GNode | null; isGroupHead: boolean;
+  // a FOLDED group's head reads what it folds away ("Music · Art · Literature");
+  // '' for an open group and for every band. `temp`: a lane a landing opened
+  // for now — hatched until the reader keeps or dismisses it.
+  fold: string; temp: boolean;
   spreads: LSpread[]; events: LEvent[];
   ns: number; ne: number; more: number; exp: boolean;
   isRegion: boolean; era: LSpread[]; eraRow: number; eraOut: string[];
@@ -346,6 +350,7 @@ const HIT_FLOOR = 0.34;     // below this a row is drawn but NOT hoverable (see 
 const HEAD_PAD = 8;         // pad above the first row of a band that has content, at air 1
 const MIN_LANE_H = 22;      // …and the floor for a band that is empty or hidden — NOT scaled
 const GRP_H = 16;           // a group's rule strip in the plot, at air 1
+const FOLD_H = 24;          // a FOLDED group: one row reading its contents — NOT scaled
 // How many event rows the per-frame pixel packer may open. Not a cap on what is
 // SHOWN — the global height budget below is the only thing that takes a row
 // away — just the width of the packing table. Ten is more rows than a band ever
@@ -615,7 +620,7 @@ export const TL = {
   laneDefs(): {
     key: string; label: string; si: number | null; kind: 'group' | 'region' | 'movements' | 'person';
     isCur: boolean; isRegion: boolean; dying?: boolean; layerId: string | null;
-    detail: Detail; hidden: boolean; grp: GNode | null;
+    detail: Detail; hidden: boolean; grp: GNode | null; fold: string; temp: boolean;
   }[] {
     const out: any[] = [];
     for (const row of Layers.lanes()) {
@@ -623,7 +628,22 @@ export const TL = {
         out.push({
           key: 'g:' + row.g.id, label: row.g.name, si: null, kind: 'group', isCur: false,
           isRegion: false, layerId: null, detail: 1 as Detail, hidden: false, grp: row.g,
+          fold: Layers.foldedKids(row.g).map(shortName).join(' · '), temp: false,
         });
+        // A FOLDED GROUP HIDES ITS LANES ON THE CANVAS TOO (it used to fold the
+        // panel rows only). A lane that has just been folded away still has drawn
+        // geometry, so it closes through the dying path, in place, and leaves
+        // the layout when it is shut — the same walk a removed lane takes.
+        for (const k of row.g.kids) {
+          if (Layers.visible(k.id) || !this._dh.has(k.id)) continue;
+          const d = layerDef(k.id); if (!d) continue;
+          out.push({
+            key: k.id, label: d.name, si: d.si, kind: d.kind,
+            isCur: d.facet === 'all' && d.subject !== 'CO', isRegion: d.kind === 'region',
+            dying: true, layerId: k.id, detail: Layers.detail(k.id), hidden: true, grp: row.g,
+            fold: '', temp: false,
+          });
+        }
         continue;
       }
       const d = layerDef(row.id); if (!d) continue;
@@ -632,6 +652,7 @@ export const TL = {
         isCur: d.facet === 'all' && d.subject !== 'CO',
         isRegion: d.kind === 'region', layerId: row.id,
         detail: Layers.detail(row.id), hidden: !Layers.visible(row.id), grp: row.group,
+        fold: '', temp: !!Layers.tempOf(row.id),
       });
     }
     // ...and the ones on their way out, back where they were
@@ -643,6 +664,7 @@ export const TL = {
           key: id, label: d.name, si: d.si, kind: d.kind,
           isCur: d.facet === 'all' && d.subject !== 'CO', isRegion: d.kind === 'region',
           dying: true, layerId: id, detail: Layers.detail(id), hidden: true, grp: null,
+          fold: '', temp: false,
         });
       }
     }
@@ -1550,6 +1572,7 @@ export const TL = {
       const L: LaneLayout = {
         key: laneId, label: def.label, si: def.si, isCur,
         layerId: def.layerId, detail, grp: def.grp, isGroupHead: isGrp,
+        fold: def.fold || '', temp: !!def.temp,
         spreads: [], events,
         ns: 0, ne: evRows, more, exp: isExp,
         isRegion: def.isRegion, era, eraRow: -1, eraOut: [],
@@ -1583,7 +1606,7 @@ export const TL = {
     // holds. See the note on HEAD_PAD / MIN_LANE_H above the constants.
     const headTarget = (L: LaneLayout, cum: number) =>
       L.dying ? 0
-        : L.isGroupHead ? GRP
+        : L.isGroupHead ? (L.fold ? FOLD_H : GRP)    // a folded group is one ~24px row
           : solo ? MIN_LANE_H                        // room for the name the canvas draws
             : MIN_LANE_H - (MIN_LANE_H - HEAD) * Math.min(1, cum);
     // Rows spend their demand in permanent order and nothing caps them. The
@@ -1878,6 +1901,12 @@ export const TL = {
    * findLast still decides, so the topmost mark under the tap keeps winning and
    * the pad only ever adds candidates at the edges of what was already there.
    */
+  /** The folded group whose one row is under this canvas y — the whole row opens it. */
+  foldAt(my: number): GNode | null {
+    const lay = this._lay; if (!lay) return null;
+    const L = lay.lanes.find(l => l.isGroupHead && l.fold && my >= l.top && my < l.top + l.h);
+    return L ? L.grp : null;
+  },
   hitAt(mx: number, my: number, pad = 0) {
     const inside = (b: any) => mx >= b.x - pad && mx <= b.x + b.w + pad && my >= b.y - pad && my <= b.y + b.h + pad;
     if (this.q) { const m = this.boxes.findLast((b: any) => b.isMatch && inside(b)); if (m) return m; }
@@ -2503,6 +2532,26 @@ export const TL = {
       const hs = L.dying ? 0 : clamp(L.h / MIN_LANE_H, 0, 1);
       const solo = G !== GUT;
       if (L.isGroupHead) {
+        if (L.fold) {
+          // A FOLDED GROUP: one row that reads its contents in quiet italic —
+          // "Music · Art · Literature" — the whole of it a button (pointerup
+          // below, foldAt). Its rule is the ordinary band separator.
+          const fa = clamp(L.h / FOLD_H, 0, 1);
+          let x = G + 6;
+          ctx.globalAlpha = fa; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+          if (solo) {
+            ctx.fillStyle = T.ink2; ctx.font = fontUI(9.5, 600);
+            const nm = L.label.toUpperCase();
+            ctx.fillText(nm, 20, L.top + 16);
+            x = Math.max(x, 20 + ctx.measureText(nm).width + 12);
+          }
+          ctx.fillStyle = T.ink3; ctx.font = 'italic ' + fontUI(11, 400);
+          ctx.fillText(L.fold, x, L.top + 16);
+          ctx.strokeStyle = T.line; ctx.globalAlpha = .8 * fa; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(0, Math.round(L.top + L.h) - .5); ctx.lineTo(cw, Math.round(L.top + L.h) - .5); ctx.stroke();
+          ctx.globalAlpha = 1;
+          continue;
+        }
         if (solo && hs > 0.02) {
           ctx.globalAlpha = hs; ctx.fillStyle = T.ink3;
           ctx.font = fontUI(9.5, 600); ctx.textAlign = 'left';
@@ -2513,6 +2562,20 @@ export const TL = {
         ctx.beginPath(); ctx.moveTo(0, Math.round(L.top + L.h - 5) + .5); ctx.lineTo(cw, Math.round(L.top + L.h - 5) + .5); ctx.stroke();
         ctx.globalAlpha = 1;
         continue;
+      }
+      // A TEMPORARY LANE IS HATCHED, with a dashed inset outline: it is on the
+      // board for now, because a landing put it there, until Keep or ✕.
+      if (L.temp && hs > 0.02) {
+        ctx.save();
+        ctx.beginPath(); ctx.rect(0, L.top, cw, L.h); ctx.clip();
+        ctx.globalAlpha = .55 * hs; ctx.strokeStyle = T.line; ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let hx = -L.h; hx < cw; hx += 8) { ctx.moveTo(hx, L.top + L.h); ctx.lineTo(hx + L.h, L.top); }
+        ctx.stroke();
+        ctx.globalAlpha = hs; ctx.setLineDash([4, 3]);
+        ctx.strokeRect(G - 3.5, L.top + 2.5, cw - G - 2, Math.max(0, L.h - 5));
+        ctx.setLineDash([]);
+        ctx.restore();
       }
       // THE BAND SEPARATOR, ON A WHOLE PIXEL. It used to be stroked at the exact
       // fractional boundary, which antialiases a 1px line across two rows — fine
@@ -3139,6 +3202,12 @@ export const TL = {
       // describes and then has nothing to dismiss it. Tap opens the card, which
       // says more and can be closed.
       if (e.pointerType !== 'mouse') return;
+      const fg = this.foldAt(my);
+      if (fg) {
+        this.render();
+        showTip(e.clientX, e.clientY, `<div class=t>${fg.name}</div><div class=m>Folded — click to open.</div>`);
+        cv.style.cursor = 'pointer'; return;
+      }
       const b = this.hitAt(mx, my);
       this.render();
       if (b && (b.kind === 'pin' || b.kind === 'unpin')) {
@@ -3186,6 +3255,9 @@ export const TL = {
         TimeStore.set(Math.round(this.ix(mx, G, Wp)), 'tl');
         return;
       }
+      // A FOLDED GROUP'S ROW OPENS IT — the canvas half of the same button.
+      const fg = this.foldAt(my);
+      if (fg) { hideTip(); Layers.collapse(fg.id); return; }
       const b = this.hitAt(mx, my, pad);
       // THE DOCK. ✕ lets the pin go; anywhere else on the strip goes back to the
       // real block — the same landing as the card's Timeline cell, which reveals
