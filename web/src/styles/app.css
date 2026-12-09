@@ -330,6 +330,8 @@
   z-index: var(--tl-z-panel);
 }
 .tl-lthemes[hidden] { display: none; }
+/* the signpost belongs to the Timeline: when the bar is hidden (Map, Flow…) so is it */
+.tl-layers__bar[hidden] + .tl-lthemes { display: none; }
 .tl-lthemes:hover { color: var(--tl-ink); background: var(--tl-surface-2); }
 .tl-lthemes__k {
   font: 600 var(--tl-text-2xs)/1 var(--tl-font-ui);

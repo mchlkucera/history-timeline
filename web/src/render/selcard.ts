@@ -756,7 +756,8 @@ export const SelCard = {
       `</div>` +
       (present ? `<div class="tl-selcard__present">${esc(present)}</div>` : '');
 
-    if (s.note) html += `<p class="tl-selcard__note">${esc(s.note)}</p>`;
+    // some notes are written to follow a name ("went deaf in the middle of it…"); on the card they stand alone
+    if (s.note) html += `<p class="tl-selcard__note">${esc(s.note.charAt(0).toUpperCase() + s.note.slice(1))}</p>`;
 
     // A founding or dissolution event fold.ts swallowed into this spread. One
     // fact about the SUBJECT, not a connection to something else, so it sits
