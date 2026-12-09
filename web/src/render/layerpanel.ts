@@ -375,8 +375,10 @@ export const LayerPanel = {
     nm.title = d.name + ' — drag to reorder';
     const lv = el('button', 'tl-ldetail') as HTMLButtonElement;
     lv.type = 'button'; lv.dataset.a = 'detail';
-    lv.textContent = DETAIL_WORDS[Layers.detail(id)];
-    lv.title = 'How much of this layer to show — click to choose';
+    // IN WORDS, NOT A SETTING'S VALUE. A bare mono "normal" appearing on hover
+    // read as a status code; "detail" says what the button is about.
+    lv.textContent = DIAL_WORDS[Layers.detail(id)];
+    lv.title = `How much of this layer to show (now: ${DETAIL_WORDS[Layers.detail(id)]}) — click to choose`;
     const x = el('button', 'tl-lx', '×') as HTMLButtonElement;
     x.type = 'button'; x.dataset.a = 'remove'; x.title = 'Remove — it goes back to the library';
     if (Layers.tempOf(id)) {
@@ -560,6 +562,9 @@ export const LayerPanel = {
     return best;
   },
 };
+
+/** The detail dial's own label, said as a phrase. */
+const DIAL_WORDS: readonly string[] = ['less detail', 'detail', 'more detail'];
 
 // ── opening and folding a group ─────────────────────────────────────────────
 /** The selection does not outlive the only lane that was drawing it — the

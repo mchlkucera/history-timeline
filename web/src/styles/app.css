@@ -163,9 +163,8 @@
 .tl-ldetail {
   appearance: none;
   flex: none;
-  font-family: var(--tl-font-mono);
+  font-family: var(--tl-font-ui);
   font-size: var(--tl-text-2xs);
-  letter-spacing: var(--tl-track-xs);
   color: var(--tl-ink-3);
   background: none;
   border: var(--tl-border) solid transparent;
