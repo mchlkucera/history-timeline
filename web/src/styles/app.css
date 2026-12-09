@@ -202,6 +202,30 @@
 .tl-lrow--fold:hover .tl-lname--group { color: var(--tl-ink); }
 .tl-lrow--group { align-items: center; }
 
+/* ── §6 · BESIDE AN OPEN POCKET: what it is, not how it is sorted ("no need for
+   stages, events and we coudl give some info about it in the left menu").
+   Placed by layerpanel.ts at the pocket's own y and drawn height; the text
+   lines up with the lane's name, the stroke with its dot. Not interactive. */
+.tl-lpocket {
+  position: absolute; left: 0; right: 0; z-index: 1;
+  padding: 5px var(--tl-space-3) 0 calc(var(--tl-space-2) + 7px + var(--tl-space-3));
+  overflow: hidden; pointer-events: none;
+}
+.tl-lpocket::before {
+  content: ""; position: absolute; left: calc(var(--tl-space-2) + 2.5px); top: 6px; bottom: 9px;
+  width: 2px; border-radius: 1px; background: var(--c, var(--tl-ink-3)); opacity: .75;
+}
+.tl-lpocket--in { padding-left: calc(18px + 7px + var(--tl-space-3)); }
+.tl-lpocket--in::before { left: calc(18px + 2.5px); }
+.tl-lpocket__k {
+  font: 500 9.5px/12px var(--tl-font-mono); letter-spacing: .03em; color: var(--tl-ink-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tl-lpocket__t {
+  margin-top: 3px; font: 400 11px/14px var(--tl-font-ui); color: var(--tl-ink-2);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+
 /* ── A TEMPORARY LANE: a landing opened it because its home was not drawn.
    Hatched like its band on the canvas, its name in quiet italic, and its two
    answers — Keep, ✕ — on the SAME line as the name: no second line, no tag. */

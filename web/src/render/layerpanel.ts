@@ -80,7 +80,8 @@
    phone; one press makes the choice this device's own and keeps it.
    ============================================================================= */
 
-import { $, SelStore, clamp } from './shared';
+import { $, SelStore, clamp, fmtY } from './shared';
+import { pocketYears } from './pocket';
 import { TAP_SLOP } from './gesture';
 import {
   DETAIL_TEXT, DETAIL_WORDS, Layers, lanesOf, layerDef, planReveal, resetCatalogue, shortName,
@@ -89,6 +90,7 @@ import {
 import { SelCard } from './selcard';
 import { TL } from './timeline';
 
+const el2 = (t: string, c?: string, h?: string) => el(t, c, h);
 const el = (t: string, c?: string, h?: string) => {
   const n = document.createElement(t);
   if (c) n.className = c;
@@ -125,6 +127,7 @@ export const LayerPanel = {
   open: true,
   rows: [] as Row[],
   _lay: null as any,
+  _pk: null as HTMLElement | null,
   _drag: null as null | { id: string; isG: boolean; x: number; y: number; live: boolean; slop: number },
   _dragEnd: 0,
   _built: false,
@@ -404,6 +407,37 @@ export const LayerPanel = {
       const pad = r.type === 'group' ? 0 : clamp(L.headH - 3, 0, Math.max(0, h - 20));
       r.el.style.paddingTop = pad + 'px';
       r.el.classList.toggle('is-thin', h < 26);
+    }
+    this.placePocket(lay, byKey);
+  },
+
+  /* §6 · BESIDE AN OPEN POCKET THE PANEL SAYS WHAT IT IS. The owner: "no need
+     for stages, events and we coudl give some info about it in the left menu".
+     So no group names — "1526 – 1867 · dynasty" in quiet mono, then a one-line
+     about (clamped to three), with a 2px stroke in the block's colour. Same
+     lock as the rows: placed from the canvas's drawn pocket, every frame. */
+  placePocket(lay: any, byKey: Map<string, any>) {
+    const host = this.host; if (!host) return;
+    let P: any = null, L0: any = null;
+    for (const L of lay.lanes) for (const p of (L.pockets || [])) if (p.id === TL.pocket && p.h > 0.5) { P = p; L0 = L; }
+    const el = this._pk || (this._pk = el2('div', 'tl-lpocket'));
+    if (!P || !byKey.has(L0.key)) { el.hidden = true; return; }
+    if (el.parentNode !== host) host.append(el);
+    el.hidden = false;
+    const row = this.rows.find(r => r.key === L0.key);
+    el.classList.toggle('tl-lpocket--in', !!row && row.el.classList.contains('tl-lrow--in'));
+    el.style.top = (L0.top + L0.headH + P.y) + 'px';
+    el.style.height = Math.max(0, P.h) + 'px';
+    el.style.opacity = String(clamp(P.hT > 0 ? P.h / P.hT : 0, 0, 1));
+    el.style.setProperty('--c', `var(--tl-cat-${P.cat})`);
+    const k = `${pocketYears(P.start, P.end, fmtY)}${P.kind ? ' · ' + P.kind : ''}`;
+    if (el.dataset.k !== P.id + k) {
+      el.dataset.k = P.id + k;
+      el.textContent = '';
+      el.append(el2('div', 'tl-lpocket__k', ''), el2('div', 'tl-lpocket__t', ''));
+      (el.firstChild as HTMLElement).textContent = k;
+      (el.lastChild as HTMLElement).textContent = P.about || P.name;
+      el.title = `${P.name} — ${P.about || ''}`;
     }
   },
 

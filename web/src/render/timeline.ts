@@ -36,6 +36,10 @@ import {
   Layers, layerDef, layerDefs, layerIdFor, layerIdOfEvent, passesDetail, polityLvl, shortName,
   type Detail, type GNode,
 } from './layers';
+import {
+  kidsOf, isKidOf, ensureKidSubject, layoutPocket, paintPocket, paintChevron, loadChildren,
+  type PocketGeom, type Kid,
+} from './pocket';
 
 // ── projections of this state ───────────────────────────────────────────────
 // The Timeline group is ONE instrument shown two ways. vertical.ts reads d0/d1, log,
@@ -96,6 +100,14 @@ interface LaneLayout {
   rowY: number[]; rowH: number[]; rowG: number[];
   evY: number[]; evH: number[]; evG: number[];
   headH: number; gapH: number; dying: boolean;
+  // §6 X: the pockets hanging under this band's blocks — the open one, and one
+  // still folding away. `y` is below the block's row, relative to top + headH.
+  pockets: LPocket[];
+}
+/** A pocket as the panel and the painter see it: drawn height `h`, target `hT`. */
+export interface LPocket {
+  id: string; row: number; y: number; h: number; hT: number; geom: PocketGeom;
+  cat: string; start: number; end: number; kind: string; about: string; name: string;
 }
 interface Layout {
   lanes: LaneLayout[]; H: number; G: number; Wp: number;
@@ -623,6 +635,10 @@ const NO_LAB: LabPlan = { mode: 'none', text: '', font: '', x: 0, w: 0 };
 
    Exported, with the three painters below it, so the expand pocket draws its
    child events with the same grammar instead of a second copy of it. */
+// §6: the chevron's footprint on a block that has children, and the shortest
+// bar that still carries it inside (below that it sits just past the bar's end)
+const CHEV_W = 18;
+const CHEV_MIN = 40;
 const TICK_W = 2;           // the tick's width, px
 const TICK_H = 9;           // …and its height at pitch 1
 const TICK_LIFT = 3;        // tick top → the tier-0 name's baseline
@@ -783,6 +799,17 @@ export const TL = {
   // stay capped, so "+7 more" answered a click by saying "+11 more". It now
   // does what it says — the lane keeps every row it has and the band grows.
   expanded: new Set<string>(),
+  /* §6 EXPAND IN PLACE. "always keep only one expanded" — so this is ONE id,
+     not a set: opening another block's pocket folds the first by construction.
+     _pk is the drawn height of every pocket on screen (the open one, and one
+     still folding away), walked toward its target a little each frame. */
+  pocket: null as string | null,
+  _pk: new Map<string, number>(),
+  /** The chevron's verb: open this block's pocket, or fold it if it is open. */
+  togglePocket(id: string) {
+    this.pocket = this.pocket === id ? null : id;
+    this.ease(); this.paint();
+  },
 
   // ---- THE LANE REGISTRY IS NOW THE LAYER PANEL ---------------------------
   // It used to be: deep time, then whichever curated lanes the LANES chips had
@@ -1707,7 +1734,7 @@ export const TL = {
         isRegion: def.isRegion, era, eraRow: -1, eraOut: [],
         top: 0, h: 0, evTop: 0,
         rowY: [], rowH: [], rowG: gRaw, evY: [], evH: [], evG: evRaw,
-        headH: 0, gapH: 0, dying,
+        headH: 0, gapH: 0, dying, pockets: [],
       };
       drafts.push({
         L, vis, gRaw, spare, evRaw, evSpare, gS: [], gE: [], cumS: 0, cumE: 0, hT: 0,
@@ -1846,6 +1873,32 @@ export const TL = {
     // It is also still the whole answer for everything that is NOT a crossing: a
     // pan, a lane toggle, a preset teleport, a search that re-ranks the corpus.
     let anim = false;
+    // ══ THE POCKET (§6 X) — which band holds the open pocket, and how tall ══
+    // It hangs under its block's ROW, so every row below it in the band and
+    // every band below it move down by its drawn height. Only the first band
+    // drawing the block gets it (an anchored copy elsewhere does not). Its
+    // target is zero while the block is not really on screen at this rung, so
+    // zooming out folds it and zooming back in opens it again.
+    const pkBy = new Map<string, { id: string; v: LSpread; hT: number; geom: PocketGeom; K: NonNullable<ReturnType<typeof kidsOf>> }[]>();
+    const pkSeen = new Set<string>();
+    if (this.pocket || this._pk.size) {
+      const live = (yr: number) => this.x(yr, G, Wp), latched = (yr: number) => this.xLatch(tv(yr), G, Wp);
+      for (const d of drafts) {
+        if (d.L.dying || d.L.isGroupHead) continue;
+        for (const v of d.L.spreads) {
+          const id = v.it.id;
+          if ((id !== this.pocket && !this._pk.has(id)) || pkSeen.has(id)) continue;
+          const K = kidsOf(id); if (!K) continue;
+          pkSeen.add(id);
+          const shown = (d.gS[v.row] || 0) >= 0.35 && v.lodA >= HIT_FLOOR;
+          const geom = layoutPocket(ctx, id, K, live, latched, v.x0, v.x1, G, cw - 4);
+          const arr = pkBy.get(d.L.key) || [];
+          arr.push({ id, v, hT: id === this.pocket && shown ? geom.h : 0, geom, K });
+          pkBy.set(d.L.key, arr);
+        }
+      }
+      for (const id of [...this._pk.keys()]) if (!pkSeen.has(id)) this._pk.delete(id);
+    }
     let top = AXIS_TOP;
     for (const d of drafts) {
       const L = d.L;
@@ -1951,8 +2004,37 @@ export const TL = {
       for (let r = 0; r < L.evH.length; r++) { L.evY[r] = ye; ye += L.evH[r]; sumE += L.evH[r]; }
       const nS = sumS / SPd, nE = sumE / EPd;
       L.gapH = GAPd * Math.min(1, nS) * Math.min(1, nE);
-      L.h = L.headH + sumS + L.gapH + sumE + GAPd * Math.min(1, nS + nE);
-      L.evTop = L.headH + sumS + L.gapH;
+      // the pockets: each walks toward its target (open, or folding to zero),
+      // then the rows under it are pushed down by what it is drawn at now
+      let pkSum = 0;
+      const pks = pkBy.get(L.key);
+      if (pks) {
+        const byRow = new Map<number, number>();
+        const hds: number[] = [];
+        for (const p of pks) {
+          let hd = this._pk.get(p.id) ?? 0;
+          const diff = p.hT - hd;
+          if (snap || reduceMotion() || Math.abs(diff) < 0.5) hd = p.hT;
+          else hd += Math.sign(diff) * Math.min(Math.abs(diff), Math.max(2, Math.abs(diff) * 0.24));
+          if (hd !== p.hT) anim = true;
+          if (hd <= 0 && p.id !== this.pocket) this._pk.delete(p.id); else this._pk.set(p.id, hd);
+          hds.push(hd);
+          byRow.set(p.v.row, Math.max(byRow.get(p.v.row) || 0, hd));
+        }
+        for (let r = 0; r < L.rowY.length; r++) {
+          let add = 0;
+          for (const [row, h] of byRow) if (row < r) add += h;
+          L.rowY[r] += add;
+        }
+        for (const h of byRow.values()) pkSum += h;
+        L.pockets = pks.map((p, i) => ({
+          id: p.id, row: p.v.row, y: L.rowY[p.v.row] + (L.rowH[p.v.row] || 0), h: hds[i], hT: p.hT,
+          geom: p.geom, cat: p.v.it.cat, start: p.v.it.start, end: p.v.it.end,
+          kind: p.K.kind, about: p.K.about, name: p.v.it.name,
+        })).filter(p => p.h > 0.05);
+      }
+      L.h = L.headH + sumS + pkSum + L.gapH + sumE + GAPd * Math.min(1, nS + nE);
+      L.evTop = L.headH + sumS + pkSum + L.gapH;
       L.top = top; top += L.h;
     }
     // A SETTLE IS ITSELF A REASON TO PAINT AGAIN. The heights may already be at
@@ -2817,18 +2899,26 @@ export const TL = {
            TIER_H for the ladder each mark falls down.
            IT MOVES NOTHING. Every input here is already-decided drawn geometry;
            the output is text, a font and an x. */
-        const plan = this.planLabels(ctx, rowItems.map(s => {
+        // §6: a block with children carries a chevron — inside its right end
+        // when the bar is long enough, else just past it — and the label plan
+        // keeps clear of it either way
+        const chevIn = rowItems.map(s => (kidsOf(s.it.id)
+          ? ((Math.min(s.x1, cw) - Math.max(s.x0, G)) >= CHEV_MIN ? 1 : 2) : 0));
+        const plan = this.planLabels(ctx, rowItems.map((s, i) => {
           const vx0 = Math.max(s.x0, G);
+          const ci = chevIn[i];
           return {
-            a: s.x0, b: s.x1, rx: s.x1 + 7, lx: s.x0 - 9,
-            ix: vx0 + 6, iw: (s.x1 - vx0) - 12, lvl: s.it.lvl, name: s.it.name,
+            a: s.x0, b: s.x1 + (ci === 2 ? CHEV_W : 0), rx: s.x1 + 7 + (ci === 2 ? CHEV_W : 0), lx: s.x0 - 9,
+            ix: vx0 + 6, iw: (s.x1 - vx0) - 12 - (ci === 1 ? CHEV_W : 0), lvl: s.it.lvl, name: s.it.name,
           };
         }), G, cw - 4, inF, uiF, this._fInS, this._fUiS);
         for (let i = 0; i < rowItems.length; i++) {
           const s = rowItems[i], it = s.it;
           const searchDim = q ? (s.isMatch ? 1 : 0.12) : 1;
           if (q && s.isMatch) hitCount++;
-          const dimA = dimAlpha(it.id, sel, rels, DIM_FLOOR) * searchDim;
+          // a block whose open pocket holds the selection stays lit: it is the
+          // context the reader opened, not one of the things being dimmed
+          const dimA = (this.pocket === it.id && isKidOf(it.id, sel) ? 1 : dimAlpha(it.id, sel, rels, DIM_FLOOR)) * searchDim;
           // THE RECTANGLE ENLARGES WITH THE RUNG. One multiplier across the whole
           // of TIER_H, so importance still reads as 20:17:14:12:10 at every rung —
           // the sizing ladder is scaled, never re-tuned.
@@ -2906,7 +2996,25 @@ export const TL = {
               h: h + 4, kind: 'spread', id: it.id, it, band: L.label, isMatch: s.isMatch, row: r,
             });
           }
+          // THE CHEVRON, after the block's own box so it wins the click there
+          if (chevIn[i] && textGate > 0.5 && fillA > 0.2) {
+            const cx = chevIn[i] === 1 ? Math.min(s.x1, cw - 2) - 10 : s.x1 + 10;
+            if (cx > G + 6 && cx < cw - 6) {
+              const hb = paintChevron(ctx, T, cx, yC, this.pocket === it.id, Math.min(1, fillA + 0.35) * textGate);
+              if (g >= HIT_FLOOR) this.boxes.push({ ...hb, kind: 'chev', id: it.id, it, band: L.label, isMatch: true });
+            }
+          }
         }
+      }
+
+      // ---- §6 THE POCKET, hanging from its block's bottom edge ----
+      for (const p of L.pockets) {
+        const slot = L.rowH[p.row] || 0;
+        const rowTop = top0 + (L.rowY[p.row] || 0);
+        const host = L.spreads.find(s => s.it.id === p.id);
+        const hBar = host ? (TIER_H[host.it.lvl] || 12) * pD * clamp(slot / SPd, 0, 1) : 0;
+        const yBar = rowTop + slot / 2 + hBar / 2;
+        paintPocket(ctx, T, p.geom, p.cat, yBar, (rowTop + slot - yBar) + p.h, G, cw, sel, this.boxes);
       }
 
       // ---- EVENT STRATUM: strictly below the spread block (decision 4) ----
@@ -3249,6 +3357,8 @@ export const TL = {
     if (box) box.addEventListener('input', (e: any) => this.setQuery(e.target.value));
     buildGrammarLegend();
     repaintOnFonts(() => this.render());
+    // §6: the curated children arrive after the corpus; chevrons appear with them
+    loadChildren(() => this.paint());
     if (!this._storesBound) {
       this._storesBound = true;
       TimeStore.subscribe(() => this.paint());
@@ -3421,6 +3531,18 @@ export const TL = {
           `<div class=m>Selected · its row is ${b.side === 'top' ? 'above' : 'below'}. Click to scroll back to it.</div>`);
         cv.style.cursor = 'pointer'; return;
       }
+      if (b && b.kind === 'chev') {
+        const open = this.pocket === b.id;
+        showTip(e.clientX, e.clientY, `<div class=t>${b.it.name}</div><div class=m>${open
+          ? 'Fold it back' : 'Open it here — what it is made of, under the block'}</div>`);
+        cv.style.cursor = 'pointer'; return;
+      }
+      if (b && b.kind === 'kid') {
+        const k: Kid = b.kid;
+        showTip(e.clientX, e.clientY, `<div class=t>${k.name}</div><div class=m>${fmtBig(k.start)}${k.end !== null ? ' – ' + fmtY(k.end) : ''}</div>` +
+          `<div class=m>${CATBY[k.cat] ? CATBY[k.cat].name : ''} · click to select</div>`);
+        cv.style.cursor = 'pointer'; return;
+      }
       if (b && b.kind === 'more') {
         showTip(e.clientX, e.clientY, b.exp
           ? `<div class=t>${b.band}</div><div class=m>Collapse this lane back to its row cap.</div>`
@@ -3465,6 +3587,9 @@ export const TL = {
       // THE DOCK. "Clicking it scrolls back to its row" — the selection is
       // already this one, so nothing is re-selected and nothing is re-framed.
       if (b && b.kind === 'dock') { hideTip(); this.undock(b.id); return; }
+      // §6: the chevron opens or folds the pocket; the block body still selects
+      if (b && b.kind === 'chev') { hideTip(); this.togglePocket(b.id); return; }
+      if (b && b.kind === 'kid') { hideTip(); ensureKidSubject(b.kid); SelCard.select(b.id, this.rectOf(b)); return; }
       if (b && b.kind === 'more') {                    // open (or close) the lane — never zoom
         if (b.lane) {
           if (this.expanded.has(b.lane)) this.expanded.delete(b.lane); else this.expanded.add(b.lane);
