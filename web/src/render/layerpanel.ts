@@ -533,7 +533,7 @@ export const LayerPanel = {
       case 'keep': if (lid) Layers.keep(lid); break;
       case 'dismiss': if (lid) {
         if (Layers.tempOf(lid) === 'add') {
-          TL.closeLayer(lid, Layers.lanes().findIndex(r => r.t === 'L' && r.id === lid));
+          TL.closeLayer(lid);
         }
         Layers.dismiss(lid);
         letGoIfUndrawn([lid]);
@@ -542,7 +542,7 @@ export const LayerPanel = {
       case 'remove': if (lid) {
         // hand the lane to the slew limiter at the index it was standing in, so
         // it closes where it stood instead of disappearing between two frames
-        TL.closeLayer(lid, Layers.lanes().findIndex(r => r.t === 'L' && r.id === lid));
+        TL.closeLayer(lid);
         Layers.remove(lid);
       } break;
       case 'detail': if (lid) openDetail(t, lid); break;
@@ -642,9 +642,8 @@ export function foldOrOpen(gid: string) {
   const g = Layers.root.find(n => n.t === 'G' && n.id === gid) as GNode | undefined;
   if (!g) return;
   if (g.collapsed && Layers.foldedKids(g).length === g.kids.length) { openGroup(gid); return; }
-  const order = Layers.lanes();
   const added = g.kids.filter(k => Layers.tempOf(k.id) === 'add').map(k => k.id);
-  for (const id of added) TL.closeLayer(id, order.findIndex(r => r.t === 'L' && r.id === id));
+  for (const id of added) TL.closeLayer(id);
   const gone = Layers.collapse(gid);
   letGoIfUndrawn([...gone, ...g.kids.map(k => k.id)]);
 }

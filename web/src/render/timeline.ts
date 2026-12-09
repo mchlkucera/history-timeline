@@ -834,7 +834,13 @@ export const TL = {
   // file exists to kill. It is remembered here with the index it was removed
   // from, put back in that slot as `dying`, and the slew limiter walks it out
   // at 2.2px/frame; layout() forgets it once it has actually closed.
-  dying: new Map<string, number>(),
+  // Remembered by NEIGHBOUR, not by index (review round 2, #3): the index was
+  // into Layers.lanes(), but laneDefs puts remainder rows and folded kids that
+  // are still closing in between, so an index into one list landed the lane a
+  // row too high in the other. `prev` is the key of the row it followed, `gid`
+  // its group, `at` the old index — the order to re-insert in, and the
+  // fallback when the neighbour has gone too.
+  dying: new Map<string, { at: number; prev: string | null; gid: string | null }>(),
   laneDefs(): {
     key: string; label: string; si: number | null; kind: 'group' | 'region' | 'movements' | 'person';
     isCur: boolean; isRegion: boolean; dying?: boolean; layerId: string | null;
@@ -893,10 +899,17 @@ export const TL = {
     }
     // ...and the ones on their way out, back where they were
     if (this.dying.size) {
-      const pairs = [...this.dying.entries()].sort((a, b) => a[1] - b[1]);
-      for (const [id, at] of pairs) {
+      const pairs = [...this.dying.entries()].sort((a, b) => a[1].at - b[1].at);
+      for (const [id, { at, prev, gid }] of pairs) {
         const d = layerDef(id); if (!d) { this.dying.delete(id); continue; }
-        out.splice(Math.min(at, out.length), 0, {
+        // straight after the row it followed — and when that row is in a group
+        // this lane was not in, past the rest of that group (its remainder row,
+        // its kids still closing), which were never between the two
+        const k = prev === null ? 0 : out.findIndex((r: any) => r.key === prev) + 1;
+        let i = prev !== null && k === 0 ? Math.min(at, out.length) : k;
+        const pg = i > 0 ? out[i - 1].grp?.id ?? null : null;
+        while (pg !== null && pg !== gid && i < out.length && out[i].grp?.id === pg) i++;
+        out.splice(i, 0, {
           key: id, label: d.name, si: d.si, kind: d.kind,
           isCur: d.facet === 'all' && d.subject !== 'CO', isRegion: d.kind === 'region',
           dying: true, layerId: id, detail: Layers.detail(id), hidden: true, grp: null,
@@ -932,7 +945,16 @@ export const TL = {
   },
   gutter() { return this.panelOn() ? GUT : GUT_SOLO; },
   /** A layer left the board -- close its band rather than deleting it. */
-  closeLayer(id: string, at: number) { this.dying.set(id, at); this._noSnap = true; },
+  closeLayer(id: string) {
+    // read the board BEFORE the caller takes the lane off it
+    const order = Layers.lanes();
+    const at = order.findIndex(r => r.t === 'L' && r.id === id);
+    this._noSnap = true;
+    if (at < 0) return;                     // not drawn, so there is nothing to close
+    const p = at > 0 ? order[at - 1] : null;
+    const prev = !p ? null : p.t === 'G' ? 'g:' + p.g.id : p.id;
+    this.dying.set(id, { at, prev, gid: Layers.groupOf(id)?.id ?? null });
+  },
   /** Is this band key a curated lane? Kept for vertical.ts and the legend. */
   isCurated(key: string) { return LANES.some(L => L.key === key); },
   /**
