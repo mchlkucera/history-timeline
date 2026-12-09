@@ -451,7 +451,7 @@ function polityCentroid(pid: string): Place | null {
  * a miss falls back to a coarse grid scan for the interior point nearest the
  * middle.
  */
-function interiorPoint(f: any): [number, number] | null {
+export function interiorPoint(f: any): [number, number] | null {
   if (f.lc && pip(f.lc[0], f.lc[1], f)) return [f.lc[0], f.lc[1]];
   const [x0, y0, x1, y1] = f.bb;
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
