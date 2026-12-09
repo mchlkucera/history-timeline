@@ -12,7 +12,7 @@ import {
   hideTip, reduceMotion, repaintOnFonts, showTip, tokens, yearPill,
   tv, ty, VFULL, timeTicks, withA, hexHsl, varyColor, inkFor, clampV, clampDomain,
   TimeStore, SelStore, evId, LANES, sharpnessOf,
-  textW, ellipsize,
+  textW, ellipsize, clearTextCache,
 } from './shared';
 import {
   REL, SPREADCAT, peakOf, lvlOfWeight, regionOf, relOf, dimAlpha, lit, renderRelatedPanel,
@@ -1731,19 +1731,30 @@ export const TL = {
          comes from the latched window, which moves on a pan and on a rung
          crossing and at no other time. Between rungs the tiers are bit-frozen,
          exactly as the spread rows have always been. */
-      // AND IT IS CACHED PER LANE. Every input is the latched x of a qualifying
-      // event, its id (which fixes its rank and name), the faces and the plot's
-      // edges — none of which move inside a zoom between rungs — so repacking on
-      // every frame was the same answer computed sixty times a second. The test
-      // is exact and allocation-free; only a miss builds anything.
+      // AND IT IS CACHED PER LANE, IN WORLD COORDINATES. The inputs are each
+      // qualifying event's id (which fixes its rank and name), the faces, the tier
+      // cap, the plot's edges — and the latched xs only UP TO ONE SHIFT: a pan moves
+      // every latched x by the same amount, and the packing is then the same answer
+      // translated, so it is reused and moved by dX on paint. Keying on the raw
+      // latched xs missed on every frame of a pan. The edges are the one thing a
+      // shift can change, so a hit also needs every edge decision to still hold: a
+      // tick on (off) the plot stays on (off) it, and every name stays inside it.
+      // The test is exact up to float noise and allocation-free; only a miss builds.
       const evRight = cw - EV_RIGHT;
       // AT MOST EV_TIERS TIERS OF NAMES (§5); a lane opened by hand gets them all
       const maxT = isExp ? EV_BOUND : EV_TIERS;
+      const offPlot = (x: number) => x < G || x > evRight + EV_RIGHT;
       let ce = this._evPk.get(laneId);
       let hit = !!ce && ce.G === G && ce.right === evRight && ce.f === uiF && ce.fs === this._fUiS
         && ce.mt === maxT && ce.xs.length === qual.length;
-      for (let i = 0; hit && i < qual.length; i++) hit = ce!.xs[i] === qual[i].xp && ce!.ids[i] === qual[i].id;
+      let dX = hit && qual.length ? qual[0].xp - ce!.xs[0] : 0;
+      for (let i = 0; hit && i < qual.length; i++) {
+        const xp = qual[i].xp, x0 = ce!.xs[i], S = ce!.pk.slots[i];
+        hit = ce!.ids[i] === qual[i].id && Math.abs(xp - x0 - dX) < 1e-6 && offPlot(xp) === offPlot(x0)
+          && (S.side === 'none' || (S.x + dX >= G + 2 && S.x + dX + S.w <= evRight));
+      }
       if (!hit) {
+        dX = 0;
         const packIn: EvPackItem[] = new Array(qual.length);
         for (let i = 0; i < qual.length; i++) {
           packIn[i] = { xp: qual[i].xp, lvl: qual[i].ev[4] || 3, name: qual[i].title };
@@ -1767,7 +1778,7 @@ export const TL = {
         if (Q.isMatch || Q.id === sel) evSpare[S.row] = true;
         events.push({
           ev: Q.ev, id: Q.id, x0: Q.x0, xp: Q.xp, row: S.row, lodA: Q.a,
-          mode: S.side, labelW: S.w, text: S.text, font: S.font || uiF, dx: S.x, isMatch: Q.isMatch, slot: S,
+          mode: S.side, labelW: S.w, text: S.text, font: S.font || uiF, dx: S.x + dX, isMatch: Q.isMatch, slot: S,
         });
       }
       ctx.font = uiF;                       // the packer measured in other faces
@@ -3496,7 +3507,9 @@ export const TL = {
     const box = this.searchInput();
     if (box) box.addEventListener('input', (e: any) => this.setQuery(e.target.value));
     buildGrammarLegend();
-    repaintOnFonts(() => this.render());
+    // the webfonts change every name's width: drop the measured widths AND every
+    // lane's event packing (keyed on the face's name, which did not change), repack
+    repaintOnFonts(() => { this._evPk.clear(); clearTextCache(); this.render(); });
     // §6: the curated children arrive after the corpus; chevrons appear with them
     loadChildren(() => this.paint());
     if (!this._storesBound) {
