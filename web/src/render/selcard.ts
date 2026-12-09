@@ -145,7 +145,7 @@ import { FOLD, roleWord } from './fold';
 // about the canvas. See "THIS FILE IMPORTS NO RENDERER" above.
 // Layers/lanesOf/pickLane feed the Timeline disclosure: the ranked lanes a
 // subject belongs to, which of them are on the board, and the reader's pick.
-import { Layers, lanesOf, layerDef, pickLane, pickedLane, planReveal } from './layers';
+import { Layers, lanesOf, layerDef, pickLane, pickedLane, planReveal, reveal } from './layers';
 // The card's picture — a glyph per kind of thing, a Wikipedia thumbnail over
 // it when there is one. See selcard-icons.ts.
 import { glyphFor, glyphKey, thumbFailed, thumbFor, thumbKnown } from './selcard-icons';
@@ -1211,6 +1211,9 @@ export const SelCard = {
     const id = SelStore.id; if (!id) return;
     pickLane(id, laneId);
     if (!Layers.has(laneId)) Layers.add(laneId);
+    // on the board but folded inside a group: open it there for now, the
+    // landing's way (Keep / ✕ in its row) — otherwise the pick draws nothing
+    else if (!Layers.visible(laneId)) reveal(planReveal(id));
     else { this.paint(); this.placeSoon(); }
   },
 

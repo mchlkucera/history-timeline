@@ -350,12 +350,21 @@ export const typeLabel = (s: Subject) => (s.type === 'zone' ? 'territory' : s.ty
  * the item's own extent, then enough era around it that the neighbouring lanes
  * answer "what else was going on". A moment has no extent, so it gets the ~80
  * years a person means by "its era".
+ *
+ * THE ITEM FILLS ~70% OF THE WIDTH, and the frame never runs past today. At
+ * 3× its extent Norway (872–now) was a third of the window framed 940 BCE to
+ * 2545 — five centuries of future and a mark too short to read as the thing
+ * you asked for. A frame that would cross the present slides back so its
+ * right edge IS the present, keeping its width.
  */
 export function perspectiveSpan(s: Subject): [number, number] {
   const ext = Math.max(0, s.end - s.start);
-  const span = Math.max(80, ext * 3);
+  const span = Math.max(80, ext / 0.7);
   const mid = (s.start + s.end) / 2;
-  return [Math.round(mid - span / 2), Math.round(mid + span / 2)];
+  let a = mid - span / 2, b = mid + span / 2;
+  const now = new Date().getFullYear();
+  if (b > now) { a -= b - now; b = now; }
+  return [Math.round(a), Math.round(b)];
 }
 
 /** Does this thing exist at all at the global moment? */
@@ -442,7 +451,7 @@ function polityCentroid(pid: string): Place | null {
  * a miss falls back to a coarse grid scan for the interior point nearest the
  * middle.
  */
-function interiorPoint(f: any): [number, number] | null {
+export function interiorPoint(f: any): [number, number] | null {
   if (f.lc && pip(f.lc[0], f.lc[1], f)) return [f.lc[0], f.lc[1]];
   const [x0, y0, x1, y1] = f.bb;
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;

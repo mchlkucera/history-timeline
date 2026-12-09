@@ -289,7 +289,9 @@ export type GNode = { t: 'G'; id: string; name: string; collapsed: boolean; kids
 export type TNode = LNode | GNode;
 
 interface Persisted {
-  v: 1;
+  // v2: a group's `collapsed` hides its lanes on the canvas too. Under v1 it
+  // only hid panel rows, so a v1 group is read back OPEN (load(), below).
+  v: 1 | 2;
   root: TNode[];
   det: Record<string, Detail>;
 }
@@ -361,6 +363,10 @@ export const Layers = {
   root: [] as TNode[],
   det: {} as Record<string, Detail>,
   temp: new Map<string, TempKind>(),
+  /** Things a landing brought the reader to, this session. "A landed item
+   *  stays in its row": timeline.ts keeps them drawn after the card closes,
+   *  so letting go of the selection does not pull the mark out of its row. */
+  landed: new Set<string>(),
   _subs: new Set<() => void>(),
   _loaded: false,
 
@@ -375,7 +381,7 @@ export const Layers = {
     let p: Persisted | null = null;
     try {
       const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(KEY) : null;
-      if (raw) { const j = JSON.parse(raw); if (j && j.v === 1 && Array.isArray(j.root)) p = j; }
+      if (raw) { const j = JSON.parse(raw); if (j && (j.v === 1 || j.v === 2) && Array.isArray(j.root)) p = j; }
     } catch { /* private mode, quota, a hand-edited value — fall through to the spine */ }
     if (!p) { this.reset(); return; }
     // sanitise: drop ids the catalogue no longer has, and any duplicate
@@ -395,7 +401,9 @@ export const Layers = {
       if ((nd as any).t === 'L') { root.push(...keepL([nd])); continue; }
       const g = nd as GNode;
       if (typeof g.id !== 'string') continue;
-      root.push({ t: 'G', id: g.id, name: String(g.name || 'Group'), collapsed: !!g.collapsed, kids: keepL(g.kids) });
+      // a v1 group's `collapsed` folded panel rows only — its lanes were drawn,
+      // so it comes back open rather than suddenly hiding them
+      root.push({ t: 'G', id: g.id, name: String(g.name || 'Group'), collapsed: p.v === 2 && !!g.collapsed, kids: keepL(g.kids) });
     }
     // MIGRATION: the default spine changed — it now ships each region's states
     // & empires layer ("show the biggest changes and empires in NORMAL view").
@@ -410,7 +418,9 @@ export const Layers = {
       && root.every(nd => nd.t === 'L')
       && want.every(id => seen.has(id))
       && [...seen].every(id => ((p!.det ? p!.det[id] ?? 1 : 1)) === 1);
-    const untouched = flatIs(OLD_SPINE) || flatIs(SPINE);
+    // ONLY FOR v1: a v2 board was written after the themes existed, so a flat
+    // spine there is a reader who removed them, and they stay removed.
+    const untouched = p.v === 1 && (flatIs(OLD_SPINE) || flatIs(SPINE));
     if (untouched) { this.reset(); return; }
     this.root = root;
     // MIGRATION, THE SECOND: `vis` and `gvis` are gone from the model, and a
@@ -444,7 +454,7 @@ export const Layers = {
       const drop = (n: TNode) => n.t === 'L' && this.temp.get(n.id) === 'add';
       const root = this.root.filter(n => !drop(n)).map(n => n.t === 'G'
         ? { ...n, kids: n.kids.filter(k => !drop(k)) } : n);
-      const p: Persisted = { v: 1, root, det: this.det };
+      const p: Persisted = { v: 2, root, det: this.det };
       if (typeof localStorage !== 'undefined') localStorage.setItem(KEY, JSON.stringify(p));
     } catch { /* nothing to do — the session still works, it just will not survive */ }
   },
@@ -510,35 +520,44 @@ export const Layers = {
   // ---- the operations ------------------------------------------------------
   setDetail(id: string, d: Detail) { this.det[id] = d; this.emit(); },
   /**
-   * FOLD OR OPEN A GROUP. The owner: "always keep only one expanded" is about
-   * blocks; for groups the rule is the prototype's — the header opens the whole
-   * group, and its chevron folds the whole group back to one row. Folding is a
-   * clean slate: a lane kept open inside it folds with it, and a lane a landing
-   * ADDED for now leaves the board (it was never the reader's).
+   * FOLD OR OPEN A GROUP — decided by what the reader SEES, not by the flag.
+   * A folded group that is showing a lane (kept open, or opened for now by a
+   * landing) reads as open — ▾, its lanes, then the rest as one quiet row — so
+   * its chevron folds it. A group showing nothing opens whole. Folding is a
+   * clean slate: kept lanes fold with it, and lanes a landing ADDED for now
+   * leave the board (they were never the reader's). Returns the ids that left,
+   * so the caller can close their bands (TL.closeLayer) and let go of a
+   * selection that was only drawn there.
    */
-  collapse(gid: string) {
+  collapse(gid: string): string[] {
+    const g = this.root.find(n => n.t === 'G' && n.id === gid) as GNode | undefined;
+    if (!g) return [];
+    const showing = g.kids.length - this.foldedKids(g).length;
+    if (g.collapsed && showing === 0) { this.openGroup(gid); return []; }
+    g.collapsed = true;
+    for (const k of g.kids) delete k.show;
+    const added = g.kids.filter(k => this.temp.get(k.id) === 'add').map(k => k.id);
+    g.kids = g.kids.filter(k => !added.includes(k.id));
+    for (const k of g.kids) this.temp.delete(k.id);
+    for (const id of added) this.temp.delete(id);
+    this.emit();
+    return added;
+  },
+  /** Open a group whole: every lane drawn. The remainder row's verb. */
+  openGroup(gid: string) {
     const g = this.root.find(n => n.t === 'G' && n.id === gid) as GNode | undefined;
     if (!g) return;
-    if (g.collapsed) {
-      g.collapsed = false;
-      for (const k of g.kids) { delete k.show; if (this.temp.get(k.id) === 'show') this.temp.delete(k.id); }
-    } else {
-      g.collapsed = true;
-      for (const k of g.kids) delete k.show;
-      const added = g.kids.filter(k => this.temp.get(k.id) === 'add').map(k => k.id);
-      g.kids = g.kids.filter(k => !added.includes(k.id));
-      for (const k of g.kids) this.temp.delete(k.id);
-      for (const id of added) this.temp.delete(id);
-    }
+    g.collapsed = false;
+    for (const k of g.kids) { delete k.show; if (this.temp.get(k.id) === 'show') this.temp.delete(k.id); }
     this.emit();
   },
-  /** Keep a temporary lane: from now on it is an ordinary lane of the board. */
+  /** Keep a temporary lane: from now on it is an ordinary lane of the board —
+   *  and inside a folded group that means kept open there, whichever way it
+   *  arrived (a lane ADDED into a folded group would otherwise vanish). */
   keep(id: string) {
-    const kind = this.temp.get(id); if (!kind) return;
+    if (!this.temp.has(id)) return;
     this.temp.delete(id);
-    if (kind === 'show') {
-      for (const nd of this.root) if (nd.t === 'G') { const k = nd.kids.find(x => x.id === id); if (k && nd.collapsed) k.show = true; }
-    }
+    for (const nd of this.root) if (nd.t === 'G') { const k = nd.kids.find(x => x.id === id); if (k && nd.collapsed) k.show = true; }
     this.emit();
   },
   /** Dismiss a temporary lane: an added one leaves the board, a shown one folds back. */

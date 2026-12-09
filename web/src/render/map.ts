@@ -11,7 +11,7 @@ import {
   bindPinch, slopFor, armSafariGestureGuard, refuseSafariGestures,
 } from './gesture';
 import { SelCard } from './selcard';
-import { describe, featureLabel, polityForFeature, registerSubject, territoryAt } from './subject';
+import { describe, featureLabel, interiorPoint, polityForFeature, registerSubject, territoryAt } from './subject';
 
 /* =============================================================================
    THE ATLAS TINT — why 1492 was a soup, and what it is now.
@@ -381,7 +381,14 @@ export const WorldMap = {
       // feature actually carries — drawn, it would spend a slot on nothing.
       const nm = typeof f.name === 'string' ? f.name.trim() : '';
       if (!f.lc || !nm || nm === '?') continue;
-      const cx = this.px(f.lc[0]), cy = this.py(f.lc[1]);
+      // ON ITS OWN GROUND. The bounding-box centre of a crescent is not in it:
+      // Norway's lands in the middle of Sweden, so "Norway" was painted on
+      // Sweden, Sweden's own name collided with it and was dropped, and a click
+      // on the word opened Sweden. The tested interior point (subject.ts, the
+      // one the core sample drills) is cached on the decoded feature.
+      const lp = f._lp === undefined ? (f._lp = interiorPoint(f)) : f._lp;
+      if (!lp) continue;
+      const cx = this.px(lp[0]), cy = this.py(lp[1]);
       if (cx < x0 || cx > x1 || cy < y0 || cy > y1) continue;
       cand.push({ f, nm, cx, cy });
     }

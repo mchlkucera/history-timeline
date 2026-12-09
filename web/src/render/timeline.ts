@@ -846,7 +846,10 @@ export const TL = {
         out.push({
           key: 'g:' + row.g.id, label: row.g.name, si: null, kind: 'group', isCur: false,
           isRegion: false, layerId: null, detail: 1 as Detail, hidden: false, grp: row.g,
-          fold: Layers.foldedKids(row.g).map(shortName).join(' · '), temp: false,
+          // one row reading its contents — only while the group shows NOTHING;
+          // a group showing any lane reads as open (see the remainder row below)
+          fold: groupShowsNothing(row.g) ? Layers.foldedKids(row.g).map(shortName).join(' · ') : '',
+          temp: false,
         });
         // A FOLDED GROUP HIDES ITS LANES ON THE CANVAS TOO (it used to fold the
         // panel rows only). A lane that has just been folded away still has drawn
@@ -871,6 +874,21 @@ export const TL = {
         isRegion: d.kind === 'region', layerId: row.id,
         detail: Layers.detail(row.id), hidden: !Layers.visible(row.id), grp: row.group,
         fold: '', temp: !!Layers.tempOf(row.id),
+      });
+    }
+    // THE REMAINDER ROW. A folded group that shows some of its lanes reads as
+    // open, and what it still folds away follows those lanes as one quiet row
+    // — "+ Art · Literature" — that opens the rest (foldAt, below).
+    for (const nd of Layers.root) {
+      if (nd.t !== 'G' || !nd.collapsed || groupShowsNothing(nd)) continue;
+      const rest = Layers.foldedKids(nd);
+      if (!rest.length) continue;
+      let at = -1;
+      out.forEach((d: any, i: number) => { if (d.grp === nd) at = i; });
+      out.splice(at + 1, 0, {
+        key: 'r:' + nd.id, label: nd.name, si: null, kind: 'group', isCur: false,
+        isRegion: false, layerId: null, detail: 1 as Detail, hidden: false, grp: nd,
+        fold: '+ ' + rest.map(shortName).join(' · '), temp: false, rest: true,
       });
     }
     // ...and the ones on their way out, back where they were
@@ -1606,7 +1624,9 @@ export const TL = {
         // — and nothing can leave it during a zoom at all.
         const wA = this.winV(it.v0, it.v1);
         if (wA <= 0.02) continue;
-        const isLit = lit(it.id, sel, rels);
+        // A LANDED ITEM KEEPS ITS PLACE (Layers.landed): the reader was brought
+        // to it, so letting go of the card does not take it out of its row.
+        const isLit = lit(it.id, sel, rels) || Layers.landed.has(it.id);
         const on = this.showsAt(it.lvl, detail, isCur);                 // at the rung we are ON
         // MEMBERSHIP IS THE RUNG'S. It is a boolean of the rung, the detail dial and
         // the selection — never of the live span — so it cannot change between rungs,
@@ -1667,7 +1687,7 @@ export const TL = {
         }
         const wA = this.winV(tv(ev[0]), tv(ev[0]));
         if (wA <= 0.02) continue;
-        const isLit = lit(id, sel, rels);
+        const isLit = lit(id, sel, rels) || Layers.landed.has(id);   // landed: see spreads
         const on = this.showsAt(ev[4], detail, isCur);
         // Membership is the rung's, so the packer is handed the SAME set for the whole
         // rung — a dot that is still fading in has already been given its slot, and no
@@ -2146,6 +2166,8 @@ export const TL = {
    * the pad only ever adds candidates at the edges of what was already there.
    */
   /** The folded group whose one row is under this canvas y — the whole row opens it. */
+  /** Set by layerpanel.ts: open a group whole AND bring it into view. */
+  openGroup: null as null | ((gid: string) => void),
   foldAt(my: number): GNode | null {
     const lay = this._lay; if (!lay) return null;
     const L = lay.lanes.find(l => l.isGroupHead && l.fold && my >= l.top && my < l.top + l.h);
@@ -2848,16 +2870,19 @@ export const TL = {
           // "Music · Art · Literature" — the whole of it a button (pointerup
           // below, foldAt). Its rule is the ordinary band separator.
           const fa = clamp(L.h / FOLD_H, 0, 1);
-          let x = G + 6;
+          // the remainder row ("+ Art · Literature") is worded by its panel row;
+          // the canvas words it only when there is no panel to do it
+          const isRest = L.key.startsWith('r:');
+          let x = isRest ? 20 : G + 6;
           ctx.globalAlpha = fa; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-          if (solo) {
+          if (solo && !isRest) {
             ctx.fillStyle = T.ink2; ctx.font = fontUI(9.5, 600);
             const nm = L.label.toUpperCase();
             ctx.fillText(nm, 20, L.top + 16);
             x = Math.max(x, 20 + ctx.measureText(nm).width + 12);
           }
           ctx.fillStyle = T.ink3; ctx.font = 'italic ' + fontUI(11, 400);
-          ctx.fillText(L.fold, x, L.top + 16);
+          if (!isRest || solo) ctx.fillText(L.fold, x, L.top + 16);
           ctx.strokeStyle = T.line; ctx.globalAlpha = .8 * fa; ctx.lineWidth = 1;
           ctx.beginPath(); ctx.moveTo(0, Math.round(L.top + L.h) - .5); ctx.lineTo(cw, Math.round(L.top + L.h) - .5); ctx.stroke();
           ctx.globalAlpha = 1;
@@ -3590,7 +3615,7 @@ export const TL = {
       const fg = b && b.kind === 'dock' ? null : this.foldAt(my);
       if (fg) {
         this.render();
-        showTip(e.clientX, e.clientY, `<div class=t>${fg.name}</div><div class=m>Folded — click to open.</div>`);
+        showTip(e.clientX, e.clientY, `<div class=t>${fg.name}</div><div class=m>Folded — click to open it.</div>`);
         cv.style.cursor = 'pointer'; return;
       }
       this.render();
@@ -3653,7 +3678,7 @@ export const TL = {
       // A FOLDED GROUP'S ROW OPENS IT — the canvas half of the same button —
       // unless the docked selection is floating over that row (it wins, below).
       const fg = b && b.kind === 'dock' ? null : this.foldAt(my);
-      if (fg) { hideTip(); Layers.collapse(fg.id); return; }
+      if (fg) { hideTip(); if (this.openGroup) this.openGroup(fg.id); else Layers.openGroup(fg.id); return; }
       // THE DOCK. "Clicking it scrolls back to its row" — the selection is
       // already this one, so nothing is re-selected and nothing is re-framed.
       if (b && b.kind === 'dock') { hideTip(); this.undock(b.id); return; }
@@ -3691,6 +3716,11 @@ export const TL = {
      vertical projection consult, so anything that ever wants to hide a category
      globally again has a place to write, and nothing downstream had to change. */
 };
+
+/** A group whose lanes are all folded away is ONE row; anything less reads as open. */
+function groupShowsNothing(g: GNode): boolean {
+  return g.kids.length > 0 && Layers.foldedKids(g).length === g.kids.length;
+}
 
 /** The founding/dissolution events a spread has swallowed, as tooltip lines. */
 function foldLines(id: string): string {

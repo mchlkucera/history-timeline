@@ -109,7 +109,7 @@ const COLS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hi
 interface Row {
   el: HTMLElement;
   key: string;                       // matches the lane key: layer id, or 'g:<id>'
-  type: 'layer' | 'group';
+  type: 'layer' | 'group' | 'rest';
   g?: GNode;
 }
 
@@ -221,6 +221,7 @@ export const LayerPanel = {
 
     // Any change to the model rebuilds the rows and re-eases the workspace.
     Layers.subscribe(() => { this.build(); TL.ease(); TL.paint(); });
+    TL.openGroup = openGroup;                         // the canvas's folded rows open through here
     TL.onLayout(lay => this.place(lay));
     this.build();
   },
@@ -302,11 +303,12 @@ export const LayerPanel = {
     for (const nd of Layers.root) {
       if (nd.t === 'L') { this.pushLayer(nd.id, false); continue; }
       const g = nd;
-      // A FOLDED GROUP IS ONE ROW (see app.css): the whole row opens it, and it
-      // stands for every lane it is folding away. A lane a landing opened for now,
-      // or one kept open, still draws below it.
+      // A GROUP SHOWING NOTHING IS ONE ROW (see app.css): the whole row opens
+      // it. A group showing ANY lane reads as open — ▾, its lanes — and what it
+      // still folds away follows as one quiet row below them ("+ Art ·
+      // Literature"), which opens the rest.
       const folded = Layers.foldedKids(g);
-      const isFold = folded.length > 0;
+      const isFold = folded.length > 0 && folded.length === g.kids.length;
       const gh = el('div', 'tl-lrow tl-lrow--group' + (isFold ? ' tl-lrow--fold' : ''));
       gh.dataset.gid = g.id;
       const chev = el('button', 'tl-lchev', isFold ? '›' : '⌄') as HTMLButtonElement;
@@ -322,6 +324,14 @@ export const LayerPanel = {
       host.append(gh);
       this.rows.push({ el: gh, key: 'g:' + g.id, type: 'group', g });
       for (const k of g.kids) if (Layers.visible(k.id)) this.pushLayer(k.id, true);
+      if (folded.length && !isFold) {
+        const rest = el('div', 'tl-lrow tl-lrow--rest tl-lrow--in');
+        rest.dataset.gid = g.id; rest.dataset.a = 'open';
+        rest.textContent = '+ ' + folded.map(shortName).join(' · ');
+        rest.title = `Open the rest of ${g.name}`;
+        host.append(rest);
+        this.rows.push({ el: rest, key: 'r:' + g.id, type: 'rest', g });
+      }
     }
     /* THE READOUT IS A COUNT, NOT A RATIO. It used to say "7/9 shown", which
        only ever had two different numbers in it because a lane could be present
@@ -365,8 +375,10 @@ export const LayerPanel = {
     nm.title = d.name + ' — drag to reorder';
     const lv = el('button', 'tl-ldetail') as HTMLButtonElement;
     lv.type = 'button'; lv.dataset.a = 'detail';
-    lv.textContent = DETAIL_WORDS[Layers.detail(id)];
-    lv.title = 'How much of this layer to show — click to choose';
+    // IN WORDS, NOT A SETTING'S VALUE. A bare mono "normal" appearing on hover
+    // read as a status code; "detail" says what the button is about.
+    lv.textContent = DIAL_WORDS[Layers.detail(id)];
+    lv.title = `How much of this layer to show (now: ${DETAIL_WORDS[Layers.detail(id)]}) — click to choose`;
     const x = el('button', 'tl-lx', '×') as HTMLButtonElement;
     x.type = 'button'; x.dataset.a = 'remove'; x.title = 'Remove — it goes back to the library';
     if (Layers.tempOf(id)) {
@@ -404,7 +416,7 @@ export const LayerPanel = {
       r.el.style.height = Math.max(0, h) + 'px';
       // the label line sits where the lane's FIRST row of marks sits, so the row
       // reads as that band's name rather than as a floating caption
-      const pad = r.type === 'group' ? 0 : clamp(L.headH - 3, 0, Math.max(0, h - 20));
+      const pad = r.type !== 'layer' ? 0 : clamp(L.headH - 3, 0, Math.max(0, h - 20));
       r.el.style.paddingTop = pad + 'px';
       r.el.classList.toggle('is-thin', h < 26);
     }
@@ -449,20 +461,19 @@ export const LayerPanel = {
     const lid = row?.dataset.lid, gid = row?.dataset.gid;
     // THE WHOLE FOLDED ROW OPENS IT — everywhere but its ungroup ×.
     if (gid && row!.classList.contains('tl-lrow--fold') && t?.dataset.a !== 'ungroup') {
-      Layers.collapse(gid); return;
+      openGroup(gid); return;
     }
     if (!t) return;
     switch (t.dataset.a) {
-      case 'collapse': if (gid) Layers.collapse(gid); break;
+      case 'collapse': if (gid) foldOrOpen(gid); break;
+      case 'open': if (gid) openGroup(gid); break;
       case 'keep': if (lid) Layers.keep(lid); break;
       case 'dismiss': if (lid) {
         if (Layers.tempOf(lid) === 'add') {
           TL.closeLayer(lid, Layers.lanes().findIndex(r => r.t === 'L' && r.id === lid));
         }
         Layers.dismiss(lid);
-        // the selection does not outlive the only lane that was drawing it
-        const sel = SelStore.id;
-        if (sel && planReveal(sel).need !== 'ready' && lanesOf(sel).some(l => l.id === lid)) SelCard.select(null, null);
+        letGoIfUndrawn([lid]);
       } break;
       case 'ungroup': if (gid) Layers.ungroup(gid); break;
       case 'remove': if (lid) {
@@ -515,8 +526,13 @@ export const LayerPanel = {
   },
   onUp() {
     if (!this._drag) return;
-    if (this._drag.live) this._dragEnd = performance.now();
+    const live = this._drag.live;
     this._drag = null;
+    // A PRESS THAT NEVER BECAME A DRAG IS A CLICK, and rebuilding here would
+    // replace the row under the pointer before its click event fires — which is
+    // why a folded group only ever opened from its 13px chevron.
+    if (!live) return;
+    this._dragEnd = performance.now();
     ghost().style.display = 'none';
     document.body.classList.remove('tl-dragging');
     this.build();
@@ -546,6 +562,53 @@ export const LayerPanel = {
     return best;
   },
 };
+
+/** The detail dial's own label, said as a phrase. */
+const DIAL_WORDS: readonly string[] = ['less detail', 'detail', 'more detail'];
+
+// ── opening and folding a group ─────────────────────────────────────────────
+/** The selection does not outlive the only lane that was drawing it — the
+ *  rule ✕ on a temporary lane has always followed, and folding now shares. */
+function letGoIfUndrawn(ids: string[]) {
+  const sel = SelStore.id;
+  if (sel && planReveal(sel).need !== 'ready' && lanesOf(sel).some(l => ids.includes(l.id))) SelCard.select(null, null);
+}
+/** The chevron: fold a group that shows anything, open one that shows nothing.
+ *  Lanes a landing added for now leave through the closing path, in place. */
+export function foldOrOpen(gid: string) {
+  const g = Layers.root.find(n => n.t === 'G' && n.id === gid) as GNode | undefined;
+  if (!g) return;
+  if (g.collapsed && Layers.foldedKids(g).length === g.kids.length) { openGroup(gid); return; }
+  const order = Layers.lanes();
+  const added = g.kids.filter(k => Layers.tempOf(k.id) === 'add').map(k => k.id);
+  for (const id of added) TL.closeLayer(id, order.findIndex(r => r.t === 'L' && r.id === id));
+  const gone = Layers.collapse(gid);
+  letGoIfUndrawn([...gone, ...g.kids.map(k => k.id)]);
+}
+/**
+ * Open a group whole, and BRING IT INTO VIEW. The themes live at the foot of
+ * the board, so opening one used to grow five bands below the fold and leave
+ * the reader looking at the row they had just clicked. Once the bands have
+ * grown in (the slew limiter takes ~half a second), the sheet moves just far
+ * enough to show them — the group's own header stays on screen.
+ */
+export function openGroup(gid: string) {
+  Layers.openGroup(gid);
+  setTimeout(() => {
+    const sc = TL.scroller(); if (!sc || !sc.clientHeight) return;
+    const head = document.querySelector(`#layerPanel .tl-lrow[data-gid="${CSS.escape(gid)}"]`) as HTMLElement | null;
+    const g = Layers.root.find(n => n.t === 'G' && n.id === gid) as GNode | undefined;
+    if (!head || !g) return;
+    const last = g.kids.length
+      ? document.querySelector(`#layerPanel .tl-lrow[data-lid="${CSS.escape(g.kids[g.kids.length - 1].id)}"]`) as HTMLElement | null
+      : null;
+    const port = sc.getBoundingClientRect();
+    const top = head.getBoundingClientRect().top, bottom = (last || head).getBoundingClientRect().bottom;
+    const over = bottom - (port.bottom - 40);
+    if (over <= 0) return;
+    TL.scrollBy(Math.min(over, top - port.top - 40));
+  }, 650);
+}
 
 // ── the two popovers ─────────────────────────────────────────────────────────
 // Fixed to the viewport and parented to <body>: a popover inside the scrolling
