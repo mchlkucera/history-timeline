@@ -74,6 +74,15 @@ const ALIAS = {
   'dutch-empire': ['Netherlands', 'Habsburg Netherlands', 'United Provinces'],
   'polish-lithuanian-commonwealth': ['Poland-Lithuania', 'Poland-Llituania', 'Polish–Lithuanian Commonwealth'],
   'swedish-empire': [['Sweden', 1600, 1783]],
+  // ---- Scandinavia: the kingdoms and the unions between them. "Norway",
+  // "Denmark", "Sweden–Norway" and "Denmark-Norway" (1524–1814) join on their
+  // own names; only the two snapshots where a union string means something
+  // else need saying. At 1000 the atlas's "Denmark-Norway" is Sweyn
+  // Forkbeard's Denmark ruling Norway after Svolder; at 1492 it is the Kalmar
+  // Union. "Kingdom of Sweden" is not named plain "Sweden" on purpose: a name
+  // hit outranks every other claim on the map, and 1715 Sweden is the Swedish Empire.
+  'denmark': [['Denmark-Norway', 1000, 1000]],
+  'kalmar-union': [['Denmark-Norway', 1397, 1523]],
   'habsburg-monarchy': ['Austrian Empire', 'Imperial Hungary'],
   'austria-hungary': ['Austria Hungary', 'Austro-Hungarian Empire'],
   'prussia': ['Prussia'],
