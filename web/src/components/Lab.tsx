@@ -80,8 +80,9 @@ const GROUPS: { id: string; label: string; members: ViewId[] }[] = [
   // a preset chip inside its own panel — a view that offered to become another
   // view. They are peers here now, which is what they always were.
   { id: 'g-flow', label: 'Flow', members: ['flow', 'braid', 'ideology'] },
-  { id: 'g-conn', label: 'Connections', members: ['conn'] },
-  { id: 'g-cube', label: 'Cube', members: ['cube'] },
+  // CONNECTIONS AND CUBE ARE OFF THE RAIL. "Hide connections, cube from top
+  // menu." Hidden, not deleted — see HIDDEN below for what that means in
+  // practice and which other doors were shut with the tabs.
 ];
 
 // Per-group landing member. Timeline lands on 'zoom': the horizontal projection is
@@ -89,7 +90,7 @@ const GROUPS: { id: string; label: string; members: ViewId[] }[] = [
 // the piecewise deep-time zoom. Vertical keeps its seat in the seg, and coming back
 // to the group returns you to whichever you last used.
 const GROUP_DEFAULT: Record<string, ViewId> = {
-  'g-time': 'zoom', 'g-map': 'map', 'g-flow': 'flow', 'g-conn': 'conn', 'g-cube': 'cube',
+  'g-time': 'zoom', 'g-map': 'map', 'g-flow': 'flow',
 };
 // A first-ever visitor — empty localStorage, no ?v= — lands on the horizontal
 // timeline. Read off GROUP_DEFAULT via the first group so the landing view and
@@ -114,6 +115,24 @@ const TL_HOME: [number, number] = [-3000, 2026];
 // finds it). Its old third route, a "Concepts, rated →" footer on the field
 // notes, is gone: "Remove the Concepts rated footer of fields notes."
 const groupOf = (v: ViewId): string => GROUPS.find(g => g.members.includes(v))?.id || 'g-map';
+
+/* THE VIEWS NO DOOR OFFERS. Concepts was the first; Connections and the Cube
+   joined it — "Hide connections, cube from top menu." All three are HIDDEN,
+   NOT DELETED, and the line between the two is drawn the same way for each:
+
+     · SHUT — the rail tab, the ⌘K "Views" rows (a view that answers to its own
+       name is the same door with a longer key — see buildRows), and the
+       Concepts gallery card that used to open the Cube.
+     · STILL OPEN — ?v=conn and ?v=cube. A link someone already shared must not
+       land on a blank page, so ORDER keeps validating them and the view
+       renders exactly as before; the switcher simply selects nothing while it
+       is up (the same honesty Concepts gets — a rail that says MAP over a cube
+       lies), and every tab is one press away. Nothing strands the reader.
+
+   Concepts keeps its one door, the wordmark menu. The selection card's "Show
+   this in" row is not shut here: selcard.ts owns that list and hides these two
+   itself. */
+const HIDDEN: ReadonlySet<ViewId> = new Set<ViewId>(['conn', 'cube', 'concepts']);
 
 // The eight domain tokens, by the name tokens.css spells them. The chip's dot
 // quotes one AS A CUSTOM PROPERTY (`var(--tl-cat-power)`) rather than as a
@@ -333,7 +352,7 @@ function boot() {
   // LayerPanel.init() goes between the two timeline projections: it needs TL's
   // canvas bound (it subscribes to TL.onLayout) and VT reads the layer model
   // through TL, so the model has to be loaded before VT's first render.
-  WorldMap.init(); TL.init(); LayerPanel.init(); VT.init(); initFlow(); Cube.init(); initBraid(); Horizon.init(); Pop.init(); buildGallery();
+  WorldMap.init(); TL.init(); LayerPanel.init(); VT.init(); initFlow(); Cube.init(); initBraid(); Horizon.init(); Pop.init(); buildGallery(HIDDEN);
   initConn();
   WorldMap.render();
   // diagnostic handle for acceptance probes and console debugging — reads only
@@ -441,6 +460,35 @@ const subNarrow = (cb: () => void) => {
   const m = matchMedia(NARROW); m.addEventListener('change', cb);
   return () => m.removeEventListener('change', cb);
 };
+
+/* ── THEME: SYSTEM → DARK → LIGHT, AND NO BUTTON IN THE RAIL ─────────────────
+   "Make light/dark mode selection more hidden somehow." The moon used to stand
+   at the far end of the rail beside the help button, one of three things a
+   reader saw on every view — for a choice made once, if ever. It lives in the
+   wordmark's menu now (a quiet three-way row under Concepts) and on the T key.
+
+   THE ATTRIBUTE IS THE STORE. layout.tsx's boot script stamps data-theme from
+   `tl-theme` before first paint, and the renderers already repaint off a
+   MutationObserver on that same attribute — so the menu reads it as an external
+   store rather than keeping a React copy that could disagree with the page.
+   Server snapshot is 'system', which is what an unstamped document is. */
+type Theme = 'system' | 'dark' | 'light';
+const THEMES: Theme[] = ['system', 'dark', 'light'];
+const readTheme = (): Theme => {
+  const t = document.documentElement.getAttribute('data-theme');
+  return t === 'dark' || t === 'light' ? t : 'system';
+};
+const subTheme = (cb: () => void) => {
+  const mo = new MutationObserver(cb);
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  return () => mo.disconnect();
+};
+function setTheme(t: Theme) {
+  const el = document.documentElement;
+  if (t !== 'system') { el.setAttribute('data-theme', t); try { localStorage.setItem('tl-theme', t); } catch { /* ignore */ } }
+  else { el.removeAttribute('data-theme'); try { localStorage.removeItem('tl-theme'); } catch { /* ignore */ } }
+}
+const cycleTheme = () => setTheme(THEMES[(THEMES.indexOf(readTheme()) + 1) % THEMES.length]);
 
 // THE SELECTION IS NO LONGER READ BY THE CHROME. subSel/selSnapshot existed so
 // the rail could re-render its chip on every selection; with the chip gone the
@@ -996,7 +1044,6 @@ const I = {
   // it has always been the ? key. Now the glyph, the shortcut and the footer
   // hint all spell the same character.
   help: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><circle cx="8" cy="8" r="6.2" /><path d="M6.15 6.1a1.95 1.95 0 1 1 2.15 2.72v1.05" strokeLinecap="round" /><path d="M8.3 11.9v.5" strokeLinecap="round" /></svg>,
-  theme: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M13.2 9.6A5.6 5.6 0 0 1 6.4 2.8a5.6 5.6 0 1 0 6.8 6.8z" /></svg>,
   prev: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5" /></svg>,
   next: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" /></svg>,
   close: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>,
@@ -1131,14 +1178,15 @@ export default function Lab() {
   const showTlRef = useRef<((id: string) => void) | null>(null);
 
   const meta = VIEWS[view];
-  // Concepts is outside the switcher, so NOTHING in the switcher is selected
-  // while it is open — a rail that says MAP over a page of concept cards lies.
+  // A HIDDEN view (Concepts, and a deep link to Connections or the Cube) is
+  // outside the switcher, so NOTHING in the switcher is selected while it is
+  // open — a rail that says MAP over a page of concept cards lies.
   // (No `members`/`groupLabel` derivation any more: the group's word and its
   // members are read straight off the GROUPS entry the tab is being built from,
   // so the menu under MAP can never be Flow's list — which a derivation off the
   // ACTIVE view would have made possible the moment a tab could open a group it
   // is not standing in.)
-  const group = view === 'concepts' ? '' : groupOf(view);
+  const group = HIDDEN.has(view) ? '' : groupOf(view);
 
   // ── view state ────────────────────────────────────────────────────────────
   // Tolerates unknown ids, and maps the legacy alias 'sketch' -> 'braid'.
@@ -1653,7 +1701,10 @@ export default function Lab() {
 
   useEffect(() => {
     const g = groupOf(view);
-    if (view !== 'concepts') lastMember.current[g] = view;
+    // A HIDDEN view belongs to no group, and groupOf() files it under 'g-map'
+    // by default — so without this guard a deep link to the Cube taught the Map
+    // tab that the Cube was its last member, and pressing MAP went nowhere.
+    if (!HIDDEN.has(view)) lastMember.current[g] = view;
     paintUnread(seen.current, view);
     writeUrl(true);                       // the view is a deliberate move: write it now
     // renderTab FIRST — arriveAtMoment reads d0/d1 and hands the pan to the
@@ -2514,13 +2565,15 @@ export default function Lab() {
        dropdown, make it hidden"). A view row that hands it to anyone who types
        "concepts" is not hidden; it is the same door with a longer key. The
        wordmark menu keeps it, ?v=concepts keeps working, and ORDER still holds
-       it for exactly that — this list does not.
+       it for exactly that — this list does not. The same now goes for
+       Connections and the Cube ("Hide connections, cube from top menu"): typing
+       "cube" finds the cubism movement, not a door the rail no longer has.
 
        And the match is queryMatch now, like every other row: the old test read
        name+seg+gist as one string and asked for a substring, which is how "usa"
        used to reach a view through the middle of a word. */
     const views = ORDER
-      .filter(v => v !== 'concepts')
+      .filter(v => !HIDDEN.has(v))
       .map(v => ({ v, s: queryMatch(VIEW_HAY[v], raw) }))
       .filter(x => x.s > 0)
       .sort((a, b) => b.s - a.s)
@@ -2811,14 +2864,8 @@ export default function Lab() {
     return () => clearTimeout(t);
   }, [notesOpen, notesVis]);
 
-  // ── theme: system → dark → light → system ─────────────────────────────────
-  const cycleTheme = () => {
-    const el = document.documentElement;
-    const cur = el.getAttribute('data-theme');
-    const next = cur === null ? 'dark' : cur === 'dark' ? 'light' : null;
-    if (next) { el.setAttribute('data-theme', next); try { localStorage.setItem('tl-theme', next); } catch { /* ignore */ } }
-    else { el.removeAttribute('data-theme'); try { localStorage.removeItem('tl-theme'); } catch { /* ignore */ } }
-  };
+  // ── theme: read for the wordmark menu's row (setTheme/cycleTheme are module-level)
+  const theme = useSyncExternalStore(subTheme, readTheme, () => 'system' as Theme);
 
   /* THE PLACEHOLDER IS SHORTER ON A FINGER, because the type is bigger there.
      iOS zooms the whole page in when a sub-16px field takes focus, so app.css
@@ -2883,6 +2930,9 @@ export default function Lab() {
       }
       if (typing) return;
       if (e.key === '?') { e.preventDefault(); openNotes(true); return; }
+      // T cycles the theme — the keyboard half of taking its button off the rail.
+      // Bare key only: ⌘T / Ctrl+T are the browser's and must stay the browser's.
+      if ((e.key === 't' || e.key === 'T') && !e.metaKey && !e.ctrlKey && !e.altKey) { cycleTheme(); return; }
       const m = VIEWS[viewRef.current].rail;
       if (m !== 'live') return;
       if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
@@ -3093,7 +3143,7 @@ export default function Lab() {
       <div className="tl-panel__hd">
         <span className="tl-panel__title">{title}</span>
         {extra}
-        <button className="tl-iconbtn" style={{ width: 24, height: 24 }}
+        <button className="tl-iconbtn" style={{ width: 20, height: 20 }}
           aria-label={`${off ? 'Show' : 'Hide'} ${title.toLowerCase()}`} aria-expanded={!off}
           onClick={() => set(!off)}>
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"
@@ -3201,6 +3251,24 @@ export default function Lab() {
                 onClick={() => { setMarkOpen(false); leaveSearch('concepts'); }}>
                 Concepts, rated
               </button>
+              {/* THE THEME, MOVED HERE FROM THE RAIL. "Make light/dark mode
+                  selection more hidden somehow." A three-way row rather than a
+                  cycling item, because a menu you opened on purpose can show
+                  all three answers at once and say which one is on; picking one
+                  leaves the menu open so the page can be judged under it. The
+                  T key still cycles for anyone who never opens this. */}
+              <div className="tl-menu__sep" role="separator" />
+              <div className="tl-menu__theme" role="group" aria-label="Theme" title="Theme — T cycles">
+                <span className="tl-menu__label" aria-hidden="true">Theme</span>
+                <span className="tl-seg">
+                  {THEMES.map(t => (
+                    <button key={t} type="button" role="menuitemradio" className="tl-seg__item"
+                      aria-checked={theme === t} onClick={() => setTheme(t)}>
+                      {t === 'system' ? 'Auto' : t === 'dark' ? 'Dark' : 'Light'}
+                    </button>
+                  ))}
+                </span>
+              </div>
             </div>
           </span>
 
@@ -3356,10 +3424,8 @@ export default function Lab() {
               onClick={() => openNotes(!notesOpen)}>
               {I.help}
             </button>
-            <button className="tl-iconbtn" id="themeBtn" aria-label="Switch theme" title="Theme: system → dark → light"
-              onClick={cycleTheme}>
-              {I.theme}
-            </button>
+            {/* #themeBtn is gone — the theme is a row in the wordmark's menu
+                and the T key (see setTheme). */}
           </div>
         </header>
 
@@ -4006,7 +4072,7 @@ export default function Lab() {
               hidden={!(view === 'zoom' || view === 'vertical') || !relOpen}>
               <div className="tl-panel__hd">
                 <span className="tl-panel__title">Related</span>
-                <button className="tl-iconbtn" style={{ width: 24, height: 24 }}
+                <button className="tl-iconbtn" style={{ width: 20, height: 20 }}
                   aria-label="Close the full connection list" onClick={() => setRelOpen(false)}>
                   {I.close}
                 </button>

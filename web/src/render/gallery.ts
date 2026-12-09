@@ -46,8 +46,13 @@ const SK: Record<string, string> = {
 
    The two cards that are not views ("Engine, not a view", "North star") get no
    button at all — there is nothing to activate, and a focus stop that does
-   nothing is worse than no focus stop. */
-export function buildGallery() {
+   nothing is worse than no focus stop.
+
+   A card whose view is HIDDEN (Lab.tsx's HIDDEN — the Cube, since "Hide
+   connections, cube from top menu") gets the same treatment: the sketch and the
+   score stay, because they are the record of the idea, but the title stops being
+   a door to a view the rail no longer offers. */
+export function buildGallery(hidden: ReadonlySet<string> = new Set()) {
   const g = $('#gallery')!;
   const VN: Record<string, string> = { built: 'Built — this page', next: 'Build next', engine: 'Engine, not a view', 'north star': 'North star' };
   g.innerHTML = CONCEPTS.map(c => {
@@ -56,7 +61,7 @@ export function buildGallery() {
     // The accessible name KEEPS the visible name as its opening words (WCAG
     // 2.5.3, Label in Name) and then says what the button does, which the bare
     // title never did.
-    const title = c.tab
+    const title = c.tab && !hidden.has(c.tab)
       ? `<button type="button" class="concept__go" data-goto="${c.tab}" aria-label="${c.n} — open this view">${c.n}</button>`
       : `<span>${c.n}</span>`;
     return `<div class="card concept">
