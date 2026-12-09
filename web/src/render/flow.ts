@@ -178,7 +178,19 @@ export interface RibbonCfg {
   canvas: string; d0: number; d1: number; height?: number; mode?: string; colorBy?: string;
   /** SelStore's namespace for what THIS instance draws: empires are polities, braids are beliefs. */
   selKind?: string;
+  /** Read a selection as a LINEAGE: one generation each way lit and named, and the
+   *  before → this → after strip over the plate. Flow sets it; Braid shares this engine
+   *  and does not, so the beliefs view is untouched until someone asks for it there. */
+  lineage?: boolean;
   onRender?: (r: any) => void;
+}
+
+/** One ribbon the lineage reading insists on naming — the selection itself or one
+ *  generation either side of it. Collected during the fill, placed before every other
+ *  name so the ordinary labeller has to go around them. */
+interface ForcedName {
+  role: 'sel' | 'before' | 'after'; text: string; a: any; col: string;
+  bi: number; bt: number; x0: number; x1: number; bx: number; by: number;
 }
 
 export function Ribbons(cfg: RibbonCfg) {
@@ -187,6 +199,10 @@ export function Ribbons(cfg: RibbonCfg) {
     hover: null as string | null, hoverX: null as number | null, q: '', off: new Set<string>(), H: cfg.height || 560, colorBy: cfg.colorBy || 'region',
     bands: null as any[] | null,
     selKind: cfg.selKind || 'polity',
+    /** The before → this → after strip (Flow only — see RibbonCfg.lineage), the key of
+     *  what it currently shows so a pointer-move repaint does not rebuild its DOM, and
+     *  the chip under the pointer, which outlines its ribbon on the plate. */
+    strip: null as HTMLElement | null, stripKey: '', stripHover: null as string | null,
     // Side inset, in px. This used to be a bare 10 and the canvas used to sit inside a
     // padded card that supplied the rest; full-bleed, 10px put centred axis labels and
     // edge-most ribbon names half off the plate. Paint, hit-test, wheel and drag all read
@@ -274,6 +290,19 @@ export function Ribbons(cfg: RibbonCfg) {
       while (dn.length) { const c = dn.pop()!; for (const k of (this.lay.kids.get(c) || [])) if (!out.has(k)) { out.add(k); dn.push(k); } }
       return out;
     },
+    /** ONE GENERATION EACH WAY — what came directly before a ribbon and what came directly
+     *  after it, oldest first. `kin()` is the whole family tree and stays the thing that
+     *  decides what is lit; this is the part of it a reader can actually say out loud, and
+     *  it is what gets named on the plate and put in the strip. Read from the layout, so a
+     *  region switched off drops out of both readings together. */
+    gen1(id: string): { before: string[]; after: string[] } {
+      const L = this.lay; if (!L) return { before: [], after: [] };
+      const byStart = (a: string, b: string) => L.set.get(a).start - L.set.get(b).start;
+      return {
+        before: (L.pars.get(id) || []).slice().sort(byStart),
+        after: (L.kids.get(id) || []).slice().sort(byStart),
+      };
+    },
     render() {
       if (!this.cv) return;
       const d = fitCanvas(this.cv, this.H); if (!d) return;
@@ -288,6 +317,7 @@ export function Ribbons(cfg: RibbonCfg) {
         ctx.fillText(this.items.length
           ? 'Every region is hidden. Press ALL, or pick one, to bring the ribbons back.'
           : 'No data loaded for this view.', G + 10, H / 2);
+        this.paintStrip(null, null);
         return;
       }
       this.lay = flowLayout(vis, Wp, PH, this.d0, this.d1, this.mode);
@@ -338,8 +368,33 @@ export function Ribbons(cfg: RibbonCfg) {
          query dims at the same strength for the same reason — it is also asked for. */
       const HOVER_DIM = 0.62, FOCUS_DIM = 0.34;
       const kinDim = from === 'hover' ? HOVER_DIM : FOCUS_DIM;
+      /* WHAT CAME BEFORE AND WHAT CAME AFTER. "when i am in flow would be good to show
+         some selection whats before (and colors) and after this selected item?"
+
+         The selection already lit its whole family tree, and that was the trouble: kin()
+         is every ancestor and every descendant, so picking the Mongol Empire lit a dozen
+         ribbons at one strength and named whichever happened to be thick enough — Kievan
+         Rus' and the Yuan were usually the ones left unnamed. The question asked is
+         narrower and it has an answer: the ribbons it came FROM and the ribbons it BECAME.
+
+         So, while the card stands (the same `hold` that owns the hover suspension), a
+         selection reads in three tiers, in ink and alpha only as ever, and every ribbon in
+         its own colour so the strip's swatches can be matched to the plate by eye:
+           · the selection itself — full ink, and the strongest outline on the plate, with
+             a halo in the panel colour so it separates from neighbours of the same hue;
+           · one generation each way — full ink, a firm outline, and NAMED whatever their
+             thickness (see the forced labels below);
+           · the rest of the family tree — stepped back to DEEP_KIN, still visibly part of
+             the story, no longer competing with the answer;
+         and everything else at the selection's usual FOCUS_DIM. Dismissing the card or
+         pressing Escape drops all of it at once, because `hold` goes false. */
+      const lin = cfg.lineage && hold && selId ? this.gen1(selId) : null;
+      const near = new Set<string>(lin ? [...lin.before, ...lin.after] : []);
+      const before = new Set<string>(lin ? lin.before : []);
+      const DEEP_KIN = 0.6;
       this.bands = [];
       const labels: { text: string; x: number; y: number; min: number; max: number; size: number }[] = [];
+      const forced: ForcedName[] = [];
       for (const [id, a] of this.lay.paths) {
         if (a.top.length < 2) continue;
         const p = a.p, col = this.colorOf(p, T);
@@ -348,7 +403,9 @@ export function Ribbons(cfg: RibbonCfg) {
         // …and a name survives a hover. It is only dropped by the two acts the reader
         // asked for: a selection being read, and a query filtering the plate.
         const mute = offQuery || (offKin && from === 'sel');
-        ctx.globalAlpha = offQuery ? FOCUS_DIM : (offKin ? kinDim : (kin && kin.has(id) ? 0.98 : 0.86));
+        let alpha = offQuery ? FOCUS_DIM : (offKin ? kinDim : (kin && kin.has(id) ? 0.98 : 0.86));
+        if (lin && !offQuery && !offKin && id !== selId && !near.has(id)) alpha = DEEP_KIN;
+        ctx.globalAlpha = alpha;
         ctx.beginPath();
         ctx.moveTo(X(a.top[0][0]), TOP + a.top[0][1]);
         for (let i = 1; i < a.top.length; i++) ctx.lineTo(X(a.top[i][0]), TOP + a.top[i][1]);
@@ -358,15 +415,29 @@ export function Ribbons(cfg: RibbonCfg) {
         // time". The one under the pointer gets the crisp outline, its lineage a fainter
         // one: with the dim this gentle, the outline is what says WHICH, so it has to be
         // legible on a 6px ribbon at the full span.
-        if (id === selId) { ctx.strokeStyle = T.ink; ctx.lineWidth = 2; ctx.globalAlpha = .95; ctx.stroke(); }
+        if (lin && id === selId) {
+          ctx.strokeStyle = T.panel; ctx.lineWidth = 4.5; ctx.globalAlpha = .9; ctx.stroke();
+          ctx.strokeStyle = T.ink; ctx.lineWidth = 2.2; ctx.globalAlpha = 1; ctx.stroke();
+        }
+        else if (id === selId) { ctx.strokeStyle = T.ink; ctx.lineWidth = 2; ctx.globalAlpha = .95; ctx.stroke(); }
+        else if (lin && near.has(id)) { ctx.strokeStyle = T.ink; ctx.lineWidth = 1.4; ctx.globalAlpha = .8; ctx.stroke(); }
         else if (id === this.hover && from === 'hover') { ctx.strokeStyle = T.ink; ctx.lineWidth = 1.6; ctx.globalAlpha = .8; ctx.stroke(); }
-        else if (kin && kin.has(id)) { ctx.strokeStyle = T.ink; ctx.lineWidth = 1.1; ctx.globalAlpha = .5; ctx.stroke(); }
+        else if (kin && kin.has(id)) { ctx.strokeStyle = T.ink; ctx.lineWidth = 1.1; ctx.globalAlpha = lin ? .3 : .5; ctx.stroke(); }
+        // A CHIP UNDER THE POINTER POINTS AT ITS RIBBON. The strip sits over the plate, so
+        // hovering "Golden Horde" there outlines the Golden Horde here — a hover that lands
+        // on top of the selection without arguing with it, because it can only ever name a
+        // ribbon the selection has already lit.
+        if (lin && this.stripHover === id) {
+          ctx.setLineDash([5, 3]); ctx.strokeStyle = T.ink; ctx.lineWidth = 2; ctx.globalAlpha = 1; ctx.stroke(); ctx.setLineDash([]);
+        }
         // label inside the ribbon at its thickest point
         let bi = 0, bt = 0;
         for (let i = 0; i < a.top.length; i++) { const t = a.bot[i][1] - a.top[i][1]; if (t > bt) { bt = t; bi = i; } }
         const bx = X(a.top[bi][0]), by = TOP + (a.top[bi][1] + a.bot[bi][1]) / 2;
         const x0 = X(a.top[0][0]), x1 = X(a.top[a.top.length - 1][0]);
-        if (bt >= 11 && x1 - x0 > 44 && !mute)
+        const role = !lin ? null : (id === selId ? 'sel' : (before.has(id) ? 'before' : (near.has(id) ? 'after' : null)));
+        if (role) forced.push({ role, text: p.name, a, col, bi, bt, x0, x1, bx, by });
+        else if (bt >= 11 && x1 - x0 > 44 && !mute)
           labels.push({ text: p.name, x: bx, y: by, min: x0, max: x1, size: clamp(bt * 0.55, 10, 13) });
         this.bands.push({ id, a, p, col });
         ctx.globalAlpha = 1;
@@ -379,12 +450,18 @@ export function Ribbons(cfg: RibbonCfg) {
           const ax = X(b.a.top[b.a.top.length - 1][0]), ay = TOP + (b.a.top[b.a.top.length - 1][1] + b.a.bot[b.a.bot.length - 1][1]) / 2;
           const bx = X(kb.top[0][0]), by = TOP + (kb.top[0][1] + kb.bot[0][1]) / 2;
           if (Math.abs(bx - ax) < 3 && Math.abs(by - ay) < 26) continue;
-          ctx.globalAlpha = (kin && (kin.has(b.id) && kin.has(k))) ? .75 : .16;
-          ctx.strokeStyle = T.ink2; ctx.beginPath(); ctx.moveTo(ax, ay);
+          // the two hand-overs the reader is asking about — selection to its parents and
+          // to its children — are the links drawn in full ink; the rest of the family's
+          // links step back with the rest of the family
+          const handover = !!lin && ((b.id === selId && near.has(k)) || (k === selId && near.has(b.id)));
+          const inKin = !!(kin && kin.has(b.id) && kin.has(k));
+          ctx.globalAlpha = handover ? .95 : (inKin ? (lin ? .4 : .75) : (lin ? .1 : .16));
+          ctx.lineWidth = handover ? 2 : 1.2;
+          ctx.strokeStyle = handover ? T.ink : T.ink2; ctx.beginPath(); ctx.moveTo(ax, ay);
           ctx.bezierCurveTo((ax + bx) / 2, ay, (ax + bx) / 2, by, bx, by); ctx.stroke();
         }
       }
-      ctx.setLineDash([]); ctx.globalAlpha = 1;
+      ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.lineWidth = 1;
       // axis
       ctx.strokeStyle = T.line; ctx.font = fontMono(11); ctx.fillStyle = T.ink2; ctx.textAlign = 'center';   // years are measurements
       const span = this.d1 - this.d0;
@@ -411,6 +488,16 @@ export function Ribbons(cfg: RibbonCfg) {
       // its neighbour.
       ctx.textAlign = 'center';
       const placed: number[][] = [];
+      // The strip is a DOM element over the plate. It is painted first so that it has its
+      // final size, and then it is an obstacle like any placed name: nothing is labelled
+      // underneath it.
+      this.paintStrip(lin, selId, T);
+      if (lin && this.strip && this.strip.offsetWidth) {
+        const s = this.strip;
+        placed.push([s.offsetLeft - 4, s.offsetTop - 4, s.offsetLeft + s.offsetWidth + 4, s.offsetTop + s.offsetHeight + 4]);
+      }
+      this.placeForced(ctx, T, forced, placed, X, cw, G, TOP, BOT);
+      ctx.textAlign = 'center';
       for (const L of labels.slice().sort((a, b) => b.size - a.size)) {
         ctx.font = fontUI(L.size, 600);                    // a polity name is language
         const half = ctx.measureText(L.text).width / 2;
@@ -458,8 +545,213 @@ export function Ribbons(cfg: RibbonCfg) {
         (par.length ? `<div class=m>← from ${par.join(', ')}</div>` : '') +
         (kid.length ? `<div class=m>→ becomes ${kid.join(', ')}</div>` : '');
     },
+    /** THE NAMES A LINEAGE INSISTS ON. The ordinary labeller only names a ribbon that is
+     *  at least 11px thick and wide enough to hold its own name, which is right for a
+     *  plate of 147 polities and wrong for the four or five the reader has just asked
+     *  about — Khamag Mongol, a predecessor of the Mongol Empire, is a hairline at any
+     *  zoom that shows both. So these go first, before any other name, and the labeller
+     *  then has to go around them rather than the other way round.
+     *
+     *  A name that fits inside its ribbon is written there, exactly as the labeller would
+     *  (white on the ribbon, at its thickest slice). One that does not becomes a TAG: a
+     *  machined 3px plate in the panel colour, a swatch of the ribbon's own colour, and a
+     *  dot on the ribbon where it is attached. A predecessor's tag hangs off its LAST
+     *  visible slice and a successor's off its FIRST — the two ends that touch the
+     *  selection — so the tags read left to right as the arrow of time does. When that
+     *  spot is taken the tag steps up or down a row and a leader line goes back to the
+     *  dot; when every row is taken it is drawn anyway, because these are the names the
+     *  reader asked for and absence is the one wrong answer. */
+    placeForced(ctx: CanvasRenderingContext2D, T: Tokens, forced: ForcedName[], placed: number[][],
+      X: (y: number) => number, cw: number, G: number, TOP: number, BOT: number) {
+      if (!forced.length) return;
+      const hit = (b: number[]) => placed.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+      const rank = { sel: 0, before: 1, after: 2 };
+      for (const F of forced.slice().sort((a, b) => rank[a.role] - rank[b.role])) {
+        // 1. inside the ribbon, when it fits — the labeller's own grammar
+        if (F.bt >= 11) {
+          const size = clamp(F.bt * 0.55, 10, F.role === 'sel' ? 14 : 13);
+          ctx.font = fontUI(size, F.role === 'sel' ? 700 : 600);
+          const half = ctx.measureText(F.text).width / 2;
+          if (half * 2 <= F.x1 - F.x0 - 8) {
+            let lx = clamp(F.bx, F.x0 + half + 4, F.x1 - half - 4);
+            lx = clamp(lx, half + 3, cw - half - 3);
+            const box = [lx - half - 2, F.by - size * 0.7, lx + half + 2, F.by + size * 0.55];
+            if (lx - half >= F.x0 && lx + half <= F.x1 && !hit(box)) {
+              placed.push(box);
+              ctx.textAlign = 'center'; ctx.globalAlpha = 1;
+              ctx.fillStyle = 'rgba(0,0,0,.34)'; ctx.fillText(F.text, lx + 0.7, F.by + 4.4);
+              ctx.fillStyle = '#fff'; ctx.fillText(F.text, lx, F.by + 3.8);
+              continue;
+            }
+          }
+        }
+        // 2. a tag at the end that touches the selection
+        ctx.font = fontUI(11, F.role === 'sel' ? 700 : 600);
+        const TH = 18, PX = 6, SW = 8;
+        const w = ctx.measureText(F.text).width + PX * 2 + SW + 5;
+        const n = F.a.top.length;
+        const si = F.role === 'before' ? n - 1 : (F.role === 'after' ? 0 : F.bi);
+        const ax = clamp(X(F.a.top[si][0]), G, cw - G);
+        const ay = TOP + (F.a.top[si][1] + F.a.bot[si][1]) / 2;
+        let left = F.role === 'before' ? ax - 9 - w : (F.role === 'after' ? ax + 9 : ax - w / 2);
+        left = clamp(left, 4, cw - w - 4);
+        let top = ay - TH / 2;
+        for (const k of [0, -1, 1, -2, 2, -3, 3, -4, 4]) {
+          const t = ay - TH / 2 + k * (TH + 3);
+          if (t < TOP - 4 || t + TH > BOT + 2) continue;
+          if (!hit([left - 1, t - 1, left + w + 1, t + TH + 1])) { top = t; break; }
+        }
+        placed.push([left - 1, top - 1, left + w + 1, top + TH + 1]);
+        ctx.globalAlpha = 1;
+        // the leader, only when the tag had to step off its own row
+        if (Math.abs(top + TH / 2 - ay) > 1) {
+          const lx = clamp(ax, left + 3, left + w - 3);
+          ctx.strokeStyle = T.ink2; ctx.lineWidth = 1; ctx.beginPath();
+          ctx.moveTo(ax, ay); ctx.lineTo(lx, top + (top < ay ? TH : 0)); ctx.stroke();
+        }
+        ctx.fillStyle = T.ink; ctx.beginPath(); ctx.arc(ax, ay, 2.6, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.roundRect(left, top, w, TH, 3);
+        ctx.fillStyle = T.panel; ctx.globalAlpha = .95; ctx.fill();
+        ctx.globalAlpha = 1; ctx.strokeStyle = F.role === 'sel' ? T.ink : T.line; ctx.lineWidth = F.role === 'sel' ? 1.4 : 1; ctx.stroke();
+        ctx.fillStyle = F.col; ctx.beginPath(); ctx.roundRect(left + PX, top + (TH - SW) / 2, SW, SW, 1.5); ctx.fill();
+        ctx.fillStyle = T.ink; ctx.textAlign = 'left';
+        ctx.fillText(F.text, left + PX + SW + 5, top + TH / 2 + 4);
+      }
+      ctx.textAlign = 'center'; ctx.globalAlpha = 1;
+    },
+    /** THE BEFORE → THIS → AFTER STRIP. The plate answers "what came before and after"
+     *  in colour and position, which is the right answer for a glance and a poor one for
+     *  READING — the predecessor may be a hairline 300px up the stack. So the same answer
+     *  is also written out once, as words, over the top of the plate:
+     *      Kievan Rus' · Abbasid Caliphate → Mongol Empire → Yuan Dynasty · Timurid Empire · Muscovy
+     *  each chip carrying its ribbon's own colour as a swatch, so the strip is a legend
+     *  for the plate as well as a sentence. A chip is a button: clicking it is the same act
+     *  as clicking that ribbon — one SelCard.select() — so the reader can walk a lineage
+     *  generation by generation without hunting for a 2px ribbon to hit.
+     *
+     *  It exists only while the lineage reading does (`lin` — a Flow selection with its
+     *  card standing). Rebuilt only when what it says changes, because render() runs on
+     *  every pointer move. */
+    paintStrip(lin: { before: string[]; after: string[] } | null, selId: string | null, T?: Tokens) {
+      const s = this.strip; if (!s) return;
+      if (!lin || !selId || !T) {
+        if (s.style.display !== 'none') { s.style.display = 'none'; s.replaceChildren(); }
+        this.stripKey = ''; this.stripHover = null;
+        return;
+      }
+      const L = this.lay;
+      const inWin = (id: string) => (L.paths.has(id) ? '1' : '0');
+      const key = [selId, ...lin.before.map(i => i + inWin(i)), '>', ...lin.after.map(i => i + inWin(i)), T.panel].join(',');
+      if (key === this.stripKey && s.style.display !== 'none') return;
+      const hadFocus = s.contains(document.activeElement);
+      this.stripKey = key;
+      s.replaceChildren();
+      const chip = (id: string, role: 'sel' | 'before' | 'after') => {
+        const p = L.set.get(id);
+        const b = document.createElement('button');
+        b.type = 'button'; b.dataset.id = id;
+        const here = L.paths.has(id);
+        b.title = `${p.name} · ${fmtY(p.start)} – ${fmtY(p.end)}` + (role === 'sel'
+          ? ' — selected'
+          : (here ? ' — click to select it and read its lineage' : ' — off this window; click to pan there and select it'));
+        if (role === 'sel') b.setAttribute('aria-current', 'true');
+        b.style.cssText = 'display:inline-flex;align-items:center;gap:5px;padding:2px 7px;margin:0;' +
+          'border-radius:var(--tl-radius-sm,3px);background:transparent;color:var(--tl-ink);font:inherit;' +
+          'white-space:nowrap;line-height:1.45;' +
+          (role === 'sel'
+            ? 'border:1px solid var(--tl-ink);font-weight:700;cursor:default;'
+            : 'border:1px solid var(--tl-rule);font-weight:500;cursor:pointer;') +
+          (here || role === 'sel' ? '' : 'border-style:dashed;');
+        const sw = document.createElement('span');
+        sw.setAttribute('aria-hidden', 'true');
+        sw.style.cssText = `flex:none;width:9px;height:9px;border-radius:2px;background:${this.colorOf(p, T)}`;
+        b.append(sw, document.createTextNode(p.name));
+        return b;
+      };
+      const word = (t: string, title?: string) => {
+        const w = document.createElement('span');
+        w.textContent = t;
+        if (title) w.title = title;
+        w.style.cssText = 'color:var(--tl-ink-3);padding:0 2px;white-space:nowrap';
+        return w;
+      };
+      const group = (ids: string[], role: 'before' | 'after') => {
+        if (!ids.length) {
+          s.append(word(role === 'before' ? 'nothing before' : 'nothing after',
+            `No ${role === 'before' ? 'predecessor' : 'successor'} on the plate — regions switched off are not counted.`));
+          return;
+        }
+        ids.forEach((id, i) => { if (i) s.append(word('·')); s.append(chip(id, role)); });
+      };
+      group(lin.before, 'before');
+      s.append(word('→'));
+      s.append(chip(selId, 'sel'));
+      s.append(word('→'));
+      group(lin.after, 'after');
+      s.style.display = 'flex';
+      // a chip click rebuilds the strip under the keyboard's focus — hand it to the new
+      // selection's chip so a keyboard walk can keep going
+      if (hadFocus) s.querySelector<HTMLElement>('[aria-current]')?.focus();
+    },
+    /** Select a ribbon from the strip — the same SelCard.select() a click on the ribbon
+     *  makes. A predecessor that ended before this window opened is still a predecessor,
+     *  so a chip for one pans the window there first rather than selecting a ribbon the
+     *  reader cannot see. */
+    walkTo(id: string) {
+      const L = this.lay; if (!L) return;
+      const p = L.set.get(id); if (!p) return;
+      if (!L.paths.has(id)) {
+        const span = this.d1 - this.d0, mid = (p.start + p.end) / 2;
+        const s = clamp(Math.max(span, (p.end - p.start) * 1.3), 60, 16000);
+        this.animTo(mid - s / 2, mid + s / 2);
+        SelCard.select(this.selIdOf(id), null);
+        return;
+      }
+      const b = (this.bands || []).find((x: any) => x.id === id);
+      SelCard.select(this.selIdOf(id), b ? this.rectOf(b) : null);
+    },
+    /** Mint the strip into the canvas's own box (.tl-canvasbox is position:relative).
+     *  Lab.tsx owns that markup and is not touched — this only appends. */
+    mountStrip(cv: HTMLCanvasElement) {
+      const box = cv.parentElement; if (!box) return;
+      let s = box.querySelector<HTMLElement>(':scope > .flow-lineage');
+      if (!s) {
+        s = document.createElement('nav');
+        s.className = 'flow-lineage';
+        box.appendChild(s);
+      }
+      s.setAttribute('aria-label', 'Lineage of the selected polity: before, this, after');
+      s.style.cssText = 'position:absolute;top:30px;left:50%;transform:translateX(-50%);z-index:2;' +
+        'display:none;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px;' +
+        `max-width:calc(100% - ${this.PAD * 2 + 16}px);padding:4px 6px;` +
+        'background:var(--tl-surface);border:1px solid var(--tl-rule);border-radius:var(--tl-radius-sm,3px);' +
+        'box-shadow:var(--tl-shadow-panel);font-family:var(--tl-font-ui);font-size:var(--tl-text-xs,12px);color:var(--tl-ink)';
+      this.strip = s;
+      const idOf = (e: Event) => ((e.target as HTMLElement | null)?.closest?.('[data-id]') as HTMLElement | null)?.dataset.id || null;
+      s.addEventListener('click', e => {
+        const id = idOf(e); if (!id || id === this.localSel()) return;
+        this.walkTo(id);
+      });
+      // deferred: a chip rebuild inside render() can fire focusout synchronously, and a
+      // render nested inside a render paints its labels twice
+      const hov = (id: string | null) => {
+        if (id === this.stripHover) return;
+        this.stripHover = id; queueMicrotask(() => this.render());
+      };
+      s.addEventListener('pointerover', e => hov(idOf(e)));
+      s.addEventListener('pointerleave', () => hov(null));
+      s.addEventListener('focusin', e => hov(idOf(e)));
+      s.addEventListener('focusout', () => hov(null));
+      // THE CARD'S × CAN CLOSE THE CARD WITHOUT TOUCHING THE STORE (a dismissal that keeps
+      // the selection, a view that suppresses the card), and the strip lives exactly as
+      // long as the card does. Nothing else would repaint this canvas at that moment, so
+      // the card's own `hidden` is watched.
+      const card = document.getElementById('selCard');
+      if (card) new MutationObserver(() => this.render()).observe(card, { attributes: true, attributeFilter: ['hidden'] });
+    },
     init() {
       const cv = this.cv = $<HTMLCanvasElement>(cfg.canvas)!;
+      if (cfg.lineage) this.mountStrip(cv);
       armSafariGestureGuard();
       // ── gesture ─────────────────────────────────────────────────────────────
       // Declared before every handler that reads them: bindPinch must own the
@@ -630,7 +922,7 @@ export function Ribbons(cfg: RibbonCfg) {
 // choice (no mode is written to localStorage anywhere in this app), so this constant is
 // the whole of the default: every reload starts here, and the toggle is one click away.
 export const Flow = Ribbons({
-  canvas: '#flowCanvas', d0: -1200, d1: 2026, height: 600, mode: 'abs', colorBy: 'region',
+  canvas: '#flowCanvas', d0: -1200, d1: 2026, height: 600, mode: 'abs', colorBy: 'region', lineage: true,
   onRender(r) {
     const n = r.items.length;
     $('#flowCap')!.innerHTML = `<b>${n} polities, ${r.mode === 'norm' ? 'share of world weight' : 'absolute weight'}.</b> ` +
