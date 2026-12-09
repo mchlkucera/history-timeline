@@ -344,8 +344,10 @@ export const LayerPanel = {
       this.rows.push({ el: gh, key: 'g:' + g.id, type: 'group', g });
       for (const k of g.kids) if (Layers.visible(k.id)) this.pushLayer(k.id, true);
       if (folded.length && !isFold) {
-        const rest = el('div', 'tl-lrow tl-lrow--rest tl-lrow--in');
-        rest.dataset.gid = g.id; rest.dataset.a = 'open';
+        // a BUTTON, not a div (review round 2, #5): it is the only way to the
+        // rest of the group, so it has to take focus and answer Enter and Space
+        const rest = el('button', 'tl-lrow tl-lrow--rest tl-lrow--in') as HTMLButtonElement;
+        rest.type = 'button'; rest.dataset.gid = g.id; rest.dataset.a = 'open';
         rest.textContent = '+ ' + folded.map(shortName).join(' · ');
         rest.title = `Open the rest of ${g.name}`;
         host.append(rest);
@@ -529,7 +531,14 @@ export const LayerPanel = {
     if (!t) return;
     switch (t.dataset.a) {
       case 'collapse': if (gid) foldOrOpen(gid); break;
-      case 'open': if (gid) openGroup(gid); break;
+      case 'open': if (gid) {
+        openGroup(gid);
+        // the row that had focus was rebuilt away; from the keyboard (a click
+        // with no pointer behind it), hand focus to the group's own chevron
+        if ((e as MouseEvent).detail === 0) {
+          (this.host?.querySelector(`.tl-lrow--group[data-gid="${CSS.escape(gid)}"] .tl-lchev`) as HTMLElement | null)?.focus();
+        }
+      } break;
       case 'keep': if (lid) Layers.keep(lid); break;
       case 'dismiss': if (lid) {
         if (Layers.tempOf(lid) === 'add') {

@@ -203,6 +203,9 @@
 /* …and a group showing SOME of its lanes reads as open: its lanes, then what it
    still folds away as one quiet row below them — "+ Art · Literature". */
 .tl-lrow--rest {
+  /* a <button>: undo the user-agent box so it sits exactly like the div it was */
+  appearance: none; margin: 0; border: 0; background: none; text-align: left;
+  box-sizing: border-box; width: 100%;
   align-items: center; cursor: pointer;
   font: italic var(--tl-text-xs, 11px)/20px var(--tl-font-ui);
   color: var(--tl-ink-3);
