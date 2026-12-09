@@ -1609,7 +1609,9 @@ export const TL = {
         // — and nothing can leave it during a zoom at all.
         const wA = this.winV(it.v0, it.v1);
         if (wA <= 0.02) continue;
-        const isLit = lit(it.id, sel, rels);
+        // A LANDED ITEM KEEPS ITS PLACE (Layers.landed): the reader was brought
+        // to it, so letting go of the card does not take it out of its row.
+        const isLit = lit(it.id, sel, rels) || Layers.landed.has(it.id);
         const on = this.showsAt(it.lvl, detail, isCur);                 // at the rung we are ON
         // MEMBERSHIP IS THE RUNG'S. It is a boolean of the rung, the detail dial and
         // the selection — never of the live span — so it cannot change between rungs,
@@ -1670,7 +1672,7 @@ export const TL = {
         }
         const wA = this.winV(tv(ev[0]), tv(ev[0]));
         if (wA <= 0.02) continue;
-        const isLit = lit(id, sel, rels);
+        const isLit = lit(id, sel, rels) || Layers.landed.has(id);   // landed: see spreads
         const on = this.showsAt(ev[4], detail, isCur);
         // Membership is the rung's, so the packer is handed the SAME set for the whole
         // rung — a dot that is still fading in has already been given its slot, and no

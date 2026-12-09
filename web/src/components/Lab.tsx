@@ -2344,6 +2344,7 @@ export default function Lab() {
     laneClaimed = plan.layer;                          // this one is mine to announce
     const moved = reveal(plan);
     laneClaimed = null;
+    Layers.landed.add(id);                             // it stays in its row for the session
     TL.clearSearch();                                  // frame a full world, never 12% of one
     // A REVEAL MEANS YOU POINTED AT NOTHING. selcard.ts's two placements ask
     // one question — was the reader LOOKING at the thing? — and when the lane
