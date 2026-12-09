@@ -2104,7 +2104,7 @@ export const TL = {
     // the crossing is over when the last band has arrived. Measured, not assumed:
     // xlog carries what the settle actually cost, which is the number to argue with.
     if (this._xPend && !anim && sp >= 1) { this._xPend.ms = now - this._xPend.at; this._xPend = null; }
-    return { lanes, H: top + 34, G, Wp, sel, rels, q, anim };
+    return { lanes, H: top + this._foot, G, Wp, sel, rels, q, anim };
   },
 
   /**
@@ -2376,6 +2376,10 @@ export const TL = {
   _track: null as HTMLElement | null,
   _thumb: null as HTMLElement | null,
   _cue: null as HTMLElement | null,
+  /** The sheet's foot: room under the last row for whatever sits over the
+   *  bottom of the scroller — the layer bar (34px), or on a phone the Controls
+   *  sheet too. Measured in updateRail(), so the last group is reachable. */
+  _foot: 34,
   _railDrag: null as null | { y: number; top: number },
   _railHold: null as null | { y: number; t: number; raf: number },
   /* THE RAIL IS A STICKY FLEX ITEM, and both halves of that matter. STICKY
@@ -2517,8 +2521,24 @@ export const TL = {
     if (r.parentElement !== sc) sc.appendChild(r);
     return r;
   },
+  measureFoot() {
+    const sc = this.scroller(); if (!sc || !sc.clientHeight) return;
+    const sr = sc.getBoundingClientRect();
+    let edge = sr.bottom - 34;
+    const bar = document.getElementById('layerBar');
+    if (bar && !bar.hidden) edge = Math.min(edge, bar.getBoundingClientRect().top);
+    // a Controls panel that runs the full width is a bottom sheet over the plot
+    const ctl = document.querySelector('.tl-panel[aria-label="Controls"]:not([hidden])') as HTMLElement | null;
+    if (ctl && ctl.offsetParent) {
+      const cr = ctl.getBoundingClientRect();
+      if (cr.left <= sr.left + 8 && cr.top < sr.bottom) edge = Math.min(edge, cr.top);
+    }
+    const foot = Math.max(34, Math.round(sr.bottom - edge + 6));
+    if (Math.abs(foot - this._foot) > 1) { this._foot = foot; requestAnimationFrame(() => this.render()); }
+  },
   /** Size and place the rail from the scroller. Called once per painted frame. */
   updateRail() {
+    this.measureFoot();
     const st = this.scrollState();
     if (st.over <= 2) {                       // nothing below the fold — no affordance
       if (this._track) { this._track.style.opacity = '0'; this._track.style.pointerEvents = 'none'; }
@@ -2537,6 +2557,16 @@ export const TL = {
     thumb.style.top = Math.round((h - th) * (st.top / st.over)) + 'px';
     // …and the words go the moment the reader has used them once
     this._cue!.style.opacity = st.top < 8 ? '1' : '0';
+    // CLEAR OF CONTROLS. The panel shares this bottom-right corner, and the cue
+    // sat half under it. It now stands just above the panel's top edge when the
+    // two would meet — measured, because Controls folds and unfolds.
+    if (st.top < 8) {
+      const ctl = document.querySelector('.tl-panel[aria-label="Controls"]:not([hidden])') as HTMLElement | null;
+      const rr = this._rail!.getBoundingClientRect();
+      const cr = ctl && ctl.offsetParent ? ctl.getBoundingClientRect() : null;
+      const lift = cr && cr.left < rr.right - 20 && cr.top < rr.bottom ? rr.bottom - cr.top + 8 : 12;
+      this._cue!.style.bottom = Math.max(12, Math.round(lift)) + 'px';
+    }
   },
   /* The sheet moved under the reader. The canvas itself needs no repositioning —
      it IS the sheet — but three things are pinned to the WINDOW rather than to

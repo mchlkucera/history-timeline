@@ -290,6 +290,43 @@
   z-index: var(--tl-z-panel);
 }
 .tl-layers__bar[hidden] { display: none; }
+/* THE SIGNPOST TO THE THEMES — a quiet line sitting on the bar while a group's
+   row is under the fold (layerpanel.ts placeThemes). Same width as the column
+   when it is open; a small chip above the Layers chip when it is not. */
+.tl-lthemes {
+  appearance: none;
+  position: absolute;
+  left: 0; bottom: 34px;
+  width: var(--tl-layers-w);
+  display: flex; align-items: center; gap: var(--tl-space-2);
+  height: 24px;
+  padding: 0 var(--tl-space-3);
+  font: italic var(--tl-text-xs)/1 var(--tl-font-ui);
+  color: var(--tl-ink-2);
+  background: var(--tl-surface);
+  border: 0;
+  border-top: var(--tl-border) solid var(--tl-rule-soft);
+  text-align: left;
+  cursor: pointer;
+  z-index: var(--tl-z-panel);
+}
+.tl-lthemes[hidden] { display: none; }
+.tl-lthemes:hover { color: var(--tl-ink); background: var(--tl-surface-2); }
+.tl-lthemes__k {
+  font: 600 var(--tl-text-2xs)/1 var(--tl-font-ui);
+  font-style: normal;
+  letter-spacing: .06em; text-transform: uppercase;
+  color: var(--tl-ink-3);
+}
+.tl-lthemes__n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-lthemes__a { font-style: normal; color: var(--tl-ink-3); }
+.tl-layers__bar[data-open="false"] + .tl-lthemes {
+  width: auto;
+  border: var(--tl-border) solid var(--tl-rule);
+  border-radius: var(--tl-radius-sm);
+  left: var(--tl-space-3); bottom: 40px;
+  box-shadow: var(--tl-shadow-sm, none);
+}
 .tl-lbtn {
   appearance: none;
   display: inline-flex;

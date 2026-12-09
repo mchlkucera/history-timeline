@@ -131,6 +131,8 @@ export const LayerPanel = {
   _drag: null as null | { id: string; isG: boolean; x: number; y: number; live: boolean; slop: number },
   _dragEnd: 0,
   _built: false,
+  _themes: null as HTMLButtonElement | null,
+  _themesKey: '',
 
   init() {
     const host = this.host = $<HTMLElement>('#layerPanel');
@@ -207,6 +209,23 @@ export const LayerPanel = {
       sw.append(el('span', 'tl-lswitch__g', COLS), el('span', 'tl-lswitch__w', 'Layers'));
       sw.addEventListener('click', () => this.setOpen(!this.open));
       bar.append(sw, add, grp, cnt);
+      /* THE THEMES ARE BELOW THE FOLD, SO THE FOLD SAYS SO. The default board
+         is the prototype's "Top level": regions, then Themes — and at 1440×900
+         the regions fill the window, so a first-time reader never learned that
+         Culture and Ideas exist. One quiet line sits on the bar while (and only
+         while) a group's row is under it, names what is down there, and takes
+         the sheet to it. It is a signpost, not a control panel: no state, no
+         settings, gone the moment the groups are on screen. */
+      const th = this._themes = el('button', 'tl-lthemes') as HTMLButtonElement;
+      th.type = 'button'; th.dataset.lbar = 'themes'; th.hidden = true;
+      th.addEventListener('click', () => this.toThemes());
+      bar.after(th);
+      // the sheet moves without a new layout, so the signpost reads the scroll too
+      let raf = 0;
+      document.getElementById('tab-zoom')?.addEventListener('scroll', () => {
+        if (raf) return;
+        raf = requestAnimationFrame(() => { raf = 0; if (this._lay) this.placeThemes(this._lay); });
+      }, { passive: true });
     }
     /* The width can change under a stored answer — a rotation, a split view, a
        window dragged narrow — but only an UNSET answer follows the width. Once
@@ -421,6 +440,50 @@ export const LayerPanel = {
       r.el.classList.toggle('is-thin', h < 26);
     }
     this.placePocket(lay, byKey);
+    this.placeThemes(lay);
+  },
+
+  /** Which groups have their row under the fold (the bar's top edge), from the
+   *  drawn geometry — so the signpost is right whether the column is open or
+   *  the canvas is naming its own bands. */
+  groupsBelow(lay: any): { L: any; g: GNode }[] {
+    const sc = TL.scroller(), cv = document.getElementById('zoomCanvas');
+    const bar = this.bar;
+    if (!sc || !cv || !bar || bar.hidden || !sc.clientHeight) return [];
+    // at the foot of the sheet nothing is below, whatever the bar is covering
+    if (sc.scrollTop >= sc.scrollHeight - sc.clientHeight - 2) return [];
+    const fold = Math.min(sc.getBoundingClientRect().bottom, bar.getBoundingClientRect().top) - 6;
+    const top = cv.getBoundingClientRect().top;
+    const out: { L: any; g: GNode }[] = [];
+    for (const L of lay.lanes) {
+      if (!L.isGroupHead || !L.grp || L.key.startsWith('r:') || L.dying) continue;
+      if (top + L.top + Math.min(L.h, 20) > fold) out.push({ L, g: L.grp });
+    }
+    return out;
+  },
+  placeThemes(lay: any) {
+    const th = this._themes; if (!th) return;
+    const below = this.groupsBelow(lay);
+    const names = below.map(b => b.g.name);
+    const key = names.join(' · ');
+    if (key === this._themesKey) return;            // nothing to write this frame
+    this._themesKey = key;
+    th.hidden = !names.length;
+    if (!names.length) return;
+    th.textContent = '';
+    th.append(el('span', 'tl-lthemes__k', 'Below'), el('span', 'tl-lthemes__n', key), el('span', 'tl-lthemes__a', '↓'));
+    th.title = `Scroll down to ${key}`;
+    th.setAttribute('aria-label', `Scroll down to ${key}`);
+  },
+  /** Bring the groups under the fold onto the screen, the last one just clear
+   *  of the bar. Rows only — nothing opens; each folded row says what it holds. */
+  toThemes() {
+    const lay = this._lay, sc = TL.scroller(); if (!lay || !sc) return;
+    const below = this.groupsBelow(lay); if (!below.length) return;
+    const last = below[below.length - 1].L;
+    const cv = document.getElementById('zoomCanvas'); if (!cv) return;
+    const fold = Math.min(sc.getBoundingClientRect().bottom, this.bar!.getBoundingClientRect().top) - 12;
+    TL.scrollBy(cv.getBoundingClientRect().top + last.top + last.h - fold);
   },
 
   /* §6 · BESIDE AN OPEN POCKET THE PANEL SAYS WHAT IT IS. The owner: "no need
