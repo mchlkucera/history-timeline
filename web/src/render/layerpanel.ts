@@ -80,10 +80,10 @@
    phone; one press makes the choice this device's own and keeps it.
    ============================================================================= */
 
-import { $, clamp } from './shared';
+import { $, SelStore, clamp } from './shared';
 import { TAP_SLOP } from './gesture';
 import {
-  DETAIL_TEXT, DETAIL_WORDS, Layers, layerDef, resetCatalogue,
+  DETAIL_TEXT, DETAIL_WORDS, Layers, lanesOf, layerDef, planReveal, resetCatalogue, shortName,
   type Detail, type GNode, type LayerDef,
 } from './layers';
 import { SelCard } from './selcard';
@@ -126,6 +126,7 @@ export const LayerPanel = {
   rows: [] as Row[],
   _lay: null as any,
   _drag: null as null | { id: string; isG: boolean; x: number; y: number; live: boolean; slop: number },
+  _dragEnd: 0,
   _built: false,
 
   init() {
@@ -298,19 +299,26 @@ export const LayerPanel = {
     for (const nd of Layers.root) {
       if (nd.t === 'L') { this.pushLayer(nd.id, false); continue; }
       const g = nd;
-      const gh = el('div', 'tl-lrow tl-lrow--group');
+      // A FOLDED GROUP IS ONE ROW (see app.css): the whole row opens it, and it
+      // stands for every lane it is folding away. A lane a landing opened for now,
+      // or one kept open, still draws below it.
+      const folded = Layers.foldedKids(g);
+      const isFold = folded.length > 0;
+      const gh = el('div', 'tl-lrow tl-lrow--group' + (isFold ? ' tl-lrow--fold' : ''));
       gh.dataset.gid = g.id;
-      const chev = el('button', 'tl-lchev', g.collapsed ? '›' : '⌄') as HTMLButtonElement;
+      const chev = el('button', 'tl-lchev', isFold ? '›' : '⌄') as HTMLButtonElement;
       chev.type = 'button'; chev.dataset.a = 'collapse';
-      chev.title = g.collapsed ? 'Expand the group in this panel' : 'Collapse the group in this panel (the lanes stay on the workspace)';
+      chev.title = isFold ? `Open ${g.name}` : `Fold ${g.name} back to one row`;
+      chev.setAttribute('aria-expanded', String(!isFold));
       const nm = el('div', 'tl-lname tl-lname--group'); nm.textContent = g.name; nm.dataset.a = 'gdrag';
+      if (isFold) gh.title = `${g.name}: ${folded.map(shortName).join(' · ')} — click to open`;
       const ct = el('div', 'tl-lcnt'); ct.textContent = String(g.kids.length);
       const x = el('button', 'tl-lx', '×') as HTMLButtonElement;
       x.type = 'button'; x.dataset.a = 'ungroup'; x.title = 'Ungroup — the layers stay, the group goes';
       gh.append(chev, nm, ct, x);
       host.append(gh);
       this.rows.push({ el: gh, key: 'g:' + g.id, type: 'group', g });
-      if (!g.collapsed) for (const k of g.kids) this.pushLayer(k.id, true);
+      for (const k of g.kids) if (Layers.visible(k.id)) this.pushLayer(k.id, true);
     }
     /* THE READOUT IS A COUNT, NOT A RATIO. It used to say "7/9 shown", which
        only ever had two different numbers in it because a lane could be present
@@ -358,7 +366,17 @@ export const LayerPanel = {
     lv.title = 'How much of this layer to show — click to choose';
     const x = el('button', 'tl-lx', '×') as HTMLButtonElement;
     x.type = 'button'; x.dataset.a = 'remove'; x.title = 'Remove — it goes back to the library';
-    r.append(dot, nm, lv, x);
+    if (Layers.tempOf(id)) {
+      // A TEMPORARY LANE answers with Keep and ✕, on the name's own line.
+      r.classList.add('tl-lrow--temp');
+      nm.title = d.name + ' — opened for now. Keep it, or ✕ to let it go';
+      const keep = el('button', 'tl-ltemp', 'Keep') as HTMLButtonElement;
+      keep.type = 'button'; keep.dataset.a = 'keep'; keep.title = 'Keep this lane on your board';
+      const no = el('button', 'tl-ltemp tl-ltemp--x', '✕') as HTMLButtonElement;
+      no.type = 'button'; no.dataset.a = 'dismiss'; no.title = 'Dismiss — the board goes back to what it was';
+      no.setAttribute('aria-label', 'Dismiss ' + d.name);
+      r.append(dot, nm, keep, no);
+    } else r.append(dot, nm, lv, x);
     host.append(r);
     this.rows.push({ el: r, key: id, type: 'layer' });
   },
@@ -377,10 +395,8 @@ export const LayerPanel = {
       const L = byKey.get(r.key);
       if (!L) { r.el.style.display = 'none'; continue; }
       r.el.style.display = '';
-      let h = L.h;
-      if (r.type === 'group' && r.g && r.g.collapsed) {
-        for (const k of r.g.kids) { const c = byKey.get(k.id); if (c) h += c.h; }
-      }
+      // a folded group's lanes are not drawn any more, so its row is just its row
+      const h = L.h;
       r.el.style.top = L.top + 'px';
       r.el.style.height = Math.max(0, h) + 'px';
       // the label line sits where the lane's FIRST row of marks sits, so the row
@@ -393,12 +409,27 @@ export const LayerPanel = {
 
   // ── the five operations ───────────────────────────────────────────────────
   onClick(e: Event) {
+    if (performance.now() - this._dragEnd < 250) return;     // the lift that ended a drag
     const t = (e.target as HTMLElement).closest('[data-a]') as HTMLElement | null;
-    if (!t) return;
     const row = (e.target as HTMLElement).closest('.tl-lrow') as HTMLElement | null;
     const lid = row?.dataset.lid, gid = row?.dataset.gid;
+    // THE WHOLE FOLDED ROW OPENS IT — everywhere but its ungroup ×.
+    if (gid && row!.classList.contains('tl-lrow--fold') && t?.dataset.a !== 'ungroup') {
+      Layers.collapse(gid); return;
+    }
+    if (!t) return;
     switch (t.dataset.a) {
       case 'collapse': if (gid) Layers.collapse(gid); break;
+      case 'keep': if (lid) Layers.keep(lid); break;
+      case 'dismiss': if (lid) {
+        if (Layers.tempOf(lid) === 'add') {
+          TL.closeLayer(lid, Layers.lanes().findIndex(r => r.t === 'L' && r.id === lid));
+        }
+        Layers.dismiss(lid);
+        // the selection does not outlive the only lane that was drawing it
+        const sel = SelStore.id;
+        if (sel && planReveal(sel).need !== 'ready' && lanesOf(sel).some(l => l.id === lid)) SelCard.select(null, null);
+      } break;
       case 'ungroup': if (gid) Layers.ungroup(gid); break;
       case 'remove': if (lid) {
         // hand the lane to the slew limiter at the index it was standing in, so
@@ -450,6 +481,7 @@ export const LayerPanel = {
   },
   onUp() {
     if (!this._drag) return;
+    if (this._drag.live) this._dragEnd = performance.now();
     this._drag = null;
     ghost().style.display = 'none';
     document.body.classList.remove('tl-dragging');

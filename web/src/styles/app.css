@@ -192,6 +192,37 @@
 .tl-lrow:hover .tl-lx, .tl-lx:focus-visible { opacity: 1; }
 .tl-lx:hover { color: var(--tl-accent); }
 
+/* ── A FOLDED GROUP IS ONE ROW, AND THE WHOLE ROW OPENS IT ────────────────────
+   Regions, then themes: Culture and Ideas start folded. The canvas reads the
+   row's contents in quiet italic ("Music · Art · Literature"); the panel half
+   is the group's name behind a › chevron. Click anywhere on it to open; the
+   open group's ⌄ chevron folds it back. */
+.tl-lrow--fold { cursor: pointer; box-shadow: inset 0 -1px 0 var(--tl-rule-soft); }
+.tl-lrow--fold .tl-lname--group { cursor: pointer; }
+.tl-lrow--fold:hover .tl-lname--group { color: var(--tl-ink); }
+.tl-lrow--group { align-items: center; }
+
+/* ── A TEMPORARY LANE: a landing opened it because its home was not drawn.
+   Hatched like its band on the canvas, its name in quiet italic, and its two
+   answers — Keep, ✕ — on the SAME line as the name: no second line, no tag. */
+.tl-lrow--temp {
+  background: repeating-linear-gradient(135deg, transparent 0 7px, var(--tl-hover) 7px 8px);
+}
+.tl-lrow--temp .tl-lname { font-style: italic; color: var(--tl-ink-2); }
+.tl-ltemp {
+  appearance: none; flex: none;
+  font: var(--tl-w-medium, 500) var(--tl-text-2xs)/1 var(--tl-font-ui);
+  color: var(--tl-ink);
+  background: var(--tl-surface);
+  border: var(--tl-border) solid var(--tl-rule-strong);
+  border-radius: var(--tl-radius-xs);
+  height: 18px; margin-top: 1px; padding: 0 6px;
+  cursor: pointer;
+}
+.tl-ltemp:hover { background: var(--tl-hover); }
+.tl-ltemp--x { padding: 0 5px; color: var(--tl-ink-2); }
+.tl-ltemp--x:hover { color: var(--tl-accent); }
+
 /* ── THE BAR. Two verbs and a count — the whole chrome budget of this
    instrument, and the ONE place in the panel that is allowed to look like a
    control rather than like a label.
