@@ -368,7 +368,21 @@ export const WorldMap = {
    * All of it in world units, because that is the space the canvas is in while
    * the transform is up; the font is 11/scale so its metrics are too.
    */
+  /** The names drawn on the last paint, each with its box in world units.
+   *  A CLICK ON A NAME SELECTS THAT NAME'S COUNTRY (review round 2, #7): the
+   *  word "Norway" sits on Norway's interior point but runs out over Sweden,
+   *  so asking only the polygon under the cursor opened Sweden from Norway's
+   *  own label. labelAt() answers first; the polygon answers everywhere else. */
+  _lbl: [] as { f: any; b: number[] }[],
+  labelAt(sx: number, sy: number): any {
+    const dim = this.size(); if (!dim) return null;
+    const s = this.k * dim.s0, mx = (sx - this.tx) / s, my = (sy - this.ty) / s;
+    for (const h of this._lbl) if (mx >= h.b[0] && mx <= h.b[2] && my >= h.b[1] && my <= h.b[3]) return h.f;
+    return null;
+  },
   labels(ctx: CanvasRenderingContext2D, paths: { f: any; p: Path2D }[], dim: { cw: number; ch: number; s0: number }, T: any) {
+    const hits: { f: any; b: number[] }[] = [];
+    this._lbl = hits;
     const scale = this.k * dim.s0;
     const font = fontUI(11 / scale, 600);            // a place name is language
     ctx.font = font;
@@ -413,7 +427,7 @@ export const WorldMap = {
       let clash = false;
       for (const o of boxes) if (b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]) { clash = true; break; }
       if (clash) continue;
-      boxes.push(b); seen.add(c.nm);
+      boxes.push(b); seen.add(c.nm); hits.push({ f: c.f, b });
       ctx.lineWidth = 3 / scale; ctx.strokeStyle = T.bg; ctx.globalAlpha = .55;
       ctx.strokeText(c.nm, c.cx, c.cy);
       ctx.globalAlpha = .95; ctx.fillStyle = T.ink;
@@ -507,7 +521,9 @@ export const WorldMap = {
         // hover is a mouse affordance; on touch the tap opens the card instead
         const r = cv.getBoundingClientRect();
         const [lon, lat] = this.screenToLonLat(e.clientX - r.left, e.clientY - r.top);
-        const f = (lon >= -180 && lon <= 180 && lat >= -60 && lat <= 85) ? featureAt(this.year(), lon, lat) : null;
+        // over a name, the tip names what a click will select: that name's country
+        const f = this.labelAt(e.clientX - r.left, e.clientY - r.top)
+          || ((lon >= -180 && lon <= 180 && lat >= -60 && lat <= 85) ? featureAt(this.year(), lon, lat) : null);
         // The hover name is the SAME name the card will show — nameless ground
         // says so here too rather than hovering a bare "?".
         if (f) {
@@ -536,9 +552,14 @@ export const WorldMap = {
       const wasDrag = drag && drag.moved; drag = null;
       if (wasDrag || P.tapBlocked) return;               // a pinch's last lift is not a click
       const r = cv.getBoundingClientRect();
-      const [lon, lat] = this.screenToLonLat(e.clientX - r.left, e.clientY - r.top);
+      let [lon, lat] = this.screenToLonLat(e.clientX - r.left, e.clientY - r.top);
       const inWorld = lon >= -180 && lon <= 180 && lat >= -60 && lat <= 85;
-      const f = inWorld ? featureAt(this.year(), lon, lat) : null;
+      // A NAME FIRST: a click on "Norway" is Norway, wherever its letters run.
+      // The place it stands for is the name's own anchor (its interior point),
+      // so "Drill down here" drills Norway, not the Sweden under the last letter.
+      const lf = this.labelAt(e.clientX - r.left, e.clientY - r.top);
+      if (lf && lf._lp) [lon, lat] = lf._lp;
+      const f = lf || (inWorld ? featureAt(this.year(), lon, lat) : null);
       if (!f) { SelCard.select(null, null); return; }
       const y = this.year();
       const nm = featureLabel(f, y);
