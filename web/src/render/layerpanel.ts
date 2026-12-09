@@ -515,8 +515,13 @@ export const LayerPanel = {
   },
   onUp() {
     if (!this._drag) return;
-    if (this._drag.live) this._dragEnd = performance.now();
+    const live = this._drag.live;
     this._drag = null;
+    // A PRESS THAT NEVER BECAME A DRAG IS A CLICK, and rebuilding here would
+    // replace the row under the pointer before its click event fires — which is
+    // why a folded group only ever opened from its 13px chevron.
+    if (!live) return;
+    this._dragEnd = performance.now();
     ghost().style.display = 'none';
     document.body.classList.remove('tl-dragging');
     this.build();
