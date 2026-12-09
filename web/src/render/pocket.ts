@@ -160,6 +160,8 @@ function extent(K: Kids, x: (y: number) => number, a: number, b: number) {
    every frame was the same answer sixty times a second. */
 interface Plan { key: string; K: Kids; row: Map<Kid, number>; nRows: number; pts: Kid[]; xps: number[]; slots: EvPackSlot[]; tiers: number }
 const PLAN = new Map<string, Plan>();
+/** Webfonts arrived: names were measured in the fallback face — measure again. */
+export function clearPocketPlans() { PLAN.clear(); }
 
 function plan(ctx: CanvasRenderingContext2D, id: string, K: Kids, xl: (y: number) => number,
   a: number, b: number, G: number, evRight: number, font: string, fontS: string, fontB: string, lkey: string): Plan {

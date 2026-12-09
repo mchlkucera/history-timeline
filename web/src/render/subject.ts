@@ -352,7 +352,7 @@ export const typeLabel = (s: Subject) => (s.type === 'zone' ? 'territory' : s.ty
  * years a person means by "its era".
  *
  * THE ITEM FILLS ~70% OF THE WIDTH, and the frame never runs past today. At
- * 3× its extent Norway (872–now) was a third of the window framed 940 BCE to
+ * 3× its extent a state running to today (Norway, before 1905 was its own record) was a third of the window framed 940 BCE to
  * 2545 — five centuries of future and a mark too short to read as the thing
  * you asked for. A frame that would cross the present slides back so its
  * right edge IS the present, keeping its width.

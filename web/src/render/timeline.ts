@@ -37,7 +37,7 @@ import {
   type Detail, type GNode,
 } from './layers';
 import {
-  kidsOf, isKidOf, ensureKidSubject, layoutPocket, paintPocket, paintChevron, loadChildren, pocketYears,
+  kidsOf, isKidOf, ensureKidSubject, layoutPocket, paintPocket, paintChevron, loadChildren, pocketYears, clearPocketPlans,
   type PocketGeom, type Kid,
 } from './pocket';
 
@@ -2092,9 +2092,11 @@ export const TL = {
           if (id === this.pocket) { this.pocket = null; this.pocketFolded(id); }
           add(d.L.key, id, at.v, K, () => 0);
         } else if (d && at && K) {
-          // culled by a pan: the open one holds, one already folding goes on folding
-          const held = this._pk.get(id) ?? 0;
-          add(d.L.key, id, at.v, K, () => (id === this.pocket ? held : 0));
+          // its block is not drawn this frame (panned away, zoomed past its level,
+          // the detail dial, a search that skips it): the pocket eases shut but stays
+          // the open one, so it comes back when its block does — never a tinted box
+          // hanging under an empty row, never a blank gap.
+          add(d.L.key, id, at.v, K, () => 0);
         } else {
           // its band has left the board (folded into a group, switched off)
           if (id === this.pocket) { this.pocket = null; this.pocketFolded(id); }
@@ -3642,7 +3644,7 @@ export const TL = {
     buildGrammarLegend();
     // the webfonts change every name's width: drop the measured widths AND every
     // lane's event packing (keyed on the face's name, which did not change), repack
-    repaintOnFonts(() => { this._evPk.clear(); clearTextCache(); this.render(); });
+    repaintOnFonts(() => { this._evPk.clear(); clearPocketPlans(); clearTextCache(); this.render(); });
     // §6: the curated children arrive after the corpus; chevrons appear with them
     loadChildren(() => this.paint());
     if (!this._storesBound) {
@@ -3836,7 +3838,7 @@ export const TL = {
       if (b && b.kind === 'more') {
         showTip(e.clientX, e.clientY, b.exp
           ? `<div class=t>${b.band}</div><div class=m>Collapse this lane back to its row cap.</div>`
-          : `<div class=t>${b.band}</div><div class=m>${b.more} more row${b.more === 1 ? '' : 's'} in this lane. Click to open the lane — the band grows, the zoom does not move.</div>`);
+          : `<div class=t>${b.band}</div><div class=m>${b.more} more in this lane. Click to open the lane — the band grows, the zoom does not move.</div>`);
         cv.style.cursor = 'pointer'; return;
       }
       if (b && b.kind === 'spread') {
