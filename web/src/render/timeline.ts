@@ -2747,7 +2747,7 @@ export const TL = {
     // the mark's own footprint, without the hit box's 2px margin or its label;
     // a docked event is a tick standing in a 14px line, the size of its row's
     const isEv = real.kind === 'ev';
-    const bh = isEv ? 14 : Math.max(6, real.h - 4);
+    const bh = isEv ? Math.max(14, Math.ceil(evTickH(this._pDraw, 1)) + 4) : Math.max(6, real.h - 4);
     const by = isEv ? real.y + real.h - 2 - bh : real.y + (real.h - bh) / 2;
     const PAD = 5;                            // the cut-out's margin round mark and name
     const yTop = topEdge + PAD + 2, yBot = vb - BOT_PAD - PAD - 2 - bh;
@@ -2769,7 +2769,8 @@ export const TL = {
       x0 = this.x(it.start, G, Wp); x1 = this.x(Math.max(it.end, it.start), G, Wp);
       name = it.name; sharp = it.sharpness; col = varyColor(catColor(it.cat, T), it.id, isLight)[0];
     }
-    const W = isEv ? TICK_W : Math.max(x1 - x0, 3);
+    // an event's tick is the strip's, at the drawn pitch (evTickW/evTickH)
+    const W = isEv ? evTickW(this._pDraw) : Math.max(x1 - x0, 3);
     const mx0 = isEv ? x0 - 5 : x0, mx1 = isEv ? x0 + 5 : x0 + W;   // the mark's extent
     // ITS OWN NAME, the way its row prints it: inside the bar when it fits,
     // else beside it — and both sit on the same cut-out, so no halo of its own.
@@ -2811,8 +2812,8 @@ export const TL = {
     if (isEv) {
       // the SAME tick the strip paints (paintEvTick), standing on the line's
       // baseline, with the row's own selection ring round it in the accent
-      const tk = TICK_H, base = y + bh - 2;
-      paintEvTick(ctx, x0, base, tk, col, 1);
+      const tk = evTickH(this._pDraw, 1), base = y + bh - 2;
+      paintEvTick(ctx, x0, base, tk, col, 1, W);
       ctx.globalAlpha = 1; ctx.strokeStyle = T.accent; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.roundRect(x0 - 4.5, base - tk - 3, 9, tk + 5, 4.5); ctx.stroke();
     } else {
