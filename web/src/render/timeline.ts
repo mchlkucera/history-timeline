@@ -32,7 +32,6 @@ import { FOLD, roleWord } from './fold';
    boolean, because the canvas dims, it does not rank. */
 import { queryMatch } from './search';
 import { SelCard } from './selcard';
-import { Pins } from './pins';
 import {
   Layers, layerDef, layerDefs, layerIdFor, layerIdOfEvent, passesDetail, polityLvl,
   type Detail, type GNode,
@@ -2262,9 +2261,9 @@ export const TL = {
     const sc = this.scroller();
     const echo = !!sc && this._yEcho >= 0 && Math.abs(sc.scrollTop - this._yEcho) < 0.5;
     this._yEcho = -1;
-    // A PINNED BLOCK RIDES THE WINDOW TOO (see drawDock), so a scroll with a pin
-    // on the board is a repaint even when the pointer is not over the plot.
-    if (!echo && (this.hoverX !== null || Pins.list.length)) this.render();
+    // THE SELECTION RIDES THE WINDOW TOO (see drawDock), so a scroll with
+    // something selected is a repaint even when the pointer is not over the plot.
+    if (!echo && (this.hoverX !== null || SelStore.id)) this.render();
     SelCard.reanchor();
   },
   /** Register another projection of this state (vertical.ts). Repainted by paint(). */
@@ -2317,107 +2316,144 @@ export const TL = {
     return lo + (alpha - lo) * clamp(d / R, 0, 1);
   },
 
-  /* ══ THE PIN DOCK — "it would stay in place somehow (sticky at the edge)" ══
-     The founder: "Make it possible to pin one block - e.g. wolfgang amadeus,
-     when i click it from timeline and when i scroll up on the timeline it would
-     stay in place somehow (sticky at the edge)" — so that, scrolling and
-     zooming, he can still "see what existed in world at the same time".
+  /* ══ THE SELECTION WAITS AT THE EDGE — "instead of pinning this is just 'selected'" ══
+     The owner, retiring the pin: "instead of pinning this is just 'selected'",
+     and "we dont need to show background under it when pinned and the left side
+     - we just keep the dialogue open". So there is no second store and no strip
+     any more. The ONE selected mark (SelStore) is the thing that sticks: when
+     its row scrolls out of the window above or below, the mark itself is drawn
+     at that edge of the plot, at its true time-span, lifted (accent ring, soft
+     shadow) — no strip ground, no name pill, no panel label. Clicking it scrolls
+     back to its row; back in view, it simply sits in its row again. The card is
+     the handle: its × deselects, and the dock goes with the selection.
 
-     STICKY IN Y, NOT IN X. The whole point is comparison against the one time
-     axis, so the docked copy is drawn through this.x() exactly like the real
-     block: it pans and zooms with everything else, frame for frame. Only its
-     ROW is taken out of the sheet and held to the window's edge — the top edge
-     when the real block has scrolled up out of sight, the bottom edge when it is
-     below the fold. While the real block is on screen there is no dock at all;
-     the block itself is the pin, wearing a dashed ring in its own hue.
+     STICKY IN Y, NOT IN X. The copy is drawn through this.x() exactly like the
+     real mark, so it pans and zooms with everything else frame for frame; only
+     its ROW is held to the window. And it is CSS-sticky rather than
+     off-screen-only: the moment the bar's natural y passes the edge line, it
+     stops there, so leaving and coming back is one continuous movement.
 
-     WHY IT IS PAINTED HERE AND NOT AS DOM. The rail and the year pill already
-     solve "pinned to the window, drawn on the sheet", and the answer was to
-     paint at the scroll offset — a DOM strip would need its own copy of x(), its
-     own theme and its own idea of which frame it was on. So the dock is painted
-     on the sheet at the scroll offset, AFTER the Y anchor has made its write (the
-     window is only known then), and onScroll repaints while a pin exists. It
-     hit-tests through the same boxes as everything else, pushed LAST so it wins
-     over the marks it covers.
+     IT IS MET BY SCROLLING AWAY, NEVER ARRIVED AT. The owner: "when we enter
+     timeline we should first see the thing in its right place - now we see it
+     directly pinned". A landing (search, map → Timeline, a card row) frames the
+     window and then centreMark walks the sheet for ~2.4s — through all of that
+     the mark is somewhere off-screen, and docking it would be exactly the
+     complaint. So the dock is ARMED, not automatic. It arms only when both have
+     happened since the selection (or the last deliberate framing, frameTo):
+       · the mark has been SEEN in its own row, with no flight in progress, and
+       · the reader has put a hand on the sheet (wheel, press, key, touch on
+         the scroller) — the programmatic scrolls (centreMark's scrollBy,
+         flashLayer's scrollIntoView, the Y anchor) never stamp that clock.
+     A flight already in progress may carry an existing dock, but never start one.
 
-     NOT IN THE LAYOUT IS NOT GONE. A pin carries its own span (pins.ts), so a
-     block that is culled — panned out of the latched window, under this rung's
-     tier, its lane removed — still docks (at the top), with its dates, and an
-     arrow when the bar itself is off the side of the plot. */
+     WHY IT IS PAINTED HERE AND NOT AS DOM: same reason the rail and the year pill
+     are — the window is only known once the Y anchor has made its write, and a
+     DOM copy would need its own x(), its own theme and its own idea of the frame.
+     Its hit box is pushed LAST, isMatch, so it wins over the marks it covers. */
+  _dock: { id: null as string | null, at: 0, seen: false, side: '' as '' | 'top' | 'bot' },
+  _userAt: 0,
+  _flying: 0,
+  /** A deliberate framing (a landing) starts over: seen again, touched again. */
+  disarmDock() { this._dock.at = performance.now(); this._dock.seen = false; },
   drawDock(ctx: CanvasRenderingContext2D, T: any, cw: number, H: number, G: number, Wp: number) {
-    const pins = Pins.list;
-    if (!pins.length) return;
+    const id = SelStore.id, D = this._dock;
+    if (id !== D.id) { D.id = id; D.at = performance.now(); D.seen = false; D.side = ''; }
+    if (!id) return;
+    const real = this.boxes.find(bx => bx.id === id && (bx.kind === 'spread' || bx.kind === 'ev'));
+    if (!real) { D.side = ''; return; }       // culled at this rung or panned away — nothing to hold
     const st = this.scrollState();
     const vt = st.view ? st.top : 0;
     const vb = st.view ? Math.min(H, st.top + st.view) : H;
-    const DH = 26, BOT_PAD = 30;                    // the bottom 30px are the cursor pill's
+    const BOT_PAD = 30;                       // the bottom 30px are the cursor pill's
     const topEdge = Math.max(vt, AXIS_TOP + 1);
-    let nTop = 0, nBot = 0;
-    for (const p of pins) {
-      const real = this.boxes.find(bx => bx.id === p.id && (bx.kind === 'spread' || bx.kind === 'ev'));
-      let side: 'top' | 'bot' | null = null;
-      if (!real) side = 'top';
-      else if (real.y + real.h < topEdge + 6 + nTop * DH) side = 'top';
-      else if (real.y > vb - BOT_PAD - 6 - nBot * DH) side = 'bot';
-      const col = catColor(p.cat, T);
-      if (!side) {
-        ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.setLineDash([3, 2]);
-        ctx.beginPath(); ctx.roundRect(real.x - 1, real.y - 1, real.w + 2, real.h + 2, 4); ctx.stroke();
-        ctx.restore();
-        continue;
-      }
-      const y = side === 'top' ? topEdge + nTop++ * DH : vb - BOT_PAD - ++nBot * DH;
-      ctx.save();
-      // the strip: the page's own ground, nearly opaque, with a rule on the sheet side
-      ctx.globalAlpha = 0.95; ctx.fillStyle = T.panel; ctx.fillRect(0, y, cw, DH); ctx.globalAlpha = 1;
-      ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.beginPath();
-      const ry = side === 'top' ? Math.round(y + DH) - .5 : Math.round(y) + .5;
-      ctx.moveTo(0, ry); ctx.lineTo(cw, ry); ctx.stroke();
-      // the bar, through the ONE time axis, clipped to the plot
-      const x0 = this.x(p.start, G, Wp), x1 = this.x(Math.max(p.end, p.start), G, Wp);
-      ctx.save(); ctx.beginPath(); ctx.rect(G, y, cw - G, DH); ctx.clip();
-      if (p.end > p.start) this.drawSpread(ctx, x0, Math.max(x1, x0 + 2), y + DH / 2, 12, col, 0.9, 0.85);
-      else { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x0, y + DH / 2, 4, 0, 7); ctx.fill(); }
-      ctx.restore();
-      // the name pill — BESIDE the bar, never on it, so the span stays readable
-      // against the axis: left of its start when there is room, else right of its
-      // end, else (a bar wider than the window) parked at the plot's left edge
-      const dates = p.end > p.start ? `${fmtBig(p.start)} – ${fmtY(p.end)}` : fmtBig(p.start);
-      const pre = x1 < G ? '◂ ' : '', post = x0 > cw ? ' ▸' : '';
-      const nameF = fontUI(11, 600), dateF = fontMono(10);
-      ctx.font = nameF;
-      const name = pre + ellipsize(ctx, p.name, 170, nameF) + post;
-      const nw = ctx.measureText(name).width;
-      ctx.font = dateF; const dw = ctx.measureText(dates).width;
-      const XW = 18, pw = 8 + nw + 8 + dw + 6 + XW;
-      const px = x0 - pw - 6 >= G + 4 ? x0 - pw - 6
-        : x1 + 6 + pw <= cw - 20 ? x1 + 6
-          : clamp(x0, G + 4, Math.max(G + 4, cw - pw - 20));
-      const py = y + 4, ph = DH - 8;
-      ctx.fillStyle = T.panel; ctx.strokeStyle = col; ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.roundRect(px, py, pw, ph, ph / 2); ctx.fill(); ctx.stroke();
-      ctx.textAlign = 'left'; ctx.fillStyle = T.ink; ctx.font = nameF;
-      ctx.fillText(name, px + 8, py + ph / 2 + 4);
-      ctx.fillStyle = T.ink2; ctx.font = dateF;
-      ctx.fillText(dates, px + 8 + nw + 8, py + ph / 2 + 3.5);
-      // ✕ — unpin
-      const xx = px + pw - XW / 2 - 3, xy = py + ph / 2;
-      ctx.strokeStyle = T.ink2; ctx.lineWidth = 1.3; ctx.beginPath();
-      ctx.moveTo(xx - 3.5, xy - 3.5); ctx.lineTo(xx + 3.5, xy + 3.5);
-      ctx.moveTo(xx + 3.5, xy - 3.5); ctx.lineTo(xx - 3.5, xy + 3.5); ctx.stroke();
-      // …and the span ONCE MORE as a 3px rule along the dock's sheet-side edge,
-      // over the pill. On a narrow window the pill has nowhere to go but onto the
-      // bar, and the span against the axis is the one thing the dock is FOR.
-      ctx.save(); ctx.beginPath(); ctx.rect(G, y, cw - G, DH); ctx.clip();
-      ctx.fillStyle = col;
-      ctx.fillRect(x0, side === 'top' ? y + DH - 4 : y + 1, Math.max(x1 - x0, 3), 3);
-      ctx.restore();
-      ctx.restore();
-      // LAST IN, FIRST HIT: the strip over whatever it covers, the ✕ over the strip.
-      // isMatch so a live search's match-first rule cannot reach under the dock.
-      this.boxes.push({ x: 0, y, w: cw, h: DH, kind: 'pin', id: p.id, pin: p, isMatch: true });
-      this.boxes.push({ x: px + pw - XW - 6, y: py - 2, w: XW + 6, h: ph + 4, kind: 'unpin', id: p.id, pin: p, isMatch: true });
+    // the mark's own bar, without the hit box's 2px margin or its label
+    const isEv = real.kind === 'ev';
+    const bh = isEv ? 12 : Math.max(6, real.h - 4);
+    const by = real.y + (real.h - bh) / 2;
+    const yTop = topEdge + 5, yBot = vb - BOT_PAD - 5 - bh;
+    if (!this._flying && by + bh > topEdge && by < vb - BOT_PAD) D.seen = true;
+    const armed = D.seen && this._userAt > D.at && (!this._flying || !!D.side);
+    const side: '' | 'top' | 'bot' = !armed || yBot <= yTop ? ''
+      : by < yTop ? 'top' : by > yBot ? 'bot' : '';
+    D.side = side;
+    if (!side) return;
+    const y = side === 'top' ? yTop : yBot;
+    const bgHsl = hexHsl(T.panel); const isLight = (bgHsl ? bgHsl[2] : 92) > 50;
+    let x0: number, x1: number, name: string, col: string, sharp = 0.85;
+    if (isEv) {
+      const ev = real.ev;
+      x0 = this.x(ev[0], G, Wp); x1 = ev[1] ? this.x(ev[1], G, Wp) : x0;
+      name = String(ev[2]); col = catColor(ev[6], T);
+    } else {
+      const it = real.it;
+      x0 = this.x(it.start, G, Wp); x1 = this.x(Math.max(it.end, it.start), G, Wp);
+      name = it.name; sharp = it.sharpness; col = varyColor(catColor(it.cat, T), it.id, isLight)[0];
     }
+    const W = Math.max(x1 - x0, 3);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(G, Math.max(0, y - 16), cw - G, bh + 32); ctx.clip();
+    // LIFTED: an opaque underlay carries the soft shadow, so the sheet beneath
+    // reads as beneath; then the mark itself, then the accent ring.
+    const point = isEv && x1 - x0 < 3;
+    ctx.save();
+    ctx.shadowColor = isLight ? 'rgba(20,24,32,.26)' : 'rgba(0,0,0,.6)';
+    ctx.shadowBlur = 14; ctx.shadowOffsetY = 4;
+    ctx.fillStyle = T.panel; ctx.beginPath();
+    if (point) ctx.arc(x0, y + bh / 2, 6, 0, 7); else ctx.roundRect(x0, y, W, bh, 3);
+    ctx.fill();
+    ctx.restore();
+    if (point) { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x0, y + bh / 2, 4, 0, 7); ctx.fill(); }
+    else this.drawSpread(ctx, x0, x0 + W, y + bh / 2, bh, col, 0.95, Math.max(sharp, 0.6), W);
+    ctx.strokeStyle = T.accent; ctx.lineWidth = 1.5; ctx.beginPath();
+    if (point) ctx.arc(x0, y + bh / 2, 7.5, 0, 7); else ctx.roundRect(x0 - 2, y - 2, W + 4, bh + 4, 4);
+    ctx.stroke();
+    // ITS OWN NAME, the way its row prints it: inside the bar when it fits, else
+    // beside it on a halo of the page — words on the sheet, never a pill.
+    const f = fontUI(11, 600);
+    ctx.font = f;
+    const vx0 = Math.max(x0, G), vx1 = Math.min(x0 + W, cw);
+    const inside = !point && vx1 - vx0 - 12 >= ctx.measureText(name).width;
+    let tx: number, label = name;
+    if (inside) tx = vx0 + 6;
+    else {
+      const room = 220;
+      label = ellipsize(ctx, name, room, f);
+      const labW = ctx.measureText(label).width;
+      const after = (point ? x0 + 10 : x0 + W + 7);
+      tx = after + labW <= cw - 24 ? after : Math.max(G + 4, (point ? x0 - 10 : x0 - 7) - labW);
+      if (x0 + W < G) { label = '◂ ' + label; tx = G + 6; }
+      else if (x0 > cw) { label = label + ' ▸'; tx = cw - 24 - ctx.measureText(label).width; }
+    }
+    const textY = y + bh / 2 + 4;
+    ctx.textAlign = 'left';
+    if (inside) {
+      ctx.fillStyle = inkFor(col, T.panel, 0.95, 0.95, T.ink, T.panel);
+    } else {
+      ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = T.panel;
+      ctx.strokeText(label, tx, textY); ctx.fillStyle = T.ink;
+    }
+    ctx.fillText(label, tx, textY);
+    const lw = ctx.measureText(label).width;
+    ctx.restore();
+    // LAST IN, FIRST HIT — the copy over whatever it covers. isMatch so a live
+    // search's match-first rule cannot reach under it.
+    const hx0 = Math.max(G, Math.min(point ? x0 - 8 : x0 - 2, tx - 2));
+    const hx1 = Math.min(cw, Math.max(point ? x0 + 8 : x0 + W + 2, tx + lw + 2));
+    this.boxes.push({ x: hx0, y: y - 4, w: Math.max(8, hx1 - hx0), h: bh + 8, kind: 'dock', id, side, isMatch: true, it: real.it, ev: real.ev, band: real.band });
+  },
+  /** Back to its row: the sheet scrolls until the real mark sits mid-window. */
+  undock(id: string) {
+    const sc = this.scroller();
+    const real = this.boxes.find(bx => bx.id === id && (bx.kind === 'spread' || bx.kind === 'ev'));
+    if (!sc || !real) {
+      const w = SelCard.wiring;                // not drawn at all — the full landing
+      if (w) w.showOnTimeline(id);
+      return;
+    }
+    this._yAnchor = null;
+    const r = this.rectOf(real), port = sc.getBoundingClientRect();
+    const dy = (r.top + r.height / 2) - (port.top + port.height / 2);
+    sc.scrollTo({ top: sc.scrollTop + dy, behavior: reduceMotion() ? 'auto' : 'smooth' });
   },
 
   render() {
@@ -2820,8 +2856,8 @@ export const TL = {
     // the finished one. Before the panel is placed, scrollHeight is a stale answer
     // and every correction taken from it would be one frame behind.
     this.applyYAnchor(lay);
-    // …and the PIN DOCK, after the anchor and for the same reason: it is pinned to
-    // the WINDOW, and the window is only known once the anchor has had its write.
+    // …and the SELECTION'S DOCK, after the anchor and for the same reason: it is
+    // held to the WINDOW, and the window is only known once the anchor has written.
     this.drawDock(ctx, T, cw, H, G, Wp);
     // …and the rail, which measures the finished sheet against the window
     this.updateRail();
@@ -2844,9 +2880,11 @@ export const TL = {
   animTo(a: number, b: number, done?: () => void) {
     if (reduceMotion()) { this.d0 = a; this.d1 = b; this._relatch = true; this.paint(); done?.(); return; }
     const va0 = tv(this.d0), vb0 = tv(this.d1), va1 = tv(a), vb1 = tv(b), t0 = performance.now();
+    this._flying++;                    // a flight never STARTS a dock (see drawDock)
     const step = (t: number) => {
       const p = clamp((t - t0) / 650, 0, 1), e = p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
       this.d0 = ty(va0 + (va1 - va0) * e); this.d1 = ty(vb0 + (vb1 - vb0) * e);
+      if (p >= 1) this._flying = Math.max(0, this._flying - 1);
       this._relatch = true; this.paint();
       if (p < 1) requestAnimationFrame(step); else done?.();
     };
@@ -2873,6 +2911,9 @@ export const TL = {
    */
   frameTo(a: number, b: number) {
     this._holdYear = true;
+    // A FRAMING IS A LANDING: the reader must see the mark in its row again
+    // before it may wait at the edge (drawDock's arming rule).
+    this.disarmDock();
     // Cleared on a macrotask, never synchronously: with prefers-reduced-motion
     // animTo calls done() in the same tick as the click, which is BEFORE React
     // has flushed the tab switch — so a synchronous clear would hand the flag
@@ -2927,9 +2968,9 @@ export const TL = {
   /** Where a selected id is on screen right now, or null if it is not drawn. */
   anchorOf(id: string): DOMRect | null {
     if (!this.cv || !this.cv.clientWidth) return null;
-    // the dock's own boxes carry the pin's id too — they are a copy, not the mark,
+    // the dock's box carries the selection's id too — it is a copy, not the mark,
     // and "is it drawn?" (Lab's landing test) must not be answered by the copy
-    const b = this.boxes.find(bx => bx.id === id && bx.kind !== 'pin' && bx.kind !== 'unpin');
+    const b = this.boxes.find(bx => bx.id === id && bx.kind !== 'dock');
     return b ? this.rectOf(b) : null;
   },
 
@@ -2992,9 +3033,17 @@ export const TL = {
     if (!this._storesBound) {
       this._storesBound = true;
       TimeStore.subscribe(() => this.paint());
-      // a pin added or let go — from the card, or from the dock's own ✕
-      Pins.load();
-      Pins.subscribe(() => this.render());
+      // THE READER'S HAND ON THE SHEET — the one clock that arms the dock (see
+      // drawDock). Capture, passive: it only stamps the time, it decides nothing.
+      // The scroller holds the canvas, the panel and the rail, so a wheel, a press
+      // or a touch anywhere on the board counts, and nothing programmatic does.
+      const sc = this.scroller();
+      if (sc) {
+        const stamp = () => { this._userAt = performance.now(); };
+        for (const t of ['wheel', 'pointerdown', 'touchstart', 'keydown']) {
+          sc.addEventListener(t, stamp, { capture: true, passive: true });
+        }
+      }
       SelStore.subscribe(() => {
         this.paint();
         renderRelatedPanel($('#tlRelPanel'), SelStore.id);
@@ -3141,12 +3190,10 @@ export const TL = {
       if (e.pointerType !== 'mouse') return;
       const b = this.hitAt(mx, my);
       this.render();
-      if (b && (b.kind === 'pin' || b.kind === 'unpin')) {
-        const pn = b.pin;
-        showTip(e.clientX, e.clientY, b.kind === 'unpin'
-          ? `<div class=t>${pn.name}</div><div class=m>Unpin — let it scroll away with its lane again.</div>`
-          : `<div class=t>${pn.name}</div><div class=m>${fmtBig(pn.start)}${pn.end > pn.start ? ' – ' + fmtY(pn.end) : ''} · pinned</div>` +
-            `<div class=m>Click to go back to it in its lane.</div>`);
+      if (b && b.kind === 'dock') {
+        const nm = b.it ? b.it.name : b.ev ? b.ev[2] : '';
+        showTip(e.clientX, e.clientY, `<div class=t>${nm}</div>` +
+          `<div class=m>Selected · its row is ${b.side === 'top' ? 'above' : 'below'}. Click to scroll back to it.</div>`);
         cv.style.cursor = 'pointer'; return;
       }
       if (b && b.kind === 'more') {
@@ -3187,16 +3234,9 @@ export const TL = {
         return;
       }
       const b = this.hitAt(mx, my, pad);
-      // THE DOCK. ✕ lets the pin go; anywhere else on the strip goes back to the
-      // real block — the same landing as the card's Timeline cell, which reveals
-      // its lane if it has to, frames it, scrolls it into the window and selects it.
-      if (b && b.kind === 'unpin') { hideTip(); Pins.remove(b.id); this.render(); return; }
-      if (b && b.kind === 'pin') {
-        hideTip();
-        const w = SelCard.wiring;
-        if (w) w.showOnTimeline(b.id); else SelCard.select(b.id, null);
-        return;
-      }
+      // THE DOCK. "Clicking it scrolls back to its row" — the selection is
+      // already this one, so nothing is re-selected and nothing is re-framed.
+      if (b && b.kind === 'dock') { hideTip(); this.undock(b.id); return; }
       if (b && b.kind === 'more') {                    // open (or close) the lane — never zoom
         if (b.lane) {
           if (this.expanded.has(b.lane)) this.expanded.delete(b.lane); else this.expanded.add(b.lane);

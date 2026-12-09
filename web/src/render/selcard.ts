@@ -149,7 +149,6 @@ import { Layers, lanesOf, pickLane, pickedLane, planReveal } from './layers';
 // The card's picture — a glyph per kind of thing, a Wikipedia thumbnail over
 // it when there is one. See selcard-icons.ts.
 import { glyphFor, glyphKey, thumbFailed, thumbFor, thumbKnown } from './selcard-icons';
-import { Pins } from './pins';
 
 const GAP = 10;          // breathing room between the card and the thing it names
 const MARGIN = 10;       // hard viewport inset
@@ -738,7 +737,6 @@ export const SelCard = {
       `<span class="tl-selcard__dot" aria-hidden="true"></span>` +
       `<span class="tl-selcard__kicker"><b>${esc(catLabel(s))}</b> · ${esc(typeLabel(s))}${band ? ' · ' + esc(band) : ''}</span>` +
       `</div>` +
-      this.pinButton(s) +
       `<button type="button" class="tl-selcard__x" data-act="close" aria-label="Close" title="Close  Esc">` +
       `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">` +
       `<path d="M4 4l8 8M12 4l-8 8"/></svg></button>` +
@@ -884,25 +882,6 @@ export const SelCard = {
     const known = thumbKnown(id);
     if (known !== undefined) put(known);
     else void thumbFor(id, s.name).then(put);
-  },
-
-  /**
-   * THE PIN, beside the ×. "Make it possible to pin one block - e.g. wolfgang
-   * amadeus … it would stay in place somehow (sticky at the edge)". Offered for
-   * exactly what the Timeline cell is offered for — anything a lane can draw —
-   * because the pin is a Timeline idea: its docked copy rides the time axis.
-   * It borrows the ×'s box, so it is the same size and the same quiet ink, and
-   * says its state with the glyph (outline / filled) and aria-pressed.
-   */
-  pinButton(s: Subject): string {
-    if (s.minimal || planReveal(s.id).need === 'never') return '';
-    const on = Pins.has(s.id);
-    return `<button type="button" class="tl-selcard__x tl-selcard__pin" data-act="pin" aria-pressed="${on}"` +
-      ` aria-label="${on ? 'Unpin' : 'Pin to the timeline'}"` +
-      ` title="${on ? 'Unpin — let it scroll away with its lane' : 'Pin — keep it in sight at the edge of the timeline while you scroll and zoom'}"` +
-      (on ? ` style="color: var(--tl-ink)"` : '') + `>` +
-      `<svg viewBox="0 0 16 16" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">` +
-      `<path d="M6 2.5h4l-.6 4 2.6 2.5H4l2.6-2.5z"/><path d="M8 9v4.5" fill="none"/></svg></button>`;
   },
 
   /**
@@ -1171,9 +1150,6 @@ export const SelCard = {
       // reading of the selection, but it is the only reading that carries a
       // dismiss control, so dismissing it has to mean dismissing the thing.
       case 'close': SelStore.set(null); this.hide(true); break;
-      // PIN — see pins.ts and timeline.ts drawDock. The card repaints so the
-      // button says which state it is in now.
-      case 'pin': Pins.toggle(s.id); this.paint(); break;
       // THE SAME VERB AS A CONNECTIONS ROW. It used to hand over a SPAN, which
       // framed two numbers whether or not any lane drew anything between them —
       // "Make sure its impossible to zoom in on something that does not exist"
