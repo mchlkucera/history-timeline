@@ -1,0 +1,1011 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timeline — how should lanes work?</title>
+<meta name="description" content="A clickable decision tool: three decisions about lanes, each played out on the same small board.">
+<style>
+/* =============================================================================
+   lanemodel — one self-contained page. Tokens are a trimmed copy of
+   web/src/styles/tokens.css ("Survey"), so this file can be published alone.
+   Accent (Minium) is spent only on "where you are": the landed / pinned block.
+   Selection in the chrome is marked with ink, never the accent.
+   ============================================================================= */
+:root {
+  color-scheme: light;
+  --tl-plate:#12181A; --tl-graphite:#505E63; --tl-chalk:#6D7B7F; --tl-film:#F5F7F6; --tl-chart:#E3E8E6;
+  --tl-rule-c:#C7D0CD; --tl-minium:#B4382A; --tl-rubric:#8E2C21;
+  --tl-ground:var(--tl-chart); --tl-canvas-bg:#E7ECEA; --tl-surface:var(--tl-film); --tl-surface-2:#EDF0EF; --tl-surface-3:#E4E9E7;
+  --tl-surface-over:rgba(245,247,246,.9); --tl-hover:rgba(18,24,26,.045); --tl-press:rgba(18,24,26,.085); --tl-selected:rgba(18,24,26,.07);
+  --tl-ink:var(--tl-plate); --tl-ink-2:var(--tl-graphite); --tl-ink-3:var(--tl-chalk); --tl-ink-invert:#F5F7F6;
+  --tl-rule:var(--tl-rule-c); --tl-rule-soft:#D6DEDB; --tl-rule-strong:#ADB9B6;
+  --tl-graticule:rgba(18,24,26,.055); --tl-graticule-5:rgba(18,24,26,.10); --tl-tick:rgba(18,24,26,.30); --tl-tick-major:rgba(18,24,26,.55);
+  --tl-accent:var(--tl-minium); --tl-accent-hover:var(--tl-rubric); --tl-accent-soft:rgba(180,56,42,.12); --tl-accent-line:rgba(180,56,42,.45);
+  --tl-cat-power:#2C4E8F; --tl-cat-war:#8B4A31; --tl-cat-belief:#6B3F79; --tl-cat-sci:#1F6E63;
+  --tl-cat-art:#A33A63; --tl-cat-nature:#4F6B2B; --tl-cat-society:#8A6B15; --tl-cat-reach:#16657E;
+  --tl-sea:#DCE4E3; --tl-land:#D3DAD6; --tl-coast:rgba(18,24,26,.30);
+  --tl-font-ui:"Instrument Sans","Helvetica Neue",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  --tl-font-mono:"IBM Plex Mono",ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+  --tl-font-mark:"Instrument Serif","Iowan Old Style",Charter,Georgia,"Times New Roman",serif;
+  --tl-radius-xs:3px; --tl-radius-sm:4px; --tl-radius-md:6px; --tl-radius-lg:8px;
+  --tl-shadow-panel:0 1px 2px rgba(18,24,26,.05),0 8px 24px -10px rgba(18,24,26,.20);
+  --tl-shadow-pop:0 2px 4px rgba(18,24,26,.06),0 16px 40px -12px rgba(18,24,26,.28);
+  --tl-ease:cubic-bezier(.2,.7,.3,1);
+  --lm-move:480ms;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --tl-plate:#DEE6E4; --tl-graphite:#8D9A9C; --tl-chalk:#6E7D82; --tl-film:#0E1416; --tl-chart:#080C0D;
+  --tl-rule-c:#242E31; --tl-minium:#E4644B; --tl-rubric:#F07A62;
+  --tl-canvas-bg:#0A1012; --tl-surface-2:#131B1D; --tl-surface-3:#1B2427; --tl-surface-over:rgba(14,20,22,.9);
+  --tl-hover:rgba(222,230,228,.055); --tl-press:rgba(222,230,228,.10); --tl-selected:rgba(222,230,228,.08); --tl-ink-invert:#0E1416;
+  --tl-rule-soft:#1B2427; --tl-rule-strong:#354246;
+  --tl-graticule:rgba(222,230,228,.05); --tl-graticule-5:rgba(222,230,228,.09); --tl-tick:rgba(222,230,228,.28); --tl-tick-major:rgba(222,230,228,.52);
+  --tl-accent-soft:rgba(228,100,75,.16); --tl-accent-line:rgba(228,100,75,.46);
+  --tl-cat-power:#7098DC; --tl-cat-war:#C98058; --tl-cat-belief:#B287C0; --tl-cat-sci:#45B39D;
+  --tl-cat-art:#E0789F; --tl-cat-nature:#92B85C; --tl-cat-society:#D2A63C; --tl-cat-reach:#4FAFC9;
+  --tl-sea:#0B1416; --tl-land:#263336; --tl-coast:rgba(222,230,228,.26);
+  --tl-shadow-panel:0 1px 2px rgba(0,0,0,.5),0 10px 28px -10px rgba(0,0,0,.7);
+  --tl-shadow-pop:0 2px 6px rgba(0,0,0,.55),0 20px 48px -14px rgba(0,0,0,.8);
+}
+@media (prefers-reduced-motion: reduce) { :root { --lm-move: 1ms; } }
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin:0; background:var(--tl-canvas-bg); color:var(--tl-ink); font-family:var(--tl-font-ui); font-size:13px; line-height:1.45; }
+:where(h1,h2,h3,p) { margin:0; }
+:where(button) { font:inherit; color:inherit; background:none; border:0; cursor:pointer; padding:0; }
+button:focus-visible { outline:2px solid var(--tl-accent); outline-offset:2px; }
+
+.lm { max-width:1200px; margin:0 auto; padding:28px 24px 64px; }
+.lm-head { display:flex; justify-content:space-between; align-items:flex-end; gap:24px; margin-bottom:18px; }
+.lm-kicker { font:500 10px/1 var(--tl-font-mono); letter-spacing:.08em; text-transform:uppercase; color:var(--tl-ink-3); margin-bottom:10px; }
+.lm-title { font:400 34px/1.05 var(--tl-font-mark); letter-spacing:-.01em; }
+.lm-lede { color:var(--tl-ink-2); max-width:70ch; margin-top:10px; font-size:14px; line-height:1.55; }
+.lm-lede q { color:var(--tl-ink); font-style:italic; }
+.lm-theme { display:flex; border:1px solid var(--tl-rule); border-radius:var(--tl-radius-sm); overflow:hidden; flex:none; }
+.lm-theme button { padding:5px 10px; font-size:11px; color:var(--tl-ink-2); }
+.lm-theme button[aria-pressed="true"] { background:var(--tl-surface-3); color:var(--tl-ink); }
+
+.lm-nav { display:flex; align-items:stretch; gap:2px; border-bottom:1px solid var(--tl-rule); margin-bottom:22px; position:sticky; top:0; background:var(--tl-canvas-bg); z-index:30; }
+.lm-tab { padding:12px 14px 11px; color:var(--tl-ink-2); border-bottom:2px solid transparent; margin-bottom:-1px; display:flex; gap:8px; align-items:baseline; }
+.lm-tab b { font:600 10px/1 var(--tl-font-mono); color:var(--tl-ink-3); }
+.lm-tab[aria-selected="true"] { color:var(--tl-ink); border-bottom-color:var(--tl-ink); }
+.lm-tab:hover { color:var(--tl-ink); }
+.lm-picks { margin-left:auto; align-self:center; font:500 11px/1 var(--tl-font-mono); color:var(--tl-ink-3); display:flex; gap:6px; align-items:center; }
+.lm-picks span { color:var(--tl-ink); border:1px solid var(--tl-rule-strong); border-radius:var(--tl-radius-xs); padding:4px 6px; }
+
+.lm-sec[hidden] { display:none; }
+.lm-q { display:flex; gap:16px; align-items:baseline; margin-bottom:14px; }
+.lm-q h2 { font:400 24px/1.15 var(--tl-font-mark); }
+.lm-q p { color:var(--tl-ink-2); max-width:76ch; }
+
+.lm-opts { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:14px; }
+.lm-opt { text-align:left; border:1px solid var(--tl-rule); border-radius:var(--tl-radius-md); background:var(--tl-surface); padding:12px 14px 12px; display:flex; flex-direction:column; gap:6px; transition:border-color .15s, background .15s; position:relative; }
+.lm-opt:hover { border-color:var(--tl-rule-strong); }
+.lm-opt[aria-pressed="true"] { border-color:var(--tl-ink); background:var(--tl-surface-3); box-shadow:inset 0 0 0 1px var(--tl-ink); }
+.lm-opt-top { display:flex; align-items:baseline; gap:8px; }
+.lm-opt-l { font:600 12px/1 var(--tl-font-mono); width:20px; height:20px; display:inline-grid; place-items:center; border:1px solid var(--tl-rule-strong); border-radius:var(--tl-radius-xs); flex:none; }
+.lm-opt[aria-pressed="true"] .lm-opt-l { background:var(--tl-ink); color:var(--tl-ink-invert); border-color:var(--tl-ink); }
+.lm-opt-n { font-weight:600; font-size:14px; }
+.lm-rec { margin-left:auto; font:500 9.5px/1 var(--tl-font-mono); letter-spacing:.08em; text-transform:uppercase; color:var(--tl-ink-3); border:1px dashed var(--tl-rule-strong); padding:3px 5px; border-radius:var(--tl-radius-xs); }
+.lm-opt-d { color:var(--tl-ink-2); font-size:12.5px; }
+.lm-opt-t { font-size:12px; color:var(--tl-ink-2); display:grid; gap:2px; border-top:1px solid var(--tl-rule-soft); padding-top:6px; margin-top:auto; }
+.lm-opt-t i { font-style:normal; font-family:var(--tl-font-mono); color:var(--tl-ink); margin-right:4px; }
+
+.lm-mix { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:14px; }
+.lm-mixcol { border:1px solid var(--tl-rule); border-radius:var(--tl-radius-md); background:var(--tl-surface); padding:10px 12px; }
+.lm-mixcol h3 { font:600 10px/1 var(--tl-font-mono); letter-spacing:.08em; text-transform:uppercase; color:var(--tl-ink-3); margin-bottom:8px; }
+.lm-seg { display:flex; flex-direction:column; gap:4px; }
+.lm-seg button { display:flex; gap:8px; align-items:center; padding:5px 6px; border-radius:var(--tl-radius-sm); color:var(--tl-ink-2); text-align:left; }
+.lm-seg button:hover { background:var(--tl-hover); }
+.lm-seg button[aria-pressed="true"] { color:var(--tl-ink); background:var(--tl-selected); }
+.lm-seg button[aria-pressed="true"] .lm-opt-l { background:var(--tl-ink); color:var(--tl-ink-invert); border-color:var(--tl-ink); }
+
+/* ── Board ───────────────────────────────────────────────────────────────── */
+.bd { border:1px solid var(--tl-rule); border-radius:var(--tl-radius-md); background:var(--tl-surface); overflow:hidden; }
+.bd-bar { display:flex; gap:10px; align-items:center; padding:8px 10px; border-bottom:1px solid var(--tl-rule); flex-wrap:wrap; }
+.bd-scen { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.bd-scen-l { font:500 10px/1 var(--tl-font-mono); letter-spacing:.08em; text-transform:uppercase; color:var(--tl-ink-3); margin-right:2px; }
+.btn { border:1px solid var(--tl-rule-strong); border-radius:var(--tl-radius-sm); padding:5px 9px; font-size:12px; color:var(--tl-ink); background:var(--tl-surface); white-space:nowrap; transition:background .12s, border-color .12s; }
+.btn:hover { background:var(--tl-hover); border-color:var(--tl-ink-3); }
+.btn.primary { background:var(--tl-ink); color:var(--tl-ink-invert); border-color:var(--tl-ink); }
+.btn.primary:hover { opacity:.88; }
+.btn.ghosty { border-style:dashed; color:var(--tl-ink-2); }
+.btn.playing { box-shadow:0 0 0 2px var(--tl-ink-3); }
+.btn[hidden] { display:none; }
+.bd-tools { margin-left:auto; display:flex; gap:8px; align-items:center; }
+.chip { display:flex; align-items:center; gap:6px; border:1px solid var(--tl-rule); border-radius:var(--tl-radius-sm); padding:3px 8px 3px 4px; height:32px; font-size:11.5px; color:var(--tl-ink-2); background:var(--tl-surface-2); }
+.chip:hover { border-color:var(--tl-rule-strong); }
+.chip svg { width:46px; height:26px; display:block; background:var(--tl-sea); border-radius:2px; }
+.chip svg path { fill:var(--tl-land); stroke:var(--tl-coast); stroke-width:.6; transition:fill .25s; }
+.chip svg path.nor { cursor:pointer; }
+.chip.on svg path.nor { fill:var(--tl-accent); }
+.chip .arrow { opacity:0; transform:translateX(-4px); transition:all .25s; color:var(--tl-ink); }
+.chip.on .arrow { opacity:1; transform:none; }
+.chip.search { min-width:150px; padding-left:8px; }
+.chip .mag { width:9px; height:9px; border:1.5px solid var(--tl-ink-3); border-radius:50%; position:relative; flex:none; }
+.chip .mag::after { content:""; position:absolute; width:4px; height:1.5px; background:var(--tl-ink-3); right:-4px; bottom:-2px; transform:rotate(45deg); }
+.chip.search.on { border-color:var(--tl-ink-3); color:var(--tl-ink); }
+.chip .q::after { content:""; display:inline-block; width:1px; height:12px; margin-left:1px; vertical-align:-2px; background:currentColor; opacity:0; }
+.chip.search.on .q::after { opacity:1; animation:blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity:0; } }
+.lanecount { font:500 11px/1 var(--tl-font-mono); color:var(--tl-ink-2); border:1px solid var(--tl-rule); padding:6px 7px; border-radius:var(--tl-radius-xs); transition:background .3s, color .3s; white-space:nowrap; }
+.lanecount.flash { background:var(--tl-ink); color:var(--tl-ink-invert); }
+
+.bd-stage { display:grid; grid-template-columns:176px 1fr; grid-template-rows:26px 330px; position:relative; }
+.bd-rh { grid-area:1/1; border-right:1px solid var(--tl-rule); border-bottom:1px solid var(--tl-rule); font:500 10px/26px var(--tl-font-mono); letter-spacing:.08em; text-transform:uppercase; color:var(--tl-ink-3); padding-left:12px; }
+.bd-axis { grid-area:1/2; position:relative; overflow:hidden; border-bottom:1px solid var(--tl-rule); }
+.bd-rail { grid-area:2/1; position:relative; overflow:hidden; border-right:1px solid var(--tl-rule); background:var(--tl-surface); }
+.bd-plot { grid-area:2/2; position:relative; overflow:hidden; background:var(--tl-canvas-bg); cursor:default; }
+.bd-say { display:flex; gap:10px; align-items:baseline; padding:9px 12px; border-top:1px solid var(--tl-rule); min-height:38px; color:var(--tl-ink-2); font-size:12.5px; }
+.bd-say b { font:600 10px/1 var(--tl-font-mono); color:var(--tl-ink-3); letter-spacing:.06em; text-transform:uppercase; flex:none; }
+.bd-say span { transition:opacity .2s; }
+.bd-hint { margin-left:auto; font-size:11px; color:var(--tl-ink-3); flex:none; }
+
+/* positioned, keyed elements */
+.el { position:absolute; transition:left var(--lm-move) var(--tl-ease), top var(--lm-move) var(--tl-ease), width var(--lm-move) var(--tl-ease), height var(--lm-move) var(--tl-ease), opacity .35s ease, transform .35s var(--tl-ease), background-color .3s, box-shadow .3s; }
+.bd.instant .el { transition:opacity .35s ease, transform .35s var(--tl-ease), background-color .3s, box-shadow .3s; }
+.el.enter { opacity:0 !important; transform:scale(.9); }
+.el.leave { opacity:0 !important; pointer-events:none; }
+
+.tick { top:0; height:26px; font:500 10px/1 var(--tl-font-mono); color:var(--tl-ink-3); }
+.tick span { position:absolute; left:4px; top:9px; white-space:nowrap; }
+.tick::before { content:""; position:absolute; left:0; bottom:0; height:6px; width:1px; background:var(--tl-tick); }
+.tick.major { color:var(--tl-ink-2); }
+.tick.major::before { height:10px; background:var(--tl-tick-major); }
+.grid { width:1px; background:var(--tl-graticule); z-index:0; }
+.grid.major { background:var(--tl-graticule-5); }
+
+.lane { z-index:0; border-bottom:1px solid var(--tl-rule-soft); }
+.lane.ghost { background:repeating-linear-gradient(135deg, transparent 0 7px, var(--tl-hover) 7px 8px); outline:1px dashed var(--tl-rule-strong); outline-offset:-3px; }
+.lane.own, .lane.pro { background:var(--tl-selected); }
+.grp { z-index:0; background:var(--tl-surface-2); border-bottom:1px solid var(--tl-rule); }
+.fold { z-index:0; border-bottom:1px solid var(--tl-rule-soft); font-size:11px; color:var(--tl-ink-3); padding:5px 10px; font-style:italic; }
+
+.band { z-index:1; background:var(--tl-surface-2); border-top:1px solid var(--tl-rule); border-bottom:1px solid var(--tl-rule); box-shadow:inset 0 6px 8px -8px rgba(0,0,0,.4); }
+.band-h { position:absolute; top:0; height:20px; display:flex; gap:8px; align-items:center; white-space:nowrap; font:600 9.5px/1 var(--tl-font-mono); letter-spacing:.07em; text-transform:uppercase; color:var(--tl-ink-3); }
+.band-h .btn { padding:2px 6px; font:500 10.5px/1.2 var(--tl-font-ui); letter-spacing:0; text-transform:none; }
+.band-h .btn.mk { border-color:var(--tl-ink-2); }
+.band-h .btn.mk.pulse { animation:pulse 1s ease 2; }
+@keyframes pulse { 50% { background:var(--tl-ink); color:var(--tl-ink-invert); } }
+
+.bar { z-index:2; height:16px; border-radius:2px; background:color-mix(in srgb, var(--c) 32%, var(--tl-canvas-bg)); box-shadow:inset 2px 0 0 var(--c); color:var(--tl-ink); font:500 11px/16px var(--tl-font-ui); white-space:nowrap; }
+.bar .lb { position:absolute; left:0; right:0; top:0; padding:0 5px 0 7px; overflow:hidden; text-overflow:ellipsis; display:flex; align-items:center; gap:4px; }
+.bar .lb > em { font-style:normal; overflow:hidden; text-overflow:ellipsis; }
+.bar.out .lb { left:calc(100% + 4px); right:auto; padding:0; overflow:visible; color:var(--tl-ink-2); }
+.bar.kid { height:14px; font-size:10.5px; line-height:14px; background:color-mix(in srgb, var(--c) 22%, var(--tl-surface-2)); }
+.bar.dim { opacity:.45; }
+.bar.drill { cursor:pointer; }
+.bar.drill:hover { background:color-mix(in srgb, var(--c) 45%, var(--tl-canvas-bg)); }
+.bar .seg { position:absolute; top:3px; bottom:3px; width:1px; background:color-mix(in srgb, var(--c) 70%, transparent); }
+.bar .chev { font-size:8px; color:var(--tl-ink-2); border:1px solid var(--tl-rule-strong); border-radius:2px; width:13px; height:12px; display:inline-grid; place-items:center; flex:none; background:var(--tl-surface); line-height:1; }
+.bar .pin { width:9px; height:10px; flex:none; color:var(--tl-accent); }
+.bar.hi { box-shadow:inset 2px 0 0 var(--c), 0 0 0 1.5px var(--tl-accent), 0 0 0 5px var(--tl-accent-soft); z-index:3; }
+.bar.hi.out .lb { color:var(--tl-ink); font-weight:600; }
+.bar.docked { z-index:7; }
+.ph { z-index:2; height:16px; border:1px dashed var(--tl-rule-strong); border-radius:2px; font:500 10.5px/14px var(--tl-font-ui); color:var(--tl-ink-3); padding-left:6px; white-space:nowrap; overflow:hidden; }
+
+.dot { z-index:2; height:20px; display:flex; align-items:center; gap:4px; font:400 10.5px/1 var(--tl-font-ui); color:var(--tl-ink-2); white-space:nowrap; overflow:hidden; }
+.dot i { width:7px; height:7px; border-radius:50%; background:var(--c); flex:none; margin-left:1px; }
+.dot span { overflow:hidden; text-overflow:ellipsis; }
+.dot.dim { opacity:.45; }
+
+.dockbg { z-index:6; background:var(--tl-surface-over); border-bottom:1px solid var(--tl-rule-strong); box-shadow:var(--tl-shadow-panel); backdrop-filter:blur(3px); }
+.dockbg.bottom { border-bottom:0; border-top:1px solid var(--tl-rule-strong); }
+.strip { z-index:6; background:var(--tl-surface-over); border-bottom:1px solid var(--tl-rule-strong); box-shadow:var(--tl-shadow-panel); backdrop-filter:blur(3px); }
+
+.c-power{--c:var(--tl-cat-power)} .c-war{--c:var(--tl-cat-war)} .c-belief{--c:var(--tl-cat-belief)} .c-sci{--c:var(--tl-cat-sci)}
+.c-art{--c:var(--tl-cat-art)} .c-nature{--c:var(--tl-cat-nature)} .c-society{--c:var(--tl-cat-society)} .c-reach{--c:var(--tl-cat-reach)}
+
+/* rail */
+.rl { z-index:1; border-bottom:1px solid var(--tl-rule-soft); padding:6px 8px 0 12px; font:500 12px/16px var(--tl-font-ui); color:var(--tl-ink); display:flex; gap:6px; align-items:flex-start; overflow:hidden; }
+.rl .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.rl.two { flex-wrap:wrap; align-content:flex-start; row-gap:4px; }
+.rl.two .nm { flex:1 1 100%; }
+.rl.two .acts { margin-left:0; }
+.bar.nolab .lb em, .bar.nolab .lb .chev { display:none; }
+.rl.in { padding-left:22px; }
+.rl.in2 { padding-left:32px; }
+.rl.ghost { color:var(--tl-ink-2); font-style:italic; background:repeating-linear-gradient(135deg, transparent 0 7px, var(--tl-hover) 7px 8px); }
+.rl.own, .rl.pro { background:var(--tl-selected); }
+.rl .tag { font:500 9px/1 var(--tl-font-mono); letter-spacing:.06em; text-transform:uppercase; color:var(--tl-ink-3); border:1px solid var(--tl-rule-strong); border-radius:2px; padding:2px 3px; margin-top:1px; flex:none; font-style:normal; }
+.rl .acts { margin-left:auto; display:flex; gap:3px; flex:none; font-style:normal; }
+.mini { font:500 10.5px/1 var(--tl-font-ui); border:1px solid var(--tl-rule-strong); border-radius:3px; padding:2px 5px; color:var(--tl-ink); background:var(--tl-surface); }
+.mini:hover { background:var(--tl-hover); }
+.mini.x { padding:2px 4px; color:var(--tl-ink-2); }
+.handle { color:var(--tl-ink-3); letter-spacing:-2px; font-size:11px; cursor:grab; flex:none; }
+.r-grp { z-index:1; background:var(--tl-surface-2); border-bottom:1px solid var(--tl-rule); font:600 10px/24px var(--tl-font-mono); letter-spacing:.08em; text-transform:uppercase; color:var(--tl-ink-2); padding-left:12px; white-space:nowrap; overflow:hidden; }
+.r-fold { z-index:1; border-bottom:1px solid var(--tl-rule-soft); font:500 12px/24px var(--tl-font-ui); color:var(--tl-ink-2); padding-left:22px; white-space:nowrap; overflow:hidden; cursor:pointer; text-align:left; }
+.r-fold:hover { color:var(--tl-ink); background:var(--tl-hover); }
+.r-fold small { color:var(--tl-ink-3); font-size:10.5px; }
+.r-sub { z-index:1; font:400 10.5px/1 var(--tl-font-ui); color:var(--tl-ink-3); padding:3px 0 0 30px; white-space:nowrap; overflow:hidden; }
+.r-sub::before { content:""; position:absolute; left:22px; top:2px; bottom:2px; width:1px; background:var(--tl-rule-strong); }
+.r-bh { z-index:1; font:600 10.5px/20px var(--tl-font-ui); color:var(--tl-ink-2); padding-left:22px; white-space:nowrap; overflow:hidden; display:flex; gap:5px; align-items:center; }
+.r-dock { z-index:7; background:var(--tl-surface-over); font:600 9.5px/1 var(--tl-font-mono); letter-spacing:.07em; text-transform:uppercase; color:var(--tl-ink-2); padding:0 8px 0 12px; display:flex; align-items:center; gap:6px; white-space:nowrap; overflow:hidden; border-bottom:1px solid var(--tl-rule-strong); }
+.r-dock.bottom { border-bottom:0; border-top:1px solid var(--tl-rule-strong); }
+.r-dock em { font:500 11.5px/1 var(--tl-font-ui); letter-spacing:0; text-transform:none; color:var(--tl-ink); font-style:normal; overflow:hidden; text-overflow:ellipsis; }
+.r-dock .mini { margin-left:auto; }
+.r-dock svg { width:9px; height:10px; color:var(--tl-accent); flex:none; }
+
+.lm-foot { margin-top:26px; color:var(--tl-ink-3); font-size:11.5px; max-width:90ch; }
+
+@media (max-width: 880px) {
+  .lm-opts, .lm-mix { grid-template-columns:1fr; }
+  .lm-head { flex-direction:column; align-items:flex-start; }
+  .bd-stage { grid-template-columns:128px 1fr; }
+  .lm-picks { display:none; }
+}
+</style>
+</head>
+<body>
+<main class="lm">
+  <header class="lm-head">
+    <div>
+      <div class="lm-kicker">Timeline · design prototype · fake data · experiments/lanemodel</div>
+      <h1 class="lm-title">How should lanes work?</h1>
+      <p class="lm-lede">
+        <q>Maybe when we click on Norway it should appear in Europe…</q>
+        Three decisions, each played out on the same small board. Pick an option, press a scenario, watch what moves.
+        Switching options keeps the story — the board morphs to show the difference.
+      </p>
+    </div>
+    <div class="lm-theme" role="group" aria-label="Theme">
+      <button type="button" data-theme="dark" aria-pressed="true">Dark</button>
+      <button type="button" data-theme="light" aria-pressed="false">Light</button>
+    </div>
+  </header>
+
+  <nav class="lm-nav" role="tablist">
+    <button class="lm-tab" role="tab" data-tab="land" aria-selected="true"><b>1</b>First landing</button>
+    <button class="lm-tab" role="tab" data-tab="drill" aria-selected="false"><b>2</b>Drill down</button>
+    <button class="lm-tab" role="tab" data-tab="top" aria-selected="false"><b>3</b>Top level</button>
+    <button class="lm-tab" role="tab" data-tab="all" aria-selected="false"><b>+</b>Combined</button>
+    <div class="lm-picks" title="Your current pick per decision">Your picks <span id="pk-land">A</span><span id="pk-drill">X</span><span id="pk-top">R</span></div>
+  </nav>
+
+  <section class="lm-sec" data-sec="land">
+    <div class="lm-q"><h2>1 · First landing</h2><p>You jump to something that is not on your board: Norway from the map, or Mozart from search while Music isn't on the board. Where does it show up?</p></div>
+    <div class="lm-opts" data-dec="land"></div>
+    <div class="bd-host" data-board="land"></div>
+  </section>
+
+  <section class="lm-sec" data-sec="drill" hidden>
+    <div class="lm-q"><h2>2 · Drill down</h2><p>You want more of one block: the Habsburg Monarchy's lands and rulers, or Mozart's life. Music is kept on this board. Tip: click any block with a small arrow.</p></div>
+    <div class="lm-opts" data-dec="drill"></div>
+    <div class="bd-host" data-board="drill"></div>
+  </section>
+
+  <section class="lm-sec" data-sec="top" hidden>
+    <div class="lm-q"><h2>3 · Top level</h2><p>What are the board's grand categories? Switch options and watch the same blocks move to their new homes.</p></div>
+    <div class="lm-opts" data-dec="top"></div>
+    <div class="bd-host" data-board="top"></div>
+  </section>
+
+  <section class="lm-sec" data-sec="all" hidden>
+    <div class="lm-q"><h2>Combined</h2><p>Mix one option from each decision, then play the whole story end to end: map → scroll → search → drill → zoom.</p></div>
+    <div class="lm-mix"></div>
+    <div class="bd-host" data-board="all"></div>
+  </section>
+
+  <p class="lm-foot">Fake data, roughly right years. Pinning works as shipped: a pinned block docks at the top or bottom edge of the plot when its row scrolls away, still on the time axis. Scroll the board with the wheel; pinch or ctrl-wheel to zoom.</p>
+</main>
+
+<script>
+"use strict";
+/* ═══ DATA ══════════════════════════════════════════════════════════════════ */
+const FULL = [800, 1950];
+const I = {};
+function put(id, n, s, e, c, x) { I[id] = Object.assign({ n, s, e: e == null ? null : e, c }, x || {}); }
+// Deep time
+put('mwp','Medieval Warm Period',950,1250,'nature'); put('lia','Little Ice Age',1300,1850,'nature');
+put('samalas','Samalas eruption',1257,null,'nature'); put('tambora','Tambora',1815,null,'nature'); put('krak','Krakatoa',1883,null,'nature');
+// Europe
+put('char','Charlemagne crowned',800,null,'power'); put('schism','Great Schism',1054,null,'belief'); put('magna','Magna Carta',1215,null,'society');
+put('plague','Black Death',1347,null,'society'); put('print','Printing press',1450,null,'sci'); put('refo','Reformation',1517,null,'belief');
+put('westph','Westphalia',1648,null,'war'); put('frrev','French Revolution',1789,null,'society'); put('ww1','World War I',1914,null,'war');
+put('byz','Byzantine Empire',800,1453,'power'); put('kiev','Kievan Rus',882,1240,'power'); put('hre','Holy Roman Empire',962,1806,'power');
+put('fra','Kingdom of France',987,1792,'power'); put('hab','Habsburg Monarchy',1526,1918,'power',{drill:1}); put('rus','Russia',1547,1917,'power');
+// Middle East & Africa
+put('wisdom','House of Wisdom',830,null,'sci'); put('crus','First Crusade',1096,null,'belief'); put('baghdad','Sack of Baghdad',1258,null,'war');
+put('constp','Fall of Constantinople',1453,null,'war'); put('suez','Suez Canal',1869,null,'reach');
+put('abb','Abbasid Caliphate',800,1258,'power'); put('fat','Fatimids',909,1171,'power'); put('selj','Seljuks',1037,1194,'power');
+put('mam','Mamluk Sultanate',1250,1517,'power'); put('ott','Ottoman Empire',1299,1922,'power'); put('saf','Safavid Persia',1501,1736,'power');
+// Asia
+put('gunp','Gunpowder weapons',904,null,'sci'); put('genghis','Genghis Khan',1206,null,'war'); put('zheng','Zheng He voyages',1405,null,'reach');
+put('tokug','Tokugawa Japan',1603,null,'power'); put('meiji','Meiji Restoration',1868,null,'society');
+put('tang','Tang',800,907,'power'); put('khmer','Khmer Empire',802,1431,'power'); put('song','Song',960,1279,'power'); put('yuan','Yuan',1271,1368,'power');
+put('delhi','Delhi Sultanate',1206,1526,'power'); put('ming','Ming',1368,1644,'power'); put('mughal','Mughal Empire',1526,1857,'power'); put('qing','Qing',1644,1912,'power');
+// Americas
+put('tenoch','Tenochtitlan founded',1325,null,'society'); put('colum','Columbus lands',1492,null,'reach'); put('cortes','Cortés',1519,null,'war');
+put('usind','US independence',1776,null,'power'); put('latin','Spanish America revolts',1810,null,'war');
+put('toltec','Toltecs',900,1168,'power'); put('aztec','Aztec Empire',1428,1521,'power'); put('inca','Inca Empire',1438,1533,'power');
+put('nspain','New Spain',1535,1821,'power'); put('usa','United States',1776,1950,'power'); put('mex','Mexico',1821,1950,'power');
+// Music (composers)
+put('hild','Hildegard',1098,1179,'art'); put('mach','Machaut',1300,1377,'art'); put('pales','Palestrina',1525,1594,'art'); put('monte','Monteverdi',1567,1643,'art');
+put('bach','Bach',1685,1750,'art'); put('moz','Mozart',1756,1791,'art',{drill:1, full:'Wolfgang Amadeus Mozart'}); put('beet','Beethoven',1770,1827,'art'); put('verdi','Verdi',1813,1901,'art');
+// Norway (only on the map today)
+put('nor','Norway',872,1950,'power',{drill:1, seg:[1397,1524,1814,1905]});
+// People / Ideas (option F)
+put('charl','Charlemagne',768,814,'power'); put('genP','Genghis Khan',1162,1227,'power'); put('suley','Suleiman',1494,1566,'power');
+put('eliz','Elizabeth I',1533,1603,'power'); put('louis','Louis XIV',1638,1715,'power'); put('napo','Napoleon',1769,1821,'power'); put('vic','Victoria',1819,1901,'power');
+put('avic','Ibn Sina',980,1037,'sci'); put('aqui','Aquinas',1225,1274,'belief'); put('khald','Ibn Khaldun',1332,1406,'society');
+put('galil','Galileo',1564,1642,'sci'); put('newt','Newton',1643,1727,'sci'); put('kant','Kant',1724,1804,'belief'); put('darw','Darwin',1809,1882,'sci');
+put('dante','Dante',1265,1321,'art'); put('leo','Leonardo',1452,1519,'art'); put('shak','Shakespeare',1564,1616,'art');
+put('schol','Scholasticism',1100,1500,'belief'); put('trent','Council of Trent',1545,null,'belief');
+put('scirev','Scientific Revolution',1543,1687,'sci'); put('steam','Steam engine',1712,null,'sci'); put('origin','Origin of Species',1859,null,'sci');
+put('m-chant','Gregorian chant',800,1100,'art'); put('m-ars','Ars nova',1310,1377,'art'); put('m-ren','Renaissance',1400,1600,'art');
+put('m-bar','Baroque',1600,1750,'art'); put('m-cla','Classical',1750,1820,'art'); put('m-rom','Romantic',1820,1900,'art');
+// Drill children
+put('hab-at','Austria',1526,1918,'power'); put('hab-bh','Bohemia & Hungary',1526,1918,'power');
+put('hab-f1','Ferdinand I',1526,1564,'society'); put('hab-r2','Rudolf II',1576,1612,'society'); put('hab-l1','Leopold I',1658,1705,'society');
+put('hab-mt','Maria Theresa',1740,1780,'society'); put('hab-j2','Joseph II',1780,1790,'society'); put('hab-fj','Franz Joseph',1848,1916,'society');
+put('hab-wm','White Mountain',1620,null,'war'); put('hab-vi','Siege of Vienna',1683,null,'war'); put('hab-48','1848 revolutions',1848,null,'society'); put('hab-67','Compromise',1867,null,'power');
+put('moz-sa','Salzburg',1756,1781,'art'); put('moz-vi','Vienna',1781,1791,'art');
+put('moz-gt','Grand tour',1763,1766,'reach'); put('moz-it','Italy',1769,1773,'reach'); put('moz-pa','Paris',1777,1779,'reach');
+put('moz-fi','Figaro',1786,null,'art'); put('moz-dg','Don Giovanni',1787,null,'art'); put('moz-mf','Magic Flute',1791,null,'art');
+put('nor-k1','Kingdom',872,1397,'power'); put('nor-ka','Kalmar Union',1397,1523,'power'); put('nor-dn','Denmark–Norway',1524,1814,'power');
+put('nor-sw','With Sweden',1814,1905,'power'); put('nor-k2','Kingdom',1905,1950,'power');
+put('nor-sb','Stamford Bridge',1066,null,'war'); put('nor-bd','Black Death in Bergen',1349,null,'society'); put('nor-co','Constitution',1814,null,'power'); put('nor-in','Independence',1905,null,'power');
+
+const KIDS = {
+  hab: { title:'Habsburg Monarchy', what:'lands · rulers · events', focus:[1480,1940], groups:[
+    { n:'Lands', items:['hab-at','hab-bh'] }, { n:'Rulers', items:['hab-f1','hab-r2','hab-l1','hab-mt','hab-j2','hab-fj'] },
+    { n:'Events', items:['hab-wm','hab-vi','hab-48','hab-67'] } ] },
+  moz: { title:"Mozart's life", what:'places · travels · works', focus:[1740,1805], groups:[
+    { n:'Places', items:['moz-sa','moz-vi'] }, { n:'Travels', items:['moz-gt','moz-it','moz-pa'] }, { n:'Works', items:['moz-fi','moz-dg','moz-mf'] } ] },
+  nor: { title:'Norway', what:'stages · events', focus:FULL, groups:[
+    { n:'Stages', items:['nor-k1','nor-ka','nor-dn','nor-sw','nor-k2'] }, { n:'Events', items:['nor-sb','nor-bd','nor-co','nor-in'] } ] },
+};
+const OWN = { nor:['nor','nor-sb','nor-bd','nor-co','nor-in'], moz:['moz','moz-fi','moz-dg','moz-mf'] };
+
+const EU_ESS = ['char','schism','magna','plague','print','refo','westph','frrev','ww1'];
+const EU_ST = ['byz','kiev','hre','fra','hab','rus'];
+const ME_ESS = ['wisdom','crus','baghdad','constp','suez'], ME_ST = ['abb','fat','selj','mam','ott','saf'];
+const AS_ESS = ['gunp','genghis','zheng','tokug','meiji'], AS_ST = ['tang','khmer','song','yuan','delhi','ming','mughal','qing'];
+const AM_ESS = ['tenoch','colum','cortes','usind','latin'], AM_ST = ['toltec','aztec','inca','nspain','usa','mex'];
+const DEEP = ['mwp','lia','samalas','tambora','krak'];
+const MUS = ['hild','mach','pales','monte','bach','moz','beet','verdi'];
+
+// Lane registry, per top-level structure. Lane ids are shared across structures
+// where the concept is shared, so switching structure morphs instead of swapping.
+const LANES = {
+  R: { deep:['Deep time',DEEP], 'eu-ess':['Essentials',EU_ESS], 'eu-st':['States & empires',EU_ST], mus:['Music',MUS],
+       'me-ess':['Essentials',ME_ESS], 'me-st':['States & empires',ME_ST], 'as-ess':['Essentials',AS_ESS], 'as-st':['States & empires',AS_ST],
+       'am-ess':['Essentials',AM_ESS], 'am-st':['States & empires',AM_ST] },
+  K: { deep:['Deep time',DEEP], 'eu-ess':['Europe · Essentials',EU_ESS], 'eu-st':['Europe · States & empires',EU_ST],
+       'me-ess':['Middle East · Essentials',ME_ESS], 'me-st':['Middle East · States',ME_ST], 'as-ess':['Asia · Essentials',AS_ESS], 'as-st':['Asia · States & empires',AS_ST],
+       'am-ess':['Americas · Essentials',AM_ESS], 'am-st':['Americas · States',AM_ST], mus:['Music',MUS] },
+  F: { deep:['Deep time',DEEP], 'eu-st':['Europe',EU_ST.concat(EU_ESS)], 'me-st':['Middle East & Africa',ME_ST.concat(ME_ESS)],
+       'as-st':['Asia',AS_ST.concat(AS_ESS)], 'am-st':['Americas',AM_ST.concat(AM_ESS)],
+       'pp-rul':['Rulers',['charl','genP','suley','eliz','louis','napo','vic']], 'pp-thk':['Thinkers',['avic','aqui','khald','galil','newt','kant','darw']],
+       'pp-art':['Artists & composers',['dante','leo','shak','bach','moz','beet']],
+       'id-rel':['Religions',['schol','schism','crus','refo','trent']], 'id-sci':['Science & tech',['wisdom','gunp','print','scirev','steam','origin']],
+       'id-mus':['Music',['m-chant','m-ars','m-ren','m-bar','m-cla','m-rom']] },
+};
+const STRUCT = {
+  R: [ {lane:'deep'}, {group:'Europe'}, {lane:'eu-ess',d:1}, {lane:'eu-st',d:1}, {folder:'eu-cul', n:'Culture', kids:['mus'], more:'Music · Art · Science'},
+       {group:'Middle East & Africa'}, {lane:'me-ess',d:1}, {lane:'me-st',d:1}, {group:'Asia'}, {lane:'as-ess',d:1}, {lane:'as-st',d:1},
+       {group:'Americas'}, {lane:'am-ess',d:1}, {lane:'am-st',d:1} ],
+  K: [ {lane:'deep'}, {lane:'eu-ess'}, {lane:'eu-st'}, {lane:'me-ess'}, {lane:'me-st'}, {lane:'as-ess'}, {lane:'as-st'}, {lane:'am-ess'}, {lane:'am-st'},
+       {hidden:'mus'} ],
+  F: [ {lane:'deep'}, {group:'Places'}, {lane:'eu-st',d:1}, {lane:'me-st',d:1}, {lane:'as-st',d:1}, {lane:'am-st',d:1},
+       {group:'People'}, {lane:'pp-rul',d:1}, {lane:'pp-thk',d:1}, {lane:'pp-art',d:1},
+       {group:'Ideas & culture'}, {lane:'id-rel',d:1}, {lane:'id-sci',d:1}, {lane:'id-mus',d:1} ],
+};
+const HOME = { nor:{R:'eu-st',K:'eu-st',F:'eu-st'}, moz:{R:'mus',K:'mus',F:'pp-art'} };
+const HOME_NAME = { nor:{R:'Europe › States & empires',K:'Europe · States & empires',F:'Places › Europe'},
+                    moz:{R:'Europe › Culture › Music',K:'Music',F:'People › Artists & composers'} };
+
+const DECS = {
+  land: { name:'First landing', opts: {
+    A:{ n:'In its home lane', rec:true, d:'Shows up inside Europe › States & empires, highlighted and pinned. Nothing is added. If the home lane is off the board (Music), it appears dashed until you keep or dismiss it.',
+        p:'board never grows; things land where they belong', m:'a dashed lane is one more idea to learn' },
+    B:{ n:'Its own new lane', d:'A “Norway” lane is added with its block and events. Every jump adds a lane.',
+        p:'obvious; one lane per thing you looked at', m:'board grows with every click; Europe ends up twice' },
+    C:{ n:'Pinned strip only', d:'The board is untouched. Norway lives only as a strip docked at the top edge, on the time axis, until unpinned.',
+        p:'zero structure change; always in view', m:'no context around it; strips stack up and cover rows' } } },
+  drill: { name:'Drill down', opts: {
+    X:{ n:'Expand in place', rec:true, d:'An arrow on the block opens a band right under it, inside its lane: parts, rulers, events. Collapse folds it back.',
+        p:'board structure never changes; collapse undoes it', m:'a tall band pushes the lanes below down' },
+    Y:{ n:'Promote to its own lane', d:'Drilling down moves the block into a lane of its own, under its old lane. Reorderable, removable.',
+        p:'a drilled thing becomes a first-class lane', m:'every drill grows the board; it leaves its context' },
+    Z:{ n:'Expand, then “Make it a lane”', d:'Expands in place first. Inside the band, “Make it a lane” promotes it if you want to keep it.',
+        p:'cheap look first; commit only if you care', m:'two steps and two concepts to learn' } } },
+  top: { name:'Top level', opts: {
+    R:{ n:'Regions, themes inside', rec:true, d:'Deep time, Europe, Middle East & Africa, Asia, Americas. Each holds Essentials and States; themes like Music nest inside a region and open on demand.',
+        p:'close to today; one obvious home per thing', m:'themes repeat per region (Music in Europe, Music in Asia…)' },
+    F:{ n:'Places · People · Ideas', d:'Three families. Regions under Places; rulers, thinkers, artists under People; religions, science, music under Ideas & culture.',
+        p:'grand, browsable; people and ideas get a real home', m:'Mozart is in People, his music in Ideas: two places to look' },
+    K:{ n:'Keep today’s board', d:'Nine flat lanes, region · facet. Optional lanes like Music bolt on at the bottom.',
+        p:'zero work', m:'themes have no home; they pile up at the bottom' } } },
+};
+const DEFAULTS = { land:'A', drill:'X', top:'R' };
+const PICKS = Object.assign({}, DEFAULTS);
+
+/* ═══ HELPERS ═══════════════════════════════════════════════════════════════ */
+const $ = (s, r) => (r || document).querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const textW = s => s.length * 6.1;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const CANCEL = Symbol('cancel');
+const PIN_SVG = '<svg class="pin" viewBox="0 0 9 10" aria-hidden="true"><path d="M2.5 .8h4L6 3.6l1.8 1.8H1.2L3 3.6z" fill="currentColor"/><path d="M4.5 5.4v4" stroke="currentColor" stroke-width="1.2"/></svg>';
+const MAP_SVG = '<svg viewBox="0 0 46 26" aria-hidden="true">' +
+  '<path d="M3 21 L11 17 L17 18 L23 16 L31 17 L38 15 L45 18 L45 26 L2 26 Z"/>' +
+  '<path d="M7 9 L10 8 L11 13 L9 16 L6 14 Z"/>' +
+  '<path d="M27 3 L31 4 L31 10 L28 15 L25 14 L26 9 Z"/>' +
+  '<path d="M33 3 L37 4 L37 10 L34 12 L32 9 Z"/>' +
+  '<path class="nor" data-act="norway" d="M16 12 L19 6 L23 2 L27 1 L27 3 L26 9 L25 14 L21 15 L17 14 Z"/></svg>';
+
+const VH = 330, PAD = 5, BAR_ROW = 22, BAR_H = 16, DOT_ROW = 20, GROUP_H = 24, FOLD_H = 24, BAND_HEAD = 22, KID_ROW = 18, KID_H = 14, STRIP_H = 26;
+
+function tween(dur, fn) {
+  return new Promise(res => {
+    const t0 = performance.now();
+    const step = now => {
+      const t = Math.min(1, (now - t0) / dur);
+      fn(t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+      if (t < 1) requestAnimationFrame(step); else res();
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+function pack(ids) {
+  const ends = [], rowOf = {};
+  for (const id of ids) {
+    let r = ends.findIndex(e => I[id].s >= e);
+    if (r < 0) { r = ends.length; ends.push(0); }
+    ends[r] = I[id].e; rowOf[id] = r;
+  }
+  return { n: ends.length, rowOf };
+}
+
+/* ═══ BOARD ═════════════════════════════════════════════════════════════════ */
+const SCEN = {
+  norway: 'Click Norway on the map', mozart: 'Search Mozart', hab: 'Expand Habsburg Monarchy', mozlife: "Expand Mozart's life",
+  mklane: 'Make it a lane', scroll: 'Scroll down', zoom: 'Zoom', story: 'Play the full story', reset: 'Reset',
+};
+const BOARD_CFG = {
+  land:  { scen:['norway','mozart','scroll','zoom'], init:{}, auto:'norway' },
+  drill: { scen:['hab','mozlife','mklane','scroll','zoom'], init:{ kept:{ mus:true } }, auto:'hab' },
+  top:   { scen:['mozart','norway','hab','scroll','zoom'], init:{}, auto:null },
+  all:   { scen:['story','norway','scroll','mozart','mozlife','hab','zoom'], init:{}, auto:null },
+};
+
+class Board {
+  constructor(host, kind) {
+    this.kind = kind; this.cfg = BOARD_CFG[kind]; this.run = 0; this.maps = {}; this.played = false;
+    host.innerHTML =
+      '<div class="bd">' +
+        '<div class="bd-bar"><div class="bd-scen"><span class="bd-scen-l">Play</span>' +
+          this.cfg.scen.map(s => `<button class="btn${s === 'story' ? ' primary' : ''}" data-act="${s}">${esc(SCEN[s])}</button>`).join('') +
+          '<button class="btn ghosty" data-act="reset">Reset</button></div>' +
+          '<div class="bd-tools">' +
+            `<button class="chip map" data-act="norway" title="The historical map: click Norway">${MAP_SVG}<span>Map</span><span class="arrow">Norway → Timeline</span></button>` +
+            '<button class="chip search" data-act="mozart" title="Search"><span class="mag"></span><span class="q">Search</span></button>' +
+            '<span class="lanecount">9 lanes</span>' +
+          '</div></div>' +
+        '<div class="bd-stage"><div class="bd-rh">Lanes</div><div class="bd-axis"></div><div class="bd-rail"></div><div class="bd-plot"></div></div>' +
+        '<div class="bd-say"><b>Now</b><span class="say-t">Press a scenario above.</span><span class="bd-hint">wheel scrolls · pinch zooms</span></div>' +
+      '</div>';
+    this.root = $('.bd', host); this.axis = $('.bd-axis', host); this.rail = $('.bd-rail', host); this.plot = $('.bd-plot', host);
+    this.sayEl = $('.say-t', host); this.countEl = $('.lanecount', host);
+    this.mapChip = $('.chip.map', host); this.searchChip = $('.chip.search', host);
+    this.reset(true);
+    this.root.addEventListener('click', e => {
+      const a = e.target.closest('[data-act]'); if (!a || !this.root.contains(a)) return;
+      e.stopPropagation(); this.act(a.dataset.act, a.dataset.id);
+    });
+    this.plot.addEventListener('wheel', e => this.wheel(e), { passive: false });
+  }
+
+  fresh() {
+    const init = this.cfg.init;
+    return { landed: [], pin: null, hi: null, open: {}, kept: Object.assign({}, init.kept || {}), scrollY: 0, d0: FULL[0], d1: FULL[1] };
+  }
+  reset(silent, keepRun) {
+    if (!keepRun) this.run++;
+    this.st = this.fresh();
+    this.mapChip.classList.remove('on'); this.searchChip.classList.remove('on'); $('.q', this.searchChip).textContent = 'Search';
+    this.lastCount = null;
+    if (!silent) { this.say('Back to the starting board.'); }
+    this.render();
+  }
+  say(t, step) { this.sayEl.style.opacity = 0; setTimeout(() => { this.sayEl.textContent = (step ? step + '  ' : '') + t; this.sayEl.style.opacity = 1; }, 120); }
+  begin() { this.run++; return this.run; }
+  async wait(ms, run) { await new Promise(r => setTimeout(r, ms)); if (run !== this.run) throw CANCEL; }
+
+  /* ── structure ─────────────────────────────────────────────────────────── */
+  revealed() {
+    // Lanes that are off the board but shown anyway: kept by the reader, or
+    // (option A) opened dashed because something just landed in them.
+    const P = PICKS, out = {};
+    for (const k in this.st.kept) if (this.st.kept[k]) out[k] = 'kept';
+    if (P.land === 'A') for (const id of this.st.landed) { const h = HOME[id][P.top]; if (!out[h]) out[h] = 'ghost'; }
+    return out;
+  }
+  lanes() {
+    const P = PICKS, top = P.top, reg = LANES[top], rev = this.revealed(), out = [];
+    const mk = (id, x) => Object.assign({ t:'lane', id, n: reg[id][0], items: reg[id][1].slice(), extra: [] }, x || {});
+    for (const e of STRUCT[top]) {
+      if (e.group) out.push({ t:'group', id:'g-' + e.group, n:e.group });
+      else if (e.folder) {
+        const shown = e.kids.filter(k => rev[k]);
+        out.push({ t:'folder', id:e.folder, n:e.n, more:e.more, open: shown.length > 0, kids:e.kids });
+        for (const k of shown) out.push(mk(k, { d:2, ghost: rev[k] === 'ghost' }));
+      } else if (e.hidden) { if (rev[e.hidden]) out.push(mk(e.hidden, { ghost: rev[e.hidden] === 'ghost' })); }
+      else out.push(mk(e.lane, { d: e.d || 0 }));
+    }
+    if (P.land === 'A') {
+      for (const id of this.st.landed) {
+        const L = out.find(l => l.t === 'lane' && l.id === HOME[id][top]);
+        if (L && !L.items.includes(id)) L.extra.push(id);
+      }
+    } else if (P.land === 'B') {
+      for (const id of this.st.landed) out.unshift({ t:'lane', id:'own-' + id, n: I[id].n, items: OWN[id].slice(), extra: [], own: id });
+    }
+    // drill: promoted lanes
+    for (const id of Object.keys(this.st.open)) {
+      if (this.mode(id) !== 'lane') continue;
+      const idx = out.findIndex(l => l.t === 'lane' && (l.items.includes(id) || l.extra.includes(id)));
+      if (idx < 0) continue;
+      const src = out[idx];
+      src.away = (src.away || []).concat(id);
+      out.splice(idx + 1, 0, { t:'lane', id:'pro-' + id, n: KIDS[id].title, items:[id], extra:[], pro:id, d: src.d || 0 });
+    }
+    return out;
+  }
+  mode(id) { const d = PICKS.drill; if (!this.st.open[id]) return null; return d === 'X' ? 'band' : d === 'Y' ? 'lane' : this.st.open[id]; }
+
+  /* ── layout ────────────────────────────────────────────────────────────── */
+  layout() {
+    const st = this.st, P = PICKS, W = this.W, lanes = this.lanes();
+    const X = yr => (yr - st.d0) / (st.d1 - st.d0) * W;
+    const used = new Set(), plot = [], rail = [];
+    const keyOf = (id, lid) => { if (!used.has(id)) { used.add(id); return id; } return id + '@' + lid; };
+    const hiSet = new Set(P.land === 'C' ? [] : st.landed);
+    let y = 0, nLanes = 0;
+
+    const barSpec = (id, key, yy, o) => {
+      const it = I[id], x0 = X(it.s), x1 = X(it.e), w = Math.max(3, x1 - x0 - 1);
+      const kid = o.kid, h = kid ? KID_H : BAR_H, pinned = st.pin === id && P.land !== 'C' && !o.strip, hi = o.hi;
+      const drill = it.drill && !o.strip && !kid;
+      const open = drill && st.open[id];
+      const chev = drill ? `<span class="chev" data-act="drill" data-id="${id}" title="${open ? 'Collapse' : 'Expand'}">${open ? '▾' : '▸'}</span>` : '';
+      const pin = (pinned || o.strip) ? `<span data-act="${o.strip ? 'unstrip' : 'unpin'}" data-id="${id}" title="Unpin">${PIN_SVG}</span>` : '';
+      const need = textW(it.n) + 14 + (drill ? 18 : 0) + (pin ? 13 : 0);
+      const out = w < Math.min(need, 40);
+      const inset = Math.max(0, -x0);
+      const segs = (it.seg && !kid) ? it.seg.map(s => `<i class="seg" style="left:${((s - it.s) / (it.e - it.s) * 100).toFixed(2)}%"></i>`).join('') : '';
+      const cls = 'bar c-' + it.c + (out ? ' out' : '') + (hi ? ' hi' : '') + (kid ? ' kid' : '') + (drill ? ' drill' : '') + (o.dim ? ' dim' : '');
+      return { k:key, cls, x:x0, y:yy + (o.rowH - h) / 2, w, h, pinned, id,
+        html:`${segs}<span class="lb" style="${out ? '' : 'margin-left:' + inset.toFixed(0) + 'px'}">${pin}<em>${esc(it.n)}</em>${chev}</span>`,
+        data: drill ? { act:'drill', id } : null, title: it.full || it.n };
+    };
+    const dotRow = (ids, yy, o) => {
+      const xs = ids.map(id => ({ id, x: X(I[id].s) })).sort((a, b) => a.x - b.x);
+      xs.forEach((d, i) => {
+        const next = xs[i + 1] ? xs[i + 1].x : W + 999, room = next - d.x - 8, it = I[d.id];
+        const w = Math.max(9, Math.min(textW(it.n) + 16, room));
+        plot.push({ k: keyOf(d.id, o.lid), cls:'dot c-' + it.c + (o.dim && !hiSet.has(d.id) ? ' dim' : ''), x: d.x - 4.5, y: yy, w, h: DOT_ROW,
+          html:`<i></i><span>${esc(it.n)}</span>`, title: it.n + ' · ' + it.s });
+      });
+    };
+    const kidBlock = (id, yy, asBand, lid) => {
+      const K = KIDS[id], y0 = yy;
+      if (asBand) {
+        rail.push({ k:'rbh:' + id, cls:'r-bh', x:0, y:yy, w:176, h:BAND_HEAD, html:`<span>▾ ${esc(K.title)}</span>` });
+        yy += BAND_HEAD;
+      }
+      K.groups.forEach((g, gi) => {
+        const gy = yy, bars = g.items.filter(k => I[k].e != null), dots = g.items.filter(k => I[k].e == null);
+        if (bars.length) {
+          const pk = pack(bars);
+          for (const b of bars) plot.push(barSpec(b, keyOf(b, lid), yy + pk.rowOf[b] * KID_ROW, { kid:true, rowH:KID_ROW }));
+          yy += pk.n * KID_ROW;
+        }
+        if (dots.length) { dotRow(dots, yy - 1, { lid }); yy += DOT_ROW - 2; }
+        rail.push({ k:'rs:' + id + ':' + gi, cls:'r-sub', x:0, y:gy, w:176, h:yy - gy, html: esc(g.n) });
+      });
+      yy += 5;
+      if (asBand) {
+        const ix = clamp(X(I[id].s), 8, Math.max(8, W - 420));
+        const mk = P.drill === 'Z' ? `<button class="btn mk${this.pulseMk ? ' pulse' : ''}" data-act="mklane" data-id="${id}">Make it a lane</button>` : '';
+        plot.push({ k:'band:' + id, cls:'band', x:0, y:y0, w:W, h:yy - y0,
+          html:`<div class="band-h" style="left:${ix}px">${esc(K.title)} · ${esc(K.what)}<button class="btn" data-act="drill" data-id="${id}">Collapse</button>${mk}</div>` });
+      }
+      return yy;
+    };
+
+    for (const L of lanes) {
+      if (L.t === 'group') {
+        plot.push({ k:'gb:' + L.id, cls:'grp', x:0, y, w:W, h:GROUP_H });
+        rail.push({ k:'rg:' + L.id, cls:'r-grp', x:0, y, w:176, h:GROUP_H, html: esc(L.n) });
+        y += GROUP_H; continue;
+      }
+      if (L.t === 'folder') {
+        plot.push({ k:'fb:' + L.id, cls:'fold', x:0, y, w:W, h:FOLD_H, html: L.open ? '' : 'Themes — closed until you open one' });
+        rail.push({ k:'rf:' + L.id, cls:'r-fold', x:0, y, w:176, h:FOLD_H, tag:'button', data:{ act:'folder', id:L.id },
+          html:`${L.open ? '▾' : '▸'} ${esc(L.n)} <small>${L.open ? '' : esc(L.more)}</small>` });
+        y += FOLD_H; continue;
+      }
+      nLanes++;
+      const y0 = y; y += PAD;
+      const all = L.items.concat(L.extra);
+      const bars = all.filter(id => I[id].e != null), dots = all.filter(id => I[id].e == null);
+      const base = bars.filter(id => !L.extra.includes(id)).sort((a, b) => I[a].s - I[b].s);
+      const pk = pack(base.concat(bars.filter(id => L.extra.includes(id))));
+      const dim = !!L.ghost;
+      for (let r = 0; r < pk.n; r++) {
+        for (const id of bars) if (pk.rowOf[id] === r) {
+          if (L.away && L.away.includes(id)) {
+            const x0 = X(I[id].s), w = Math.max(3, X(I[id].e) - x0 - 1);
+            plot.push({ k:'ph:' + id, cls:'ph', x:x0, y:y + 3, w, h:BAR_H, html:`moved to its own lane ↓` });
+            continue;
+          }
+          plot.push(barSpec(id, keyOf(id, L.id), y, { rowH:BAR_ROW, hi: hiSet.has(id), dim: dim && !hiSet.has(id) }));
+        }
+        y += BAR_ROW;
+        if (!L.pro) for (const id of bars) if (pk.rowOf[id] === r && this.mode(id) === 'band' && !(L.away && L.away.includes(id))) y = kidBlock(id, y, true, L.id);
+      }
+      if (dots.length) { dotRow(dots, y, { lid:L.id, dim }); y += DOT_ROW; }
+      if (L.pro) y = kidBlock(L.pro, y, false, L.id);
+      y += PAD;
+      const h = y - y0;
+      const cls = 'lane' + (L.ghost ? ' ghost' : '') + (L.own ? ' own' : '') + (L.pro ? ' pro' : '');
+      plot.push({ k:'lb:' + L.id, cls, x:0, y:y0, w:W, h });
+      let acts = '', tag = '', pre = '';
+      if (L.ghost) { tag = '<span class="tag">temporary</span>'; acts = `<button class="mini" data-act="keep" data-id="${L.id}">Keep</button><button class="mini x" data-act="dismiss" data-id="${L.id}" title="Dismiss">✕</button>`; }
+      if (L.own) { tag = '<span class="tag">new</span>'; acts = `<button class="mini x" data-act="unland" data-id="${L.own}" title="Remove lane">✕</button>`; }
+      if (L.pro) { pre = '<span class="handle" title="Drag to reorder">⋮⋮</span>'; acts = `<button class="mini x" data-act="drill" data-id="${L.pro}" title="Remove lane, put it back">✕</button>`; }
+      const ind = L.d === 2 ? ' in2' : L.d === 1 ? ' in' : '';
+      rail.push({ k:'rl:' + L.id, cls:'rl' + ind + (L.ghost || L.own ? ' two' : '') + (L.ghost ? ' ghost' : '') + (L.own ? ' own' : '') + (L.pro ? ' pro' : ''), x:0, y:y0, w:176, h,
+        html:`${pre}<span class="nm">${esc(L.n)}</span>${tag}<span class="acts">${acts}</span>` });
+    }
+    // an outside label that would run into the next block on its row is hidden (tooltip keeps it)
+    const rows = {};
+    for (const s of plot) if (s.cls.startsWith('bar')) (rows[Math.round(s.y)] = rows[Math.round(s.y)] || []).push(s);
+    for (const k in rows) {
+      const r = rows[k].sort((a, b) => a.x - b.x);
+      r.forEach((s, i) => { if (!/\bout\b/.test(s.cls) || /\bhi\b/.test(s.cls)) return;
+        const nx = r[i + 1] ? r[i + 1].x : 1e9, need = textW(I[s.id] ? I[s.id].n : '') + 24;
+        if (nx - (s.x + s.w) < need) s.cls += ' nolab'; });
+    }
+    return { plot, rail, total: y, nLanes };
+  }
+
+  /* ── render ────────────────────────────────────────────────────────────── */
+  render() {
+    const W = this.plot.clientWidth; if (!W) return;
+    this.W = W;
+    const st = this.st, P = PICKS, L = this.layout();
+    this.maxScroll = Math.max(0, L.total + 24 - VH);
+    if (st.scrollY > this.maxScroll) st.scrollY = this.maxScroll;
+    const sy = st.scrollY;
+
+    // strips (option C) — fixed at the top edge, on the time axis
+    const fixedPlot = [], fixedRail = [];
+    let stripsH = 0;
+    if (P.land === 'C') {
+      const X = yr => (yr - st.d0) / (st.d1 - st.d0) * W;
+      st.landed.forEach((id, i) => {
+        const y = i * STRIP_H, it = I[id], x0 = X(it.s), w = Math.max(3, X(it.e) - x0 - 1);
+        fixedPlot.push({ k:'sb:' + id, cls:'strip', x:0, y, w:W, h:STRIP_H });
+        const need = textW(it.n) + 30, out = w < need;
+        fixedPlot.push({ k:'strip:' + id, cls:'bar hi c-' + it.c + (out ? ' out' : '') + ' docked', x:x0, y:y + 5, w, h:BAR_H,
+          html:`<span class="lb" style="${out ? '' : 'margin-left:' + Math.max(0, -x0).toFixed(0) + 'px'}"><span data-act="unstrip" data-id="${id}" title="Unpin">${PIN_SVG}</span><em>${esc(it.n)}</em></span>` });
+        fixedRail.push({ k:'rstrip:' + id, cls:'r-dock', x:0, y, w:176, h:STRIP_H,
+          html:`${PIN_SVG}Strip <em>${esc(it.n)}</em><button class="mini x" data-act="unstrip" data-id="${id}" title="Unpin">✕</button>` });
+      });
+      stripsH = st.landed.length * STRIP_H;
+    }
+    // sticky pin (A/B): the pinned block docks at the edge when its row scrolls away
+    for (const s of L.plot) {
+      if (!s.pinned) continue;
+      const scr = s.y - sy;
+      let dock = null;
+      if (scr < stripsH + 2) dock = 'top'; else if (scr + s.h > VH - 2) dock = 'bottom';
+      if (dock) {
+        const dy = dock === 'top' ? stripsH + 5 : VH - s.h - 5;
+        s.fixed = dy; s.cls += ' docked';
+        fixedPlot.push({ k:'dockbg', cls:'dockbg' + (dock === 'bottom' ? ' bottom' : ''), x:0, y: dy - 5, w:W, h: s.h + 10 });
+        fixedRail.push({ k:'rdock', cls:'r-dock' + (dock === 'bottom' ? ' bottom' : ''), x:0, y: dy - 5, w:176, h: s.h + 10,
+          html:`${PIN_SVG}Pinned <em>${esc(I[s.id].n)}</em><button class="mini x" data-act="unpin" title="Unpin">✕</button>` });
+      }
+    }
+    const scrolled = (list) => list.map(s => Object.assign({}, s, { y: s.fixed != null ? s.fixed : s.y - sy }));
+
+    // axis + gridlines
+    const span = st.d1 - st.d0, steps = [500, 250, 100, 50, 25, 10, 5];
+    let step = steps[0]; for (const s of steps) if (s / span * W >= 64) step = s;
+    const ticks = [], grids = [];
+    for (let yr = Math.ceil(st.d0 / step) * step; yr <= st.d1; yr += step) {
+      const x = (yr - st.d0) / span * W, major = yr % (step * 2) === 0 || step >= 100 && yr % 500 === 0;
+      ticks.push({ k:'t' + yr, cls:'tick' + (major ? ' major' : ''), x, y:0, w:60, h:26, html:`<span>${yr}</span>` });
+      grids.push({ k:'g' + yr, cls:'grid' + (major ? ' major' : ''), x, y:0, w:1, h:VH });
+    }
+    this.sync('axis', this.axis, ticks);
+    this.sync('plot', this.plot, grids.concat(scrolled(L.plot), fixedPlot));
+    this.sync('rail', this.rail, scrolled(L.rail).concat(fixedRail));
+
+    // lane count
+    const c = L.nLanes;
+    this.countEl.textContent = c + ' lanes';
+    if (this.lastCount != null && this.lastCount !== c) { this.countEl.classList.add('flash'); setTimeout(() => this.countEl.classList.remove('flash'), 700); }
+    this.lastCount = c;
+    // scenario buttons that only make sense for one option
+    const mk = this.root.querySelector('[data-act="mklane"]'); if (mk) mk.hidden = P.drill !== 'Z';
+    const sc = this.root.querySelector('.bd-scen [data-act="scroll"]'); if (sc) sc.textContent = st.scrollY > this.maxScroll / 2 && this.maxScroll > 0 ? 'Scroll up' : 'Scroll down';
+    const zm = this.root.querySelector('.bd-scen [data-act="zoom"]'); if (zm) zm.textContent = (st.d1 - st.d0) < (FULL[1] - FULL[0]) - 1 ? 'Zoom out' : 'Zoom';
+    this.layoutCache = L;
+  }
+
+  sync(name, box, specs) {
+    const map = this.maps[name] || (this.maps[name] = new Map());
+    const seen = new Set(), fresh = [];
+    for (const s of specs) {
+      seen.add(s.k);
+      let el = map.get(s.k);
+      if (!el) {
+        el = document.createElement(s.tag || 'div'); map.set(s.k, el); box.appendChild(el); fresh.push(el);
+        if (s.tag === 'button') el.type = 'button';
+      } else if (el._leaving) { clearTimeout(el._leaving); el._leaving = null; }
+      const cls = 'el ' + s.cls + (fresh.includes(el) && this.rendered ? ' enter' : '');
+      if (el.className !== cls) el.className = cls;
+      const st = el.style;
+      st.left = s.x.toFixed(1) + 'px'; st.top = s.y.toFixed(1) + 'px';
+      if (s.w != null) st.width = s.w.toFixed(1) + 'px';
+      if (s.h != null) st.height = s.h.toFixed(1) + 'px';
+      if (el._html !== s.html) { el.innerHTML = s.html || ''; el._html = s.html; }
+      if (s.title && el.title !== s.title) el.title = s.title;
+      if (s.data) { for (const k in s.data) el.dataset[k] = s.data[k]; }
+      else if (el.dataset.act) { delete el.dataset.act; delete el.dataset.id; }
+    }
+    for (const [k, el] of map) {
+      if (seen.has(k) || el._leaving) continue;
+      el.classList.add('leave');
+      el._leaving = setTimeout(() => { el.remove(); map.delete(k); }, 420);
+    }
+    if (fresh.length) requestAnimationFrame(() => requestAnimationFrame(() => fresh.forEach(el => el.classList.remove('enter'))));
+    this.rendered = true;
+  }
+
+  /* ── motion ────────────────────────────────────────────────────────────── */
+  async scrollTo(target, dur) {
+    const from = this.st.scrollY, to = clamp(target, 0, this.maxScroll || 0);
+    if (Math.abs(to - from) < 1) return;
+    this.root.classList.add('instant');
+    await tween(dur || 900, t => { this.st.scrollY = from + (to - from) * t; this.render(); });
+    this.root.classList.remove('instant');
+  }
+  async zoomTo(win, dur) {
+    const a0 = this.st.d0, a1 = this.st.d1;
+    this.root.classList.add('instant');
+    await tween(dur || 900, t => { this.st.d0 = a0 + (win[0] - a0) * t; this.st.d1 = a1 + (win[1] - a1) * t; this.render(); });
+    this.root.classList.remove('instant');
+  }
+  findY(id) { const s = this.layoutCache && this.layoutCache.plot.find(p => p.k === id); return s ? s.y : null; }
+  async reveal(id) {
+    const y = this.findY(id); if (y == null) return;
+    const top = PICKS.land === 'C' ? this.st.landed.length * STRIP_H : 0, sy = this.st.scrollY;
+    if (y - sy < top + 10 || y - sy > VH - 60) await this.scrollTo(y - top - 70, 700);
+  }
+  wheel(e) {
+    const st = this.st;
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const r = this.plot.getBoundingClientRect(), f = (e.clientX - r.left) / r.width, at = st.d0 + f * (st.d1 - st.d0);
+      const span = clamp((st.d1 - st.d0) * Math.exp(e.deltaY * 0.01), 40, FULL[1] - FULL[0]);
+      let d0 = at - f * span; d0 = clamp(d0, FULL[0], FULL[1] - span);
+      st.d0 = d0; st.d1 = d0 + span;
+    } else {
+      const next = clamp(st.scrollY + e.deltaY, 0, this.maxScroll);
+      if (next === st.scrollY) return;
+      e.preventDefault(); st.scrollY = next;
+    }
+    this.root.classList.add('instant'); this.render();
+    clearTimeout(this._wt); this._wt = setTimeout(() => this.root.classList.remove('instant'), 120);
+  }
+
+  /* ── actions ───────────────────────────────────────────────────────────── */
+  act(a, id) {
+    const st = this.st;
+    const play = fn => { const run = this.begin(); fn.call(this, run).catch(err => { if (err !== CANCEL) console.error(err); }); };
+    switch (a) {
+      case 'norway': return play(this.sNorway);
+      case 'mozart': return play(this.sMozart);
+      case 'hab': return play(r => this.sDrill(r, 'hab'));
+      case 'mozlife': return play(r => this.sDrill(r, 'moz'));
+      case 'scroll': return play(this.sScroll);
+      case 'zoom': return play(this.sZoom);
+      case 'story': return play(this.sStory);
+      case 'reset': return this.reset();
+      case 'mklane': return play(r => this.sMkLane(r, id || this.lastDrill || 'hab'));
+      case 'drill': return play(r => this.sDrill(r, id, true));
+      case 'unpin': st.pin = null; this.say('Unpinned. The block stays where it landed; it scrolls with its lane again.'); return this.render();
+      case 'unstrip': st.landed = st.landed.filter(x => x !== id); if (st.hi === id) st.hi = null; this.say('Strip unpinned. Gone from the board — nothing was ever added.'); return this.render();
+      case 'unland': st.landed = st.landed.filter(x => x !== id); if (st.pin === id) st.pin = null; this.say('Lane removed.'); return this.render();
+      case 'keep': st.kept[id] = true; this.say('Kept. ' + (LANES[PICKS.top][id] || ['This'])[0] + ' is now a normal lane on your board.'); return this.render();
+      case 'dismiss': {
+        const top = PICKS.top;
+        st.landed = st.landed.filter(x => HOME[x][top] !== id);
+        if (st.pin && HOME[st.pin] && HOME[st.pin][top] === id) st.pin = null;
+        delete st.kept[id];
+        this.say('Dismissed. The board is back to what it was.'); return this.render();
+      }
+      case 'folder': {
+        const F = STRUCT[PICKS.top].find(e => e.folder === id); if (!F) return;
+        const anyOpen = F.kids.some(k => this.revealed()[k]);
+        if (anyOpen) { F.kids.forEach(k => { delete st.kept[k]; }); st.landed = st.landed.filter(x => !F.kids.includes(HOME[x][PICKS.top])); if (st.pin && !st.landed.includes(st.pin)) st.pin = null; this.say('Culture closed. Its themes fold away.'); }
+        else { st.kept.mus = true; this.say('Culture opened: Music appears inside Europe. Art and Science would open the same way.'); }
+        return this.render();
+      }
+    }
+  }
+
+  async sNorway(run) {
+    this.mapChip.classList.add('on');
+    this.say('On the map you click Norway, then “Timeline”.');
+    await this.wait(750, run);
+    this.land('nor');
+    await this.wait(550, run);
+    await this.reveal(PICKS.land === 'C' ? null : 'nor');
+    setTimeout(() => this.mapChip.classList.remove('on'), 1400);
+  }
+  async sMozart(run) {
+    const q = $('.q', this.searchChip); this.searchChip.classList.add('on'); q.textContent = '';
+    this.say('You search for Mozart. Music is not on the board.');
+    for (const ch of 'Mozart') { await this.wait(80, run); q.textContent += ch; }
+    await this.wait(380, run);
+    q.textContent = 'W. A. Mozart · 1756–1791';
+    await this.wait(450, run);
+    this.land('moz');
+    await this.wait(550, run);
+    await this.reveal(PICKS.land === 'C' ? null : 'moz');
+    await this.wait(900, run);
+    this.searchChip.classList.remove('on'); q.textContent = 'Search';
+  }
+  land(id) {
+    const st = this.st, P = PICKS, top = P.top;
+    if (!st.landed.includes(id)) st.landed.push(id);
+    st.hi = id;
+    const nm = I[id].n;
+    if (P.land === 'A') {
+      st.pin = id;
+      const onBoard = STRUCT[top].some(e => e.lane === HOME[id][top]) || st.kept[HOME[id][top]];
+      this.say(onBoard
+        ? `${nm} lands inside ${HOME_NAME[id][top]} — highlighted and pinned. No lane was added.`
+        : `${HOME_NAME[id][top]} isn't on your board, so it opens dashed with ${nm} in it. Keep it or dismiss it in the rail.`);
+    } else if (P.land === 'B') {
+      st.pin = id;
+      this.say(`A new “${nm}” lane is added at the top, with its events. One more lane for every jump.`);
+    } else {
+      this.say(`${nm} docks as a strip on the top edge, on the time axis. The board itself is untouched.`);
+    }
+    this.render();
+  }
+  async sDrill(run, id, toggle) {
+    const st = this.st, P = PICKS;
+    if (toggle && st.open[id]) {
+      delete st.open[id]; this.render();
+      this.say(`${KIDS[id].title} folded back. The board is as it was.`);
+      return;
+    }
+    if (st.open[id]) { this.say(`${KIDS[id].title} is already open. Click its arrow or ✕ to close it.`); return; }
+    // the block has to be on the board to drill into it
+    if (!this.layoutCache.plot.some(p => p.k === id || p.k === 'ph:' + id)) {
+      if (id === 'moz' && !this.cfg.init.kept) {
+        this.say('Mozart is not on the board yet — search him first.');
+        if (!st.landed.includes('moz')) { await this.sMozart(run); await this.wait(500, run); }
+        if (!this.layoutCache.plot.some(p => p.k === id)) { this.say('Mozart exists only as a strip here; a strip has nothing to open into. That is option C’s limit.'); return; }
+      } else { this.say(`${I[id].n} is not on this board.`); return; }
+    }
+    const f = KIDS[id].focus, span = st.d1 - st.d0;
+    if (f && (f[1] - f[0]) < span * 0.6) { this.say(`Zooming to ${I[id].n}…`); await this.zoomTo(f, 800); await this.wait(150, run); }
+    st.open[id] = P.drill === 'Y' ? 'lane' : 'band';
+    this.lastDrill = id;
+    this.pulseMk = P.drill === 'Z';
+    this.render();
+    this.pulseMk = false;
+    const t = KIDS[id].title;
+    this.say(P.drill === 'X' ? `${t} opens a band right under its block: ${KIDS[id].what}. No lane was added; collapse folds it back.`
+      : P.drill === 'Y' ? `${t} moves out into a lane of its own, under its old lane. A dashed outline marks where it was.`
+      : `${t} expands in place. “Make it a lane” is in the band if you want to keep it.`);
+    await this.wait(600, run);
+    await this.reveal(id);
+  }
+  async sMkLane(run, id) {
+    const st = this.st;
+    if (!st.open[id]) { await this.sDrill(run, id); await this.wait(1400, run); }
+    st.open[id] = 'lane'; this.render();
+    this.say(`${KIDS[id].title} is now a lane of its own. ✕ in the rail puts it back.`);
+  }
+  async sScroll(run) {
+    const down = !(this.st.scrollY > this.maxScroll / 2 && this.maxScroll > 0);
+    const P = PICKS, pinned = this.st.pin && P.land !== 'C';
+    this.say(down ? (P.land === 'C' && this.st.landed.length ? 'Scrolling down… the strip stays, everything slides under it.'
+      : pinned ? `Scrolling down… watch ${I[this.st.pin].n}: it docks at the edge when its row leaves.` : 'Scrolling down… nothing is pinned, so everything scrolls away.') : 'Scrolling back up.');
+    await this.scrollTo(down ? this.maxScroll : 0, 1100);
+  }
+  async sZoom(run) {
+    const st = this.st, zoomed = (st.d1 - st.d0) < (FULL[1] - FULL[0]) - 1;
+    if (zoomed) { this.say('Zooming out to the whole board.'); await this.zoomTo(FULL, 900); return; }
+    const f = st.hi && (I[st.hi].e - I[st.hi].s) < 200 ? [I[st.hi].s - 60, I[st.hi].e + 60] : [1480, 1860];
+    const what = st.pin && PICKS.land !== 'C' ? `${I[st.pin].n} stays pinned and rescales with the axis.` : PICKS.land === 'C' && st.landed.length ? 'Strips rescale with the axis.' : 'Everything rescales with the axis.';
+    this.say(`Zooming to ${Math.round(f[0])}–${Math.round(f[1])}. ${what}`);
+    await this.zoomTo(f, 1000);
+  }
+  async sStory(run) {
+    this.reset(true, true);
+    const P = PICKS, steps = 6;
+    await this.wait(300, run);
+    await this.sNorway(run); this.stepTag(1, steps); await this.wait(1900, run);
+    this.say(''); await this.sScroll(run); this.stepTag(2, steps); await this.wait(1700, run);
+    await this.sScroll(run); await this.wait(400, run);
+    await this.sMozart(run); this.stepTag(3, steps); await this.wait(1800, run);
+    await this.sDrill(run, 'moz'); this.stepTag(4, steps); await this.wait(2400, run);
+    if (P.drill === 'Z' && this.st.open.moz) { await this.sMkLane(run, 'moz'); this.stepTag(5, steps); await this.wait(2200, run); }
+    await this.zoomTo(FULL, 1000); this.stepTag(steps, steps);
+    this.say(`Story done with ${P.land} · ${P.drill} · ${P.top}. Board: ${this.lastCount} lanes. Change a pick above and play again.`, `${steps}/${steps}`);
+  }
+  stepTag(i, n) { const t = this.sayEl.textContent; setTimeout(() => { if (!/^\d\/\d/.test(this.sayEl.textContent)) this.sayEl.textContent = `${i}/${n}  ` + this.sayEl.textContent; }, 160); }
+}
+
+/* ═══ PAGE ══════════════════════════════════════════════════════════════════ */
+const boards = {};
+function optCard(dec, L, o) {
+  return `<button class="lm-opt" data-pick="${dec}" data-val="${L}" aria-pressed="${PICKS[dec] === L}">` +
+    `<div class="lm-opt-top"><span class="lm-opt-l">${L}</span><span class="lm-opt-n">${esc(o.n)}</span>${o.rec ? '<span class="lm-rec">recommended</span>' : ''}</div>` +
+    `<div class="lm-opt-d">${esc(o.d)}</div>` +
+    `<div class="lm-opt-t"><span><i>+</i>${esc(o.p)}</span><span><i>−</i>${esc(o.m)}</span></div></button>`;
+}
+document.querySelectorAll('.lm-opts').forEach(box => {
+  const dec = box.dataset.dec, D = DECS[dec];
+  box.innerHTML = Object.keys(D.opts).map(L => optCard(dec, L, D.opts[L])).join('');
+});
+$('.lm-mix').innerHTML = Object.keys(DECS).map(dec => {
+  const D = DECS[dec];
+  return `<div class="lm-mixcol"><h3>${esc(D.name)}</h3><div class="lm-seg">` + Object.keys(D.opts).map(L =>
+    `<button data-pick="${dec}" data-val="${L}" aria-pressed="${PICKS[dec] === L}" title="+ ${esc(D.opts[L].p)} / − ${esc(D.opts[L].m)}"><span class="lm-opt-l">${L}</span>${esc(D.opts[L].n)}${D.opts[L].rec ? ' <span class="lm-rec" style="margin-left:auto">rec.</span>' : ''}</button>`).join('') + '</div></div>';
+}).join('');
+
+function setPick(dec, val) {
+  if (PICKS[dec] === val) return;
+  PICKS[dec] = val;
+  document.querySelectorAll(`[data-pick="${dec}"]`).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.val === val)));
+  $('#pk-' + dec).textContent = val;
+  for (const k in boards) {
+    const b = boards[k];
+    if (dec === 'drill' && val === 'Z') for (const id in b.st.open) b.st.open[id] = b.st.open[id] || 'band';
+    b.render();
+  }
+  const cur = boards[current];
+  if (cur) cur.say(`Switched to ${val} · ${DECS[dec].opts[val].n}. Same story, new rule — watch the board re-arrange.`);
+}
+document.addEventListener('click', e => {
+  const p = e.target.closest('[data-pick]'); if (p) return setPick(p.dataset.pick, p.dataset.val);
+  const t = e.target.closest('[data-tab]'); if (t) return showTab(t.dataset.tab);
+  const th = e.target.closest('[data-theme]'); if (th && th.tagName === 'BUTTON') {
+    document.documentElement.dataset.theme = th.dataset.theme;
+    document.querySelectorAll('.lm-theme button').forEach(b => b.setAttribute('aria-pressed', String(b === th)));
+  }
+});
+let current = 'land';
+function showTab(name) {
+  current = name;
+  document.querySelectorAll('.lm-tab').forEach(t => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
+  document.querySelectorAll('.lm-sec').forEach(s => { s.hidden = s.dataset.sec !== name; });
+  const b = boards[name]; if (!b) return;
+  b.rendered = false; b.render();
+  if (!b.played && b.cfg.auto) { b.played = true; setTimeout(() => b.act(b.cfg.auto), 500); }
+  b.played = true;
+  history.replaceState(null, '', '#' + name);
+}
+document.querySelectorAll('[data-board]').forEach(h => { boards[h.dataset.board] = new Board(h, h.dataset.board); });
+window.addEventListener('resize', () => { const b = boards[current]; if (b) b.render(); });
+const startTab = (location.hash || '').slice(1);
+showTab(startTab in boards ? startTab : 'land');
+</script>
+</body>
+</html>
