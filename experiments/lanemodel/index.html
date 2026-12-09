@@ -81,7 +81,7 @@ button:focus-visible { outline:2px solid var(--tl-accent); outline-offset:2px; }
 .lm-q h2 { font:400 24px/1.15 var(--tl-font-mark); }
 .lm-q p { color:var(--tl-ink-2); max-width:76ch; }
 
-.lm-opts { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:14px; }
+.lm-opts { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:10px; margin-bottom:14px; }
 .lm-opt { text-align:left; border:1px solid var(--tl-rule); border-radius:var(--tl-radius-md); background:var(--tl-surface); padding:12px 14px 12px; display:flex; flex-direction:column; gap:6px; transition:border-color .15s, background .15s; position:relative; }
 .lm-opt:hover { border-color:var(--tl-rule-strong); }
 .lm-opt[aria-pressed="true"] { border-color:var(--tl-ink); background:var(--tl-surface-3); box-shadow:inset 0 0 0 1px var(--tl-ink); }
@@ -164,12 +164,17 @@ button:focus-visible { outline:2px solid var(--tl-accent); outline-offset:2px; }
 .grp { z-index:0; background:var(--tl-surface-2); border-bottom:1px solid var(--tl-rule); }
 .fold { z-index:0; border-bottom:1px solid var(--tl-rule-soft); font-size:11px; color:var(--tl-ink-3); padding:5px 10px; font-style:italic; }
 
-.band { z-index:1; background:var(--tl-surface-2); border-top:1px solid var(--tl-rule); border-bottom:1px solid var(--tl-rule); box-shadow:inset 0 6px 8px -8px rgba(0,0,0,.4); }
+.band { z-index:1; background:color-mix(in srgb, var(--c) 9%, var(--tl-canvas-bg)); border:1px solid color-mix(in srgb, var(--c) 28%, transparent); border-top:0; border-left:2px solid var(--c); border-radius:0 0 6px 6px; }
 .band-h { position:absolute; top:0; height:20px; display:flex; gap:8px; align-items:center; white-space:nowrap; font:600 9.5px/1 var(--tl-font-mono); letter-spacing:.07em; text-transform:uppercase; color:var(--tl-ink-3); }
 .band-h .btn { padding:2px 6px; font:500 10.5px/1.2 var(--tl-font-ui); letter-spacing:0; text-transform:none; }
 .band-h .btn.mk { border-color:var(--tl-ink-2); }
 .band-h .btn.mk.pulse { animation:pulse 1s ease 2; }
 @keyframes pulse { 50% { background:var(--tl-ink); color:var(--tl-ink-invert); } }
+/* W · the carve: a pocket under the block, only as wide as its own years */
+.mkb { z-index:3; border-color:var(--tl-ink-2); white-space:nowrap; }
+.mkb.pulse { animation:pulse 1s ease 2; }
+.carve-h { position:absolute; top:2px; height:16px; display:flex; gap:8px; align-items:center; white-space:nowrap; font:600 9.5px/1 var(--tl-font-mono); letter-spacing:.07em; text-transform:uppercase; color:var(--tl-ink-3); }
+.carve-h .btn { padding:1px 6px; font:500 10.5px/1.2 var(--tl-font-ui); letter-spacing:0; text-transform:none; }
 
 .bar { z-index:2; height:16px; border-radius:2px; background:color-mix(in srgb, var(--c) 32%, var(--tl-canvas-bg)); box-shadow:inset 2px 0 0 var(--c); color:var(--tl-ink); font:500 11px/16px var(--tl-font-ui); white-space:nowrap; }
 .bar .lb { position:absolute; left:0; right:0; top:0; padding:0 5px 0 7px; overflow:hidden; text-overflow:ellipsis; display:flex; align-items:center; gap:4px; }
@@ -185,6 +190,12 @@ button:focus-visible { outline:2px solid var(--tl-accent); outline-offset:2px; }
 .bar.hi { box-shadow:inset 2px 0 0 var(--c), 0 0 0 1.5px var(--tl-accent), 0 0 0 5px var(--tl-accent-soft); z-index:3; }
 .bar.hi.out .lb { color:var(--tl-ink); font-weight:600; }
 .bar.docked { z-index:7; }
+.bar.docked.hi { box-shadow:inset 2px 0 0 var(--c), 0 0 0 1.5px var(--tl-accent), 0 4px 14px rgba(0,0,0,.35); }
+.bar.open { border-radius:2px 2px 0 0; }
+.bar.kid .lb { right:auto; }
+.bar, .dot { cursor:pointer; }
+.dot.hi span { color:var(--tl-ink); font-weight:600; }
+.dot.hi i { box-shadow:0 0 0 2px var(--tl-accent); }
 .ph { z-index:2; height:16px; border:1px dashed var(--tl-rule-strong); border-radius:2px; font:500 10.5px/14px var(--tl-font-ui); color:var(--tl-ink-3); padding-left:6px; white-space:nowrap; overflow:hidden; }
 
 .dot { z-index:2; height:20px; display:flex; align-items:center; gap:4px; font:400 10.5px/1 var(--tl-font-ui); color:var(--tl-ink-2); white-space:nowrap; overflow:hidden; }
@@ -192,8 +203,14 @@ button:focus-visible { outline:2px solid var(--tl-accent); outline-offset:2px; }
 .dot span { overflow:hidden; text-overflow:ellipsis; }
 .dot.dim { opacity:.45; }
 
-.dockbg { z-index:6; background:var(--tl-surface-over); border-bottom:1px solid var(--tl-rule-strong); box-shadow:var(--tl-shadow-panel); backdrop-filter:blur(3px); }
-.dockbg.bottom { border-bottom:0; border-top:1px solid var(--tl-rule-strong); }
+/* the selection card: it stays open while something is selected; ✕ lets go */
+.selcard { z-index:8; background:var(--tl-surface-over); backdrop-filter:blur(4px); border:1px solid var(--tl-rule-strong); border-left:3px solid var(--c); border-radius:6px; box-shadow:var(--tl-shadow-panel); padding:7px 30px 7px 10px; overflow:hidden; }
+.selcard .sc-k { font:600 9px/1.2 var(--tl-font-mono); letter-spacing:.07em; text-transform:uppercase; color:var(--tl-ink-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.selcard .sc-n { font:600 14px/1.25 var(--tl-font-ui); color:var(--tl-ink); margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.selcard .sc-y { font:500 10.5px/1.2 var(--tl-font-mono); color:var(--tl-ink-2); margin-top:2px; }
+.selcard .sc-x { position:absolute; top:6px; right:6px; }
+.fold[data-act] { cursor:pointer; }
+.fold[data-act]:hover { background:var(--tl-hover); color:var(--tl-ink-2); }
 .strip { z-index:6; background:var(--tl-surface-over); border-bottom:1px solid var(--tl-rule-strong); box-shadow:var(--tl-shadow-panel); backdrop-filter:blur(3px); }
 
 .c-power{--c:var(--tl-cat-power)} .c-war{--c:var(--tl-cat-war)} .c-belief{--c:var(--tl-cat-belief)} .c-sci{--c:var(--tl-cat-sci)}
@@ -272,7 +289,7 @@ button:focus-visible { outline:2px solid var(--tl-accent); outline-offset:2px; }
   </section>
 
   <section class="lm-sec" data-sec="drill" hidden>
-    <div class="lm-q"><h2>2 · Drill down</h2><p>You want more of one block: the Habsburg Monarchy's lands and rulers, or Mozart's life. Music is kept on this board. Tip: click any block with a small arrow.</p></div>
+    <div class="lm-q"><h2>2 · Drill down</h2><p>You want more of one block: the Habsburg Monarchy's lands and rulers, or Mozart's life. Music is kept on this board. Tip: the small arrow on a block opens it; clicking a block selects it.</p></div>
     <div class="lm-opts" data-dec="drill"></div>
     <div class="bd-host" data-board="drill"></div>
   </section>
@@ -289,7 +306,7 @@ button:focus-visible { outline:2px solid var(--tl-accent); outline-offset:2px; }
     <div class="bd-host" data-board="all"></div>
   </section>
 
-  <p class="lm-foot">Fake data, roughly right years. Pinning works as shipped: a pinned block docks at the top or bottom edge of the plot when its row scrolls away, still on the time axis. Scroll the board with the wheel; pinch or ctrl-wheel to zoom.</p>
+  <p class="lm-foot">Fake data, roughly right years. Selecting: click any block and its card opens; scroll away and the block waits at the top or bottom edge, still on the time axis, until you close the card. Scroll the board with the wheel; pinch or ctrl-wheel to zoom.</p>
 </main>
 
 <script>
@@ -325,6 +342,15 @@ put('nspain','New Spain',1535,1821,'power'); put('usa','United States',1776,1950
 // Music (composers)
 put('hild','Hildegard',1098,1179,'art'); put('mach','Machaut',1300,1377,'art'); put('pales','Palestrina',1525,1594,'art'); put('monte','Monteverdi',1567,1643,'art');
 put('bach','Bach',1685,1750,'art'); put('moz','Mozart',1756,1791,'art',{drill:1, full:'Wolfgang Amadeus Mozart'}); put('beet','Beethoven',1770,1827,'art'); put('verdi','Verdi',1813,1901,'art');
+// Broad themes (option R): "we should have other broad topics. Music is a
+// meaningful one, or it could be below Culture". Culture › Music · Art ·
+// Literature, Ideas › Religion · Science.
+put('a-notre','Notre-Dame',1163,1345,'art'); put('a-mich','Michelangelo',1475,1564,'art'); put('a-remb','Rembrandt',1606,1669,'art');
+put('a-taj','Taj Mahal',1632,1653,'art'); put('a-hoku','Hokusai',1760,1849,'art'); put('a-impr','Impressionism',1860,1890,'art');
+put('l-genji','Tale of Genji',1008,null,'art'); put('l-chau','Chaucer',1343,1400,'art'); put('l-cerv','Cervantes',1547,1616,'art');
+put('l-goet','Goethe',1749,1832,'art'); put('l-tols','Tolstoy',1828,1910,'art');
+put('r-cru','Crusades',1096,1291,'belief'); put('r-luth','Luther',1483,1546,'belief'); put('r-sikh','Sikhism founded',1469,null,'belief'); put('r-zen','Zen reaches Japan',1191,null,'belief');
+put('s-khw','al-Khwarizmi',800,850,'sci'); put('s-cop','Copernicus',1473,1543,'sci'); put('s-elec','Electromagnetism',1831,null,'sci');
 // Norway (only on the map today)
 put('nor','Norway',872,1950,'power',{drill:1, seg:[1397,1524,1814,1905]});
 // People / Ideas (option F)
@@ -373,7 +399,11 @@ const MUS = ['hild','mach','pales','monte','bach','moz','beet','verdi'];
 const LANES = {
   R: { deep:['Deep time',DEEP], 'eu-ess':['Essentials',EU_ESS], 'eu-st':['States & empires',EU_ST], mus:['Music',MUS],
        'me-ess':['Essentials',ME_ESS], 'me-st':['States & empires',ME_ST], 'as-ess':['Essentials',AS_ESS], 'as-st':['States & empires',AS_ST],
-       'am-ess':['Essentials',AM_ESS], 'am-st':['States & empires',AM_ST] },
+       'am-ess':['Essentials',AM_ESS], 'am-st':['States & empires',AM_ST],
+       'th-art':['Art & architecture',['a-notre','leo','a-mich','a-remb','a-taj','a-hoku','a-impr']],
+       'th-lit':['Literature',['l-genji','dante','l-chau','l-cerv','shak','l-goet','l-tols']],
+       'th-rel':['Religion',['r-cru','schol','r-luth','r-zen','r-sikh','trent']],
+       'th-sci':['Science',['s-khw','avic','s-cop','galil','newt','darw','s-elec']] },
   K: { deep:['Deep time',DEEP], 'eu-ess':['Europe · Essentials',EU_ESS], 'eu-st':['Europe · States & empires',EU_ST],
        'me-ess':['Middle East · Essentials',ME_ESS], 'me-st':['Middle East · States',ME_ST], 'as-ess':['Asia · Essentials',AS_ESS], 'as-st':['Asia · States & empires',AS_ST],
        'am-ess':['Americas · Essentials',AM_ESS], 'am-st':['Americas · States',AM_ST], mus:['Music',MUS] },
@@ -385,9 +415,11 @@ const LANES = {
        'id-mus':['Music',['m-chant','m-ars','m-ren','m-bar','m-cla','m-rom']] },
 };
 const STRUCT = {
-  R: [ {lane:'deep'}, {group:'Europe'}, {lane:'eu-ess',d:1}, {lane:'eu-st',d:1}, {folder:'eu-cul', n:'Culture', kids:['mus'], more:'Music · Art · Science'},
+  R: [ {lane:'deep'}, {group:'Europe'}, {lane:'eu-ess',d:1}, {lane:'eu-st',d:1},
        {group:'Middle East & Africa'}, {lane:'me-ess',d:1}, {lane:'me-st',d:1}, {group:'Asia'}, {lane:'as-ess',d:1}, {lane:'as-st',d:1},
-       {group:'Americas'}, {lane:'am-ess',d:1}, {lane:'am-st',d:1} ],
+       {group:'Americas'}, {lane:'am-ess',d:1}, {lane:'am-st',d:1},
+       {group:'Themes'}, {folder:'th-cul', n:'Culture', kids:['mus','th-art','th-lit'], more:'Music · Art · Literature'},
+       {folder:'th-ide', n:'Ideas', kids:['th-rel','th-sci'], more:'Religion · Science'} ],
   K: [ {lane:'deep'}, {lane:'eu-ess'}, {lane:'eu-st'}, {lane:'me-ess'}, {lane:'me-st'}, {lane:'as-ess'}, {lane:'as-st'}, {lane:'am-ess'}, {lane:'am-st'},
        {hidden:'mus'} ],
   F: [ {lane:'deep'}, {group:'Places'}, {lane:'eu-st',d:1}, {lane:'me-st',d:1}, {lane:'as-st',d:1}, {lane:'am-st',d:1},
@@ -396,32 +428,35 @@ const STRUCT = {
 };
 const HOME = { nor:{R:'eu-st',K:'eu-st',F:'eu-st'}, moz:{R:'mus',K:'mus',F:'pp-art'} };
 const HOME_NAME = { nor:{R:'Europe › States & empires',K:'Europe · States & empires',F:'Places › Europe'},
-                    moz:{R:'Europe › Culture › Music',K:'Music',F:'People › Artists & composers'} };
+                    moz:{R:'Culture › Music',K:'Music',F:'People › Artists & composers'} };
 
 const DECS = {
   land: { name:'First landing', opts: {
-    A:{ n:'In its home lane', rec:true, d:'Shows up inside Europe › States & empires, highlighted and pinned. Nothing is added. If the home lane is off the board (Music), it appears dashed until you keep or dismiss it.',
+    A:{ n:'In its home lane', rec:true, d:'Shows up inside Europe › States & empires, selected, its card open. Nothing is added. If the home lane is off the board (Music), it appears dashed until you keep or dismiss it.',
         p:'board never grows; things land where they belong', m:'a dashed lane is one more idea to learn' },
     B:{ n:'Its own new lane', d:'A “Norway” lane is added with its block and events. Every jump adds a lane.',
         p:'obvious; one lane per thing you looked at', m:'board grows with every click; Europe ends up twice' },
     C:{ n:'Pinned strip only', d:'The board is untouched. Norway lives only as a strip docked at the top edge, on the time axis, until unpinned.',
         p:'zero structure change; always in view', m:'no context around it; strips stack up and cover rows' } } },
   drill: { name:'Drill down', opts: {
-    X:{ n:'Expand in place', rec:true, d:'An arrow on the block opens a band right under it, inside its lane: parts, rulers, events. Collapse folds it back.',
-        p:'board structure never changes; collapse undoes it', m:'a tall band pushes the lanes below down' },
+    X:{ n:'Expand in place', rec:true, d:'An arrow on the block opens a band right under it, inside its lane: parts, rulers, events. Its arrow folds it back.',
+        p:'board structure never changes; one thing open at a time', m:'a tall band pushes the lanes below down' },
+    W:{ n:'Open in its own years', d:'The block stays exactly where it is, no zoom. Its parts, rulers and events open right under it, only across its own years. Only blocks of the lane that sit in the way slide down; the rest stays put.',
+        p:'the block never moves; only what is in the way shifts', m:'the lane re-sorts around it; neighbours change rows' },
     Y:{ n:'Promote to its own lane', d:'Drilling down moves the block into a lane of its own, under its old lane. Reorderable, removable.',
         p:'a drilled thing becomes a first-class lane', m:'every drill grows the board; it leaves its context' },
     Z:{ n:'Expand, then “Make it a lane”', d:'Expands in place first. Inside the band, “Make it a lane” promotes it if you want to keep it.',
         p:'cheap look first; commit only if you care', m:'two steps and two concepts to learn' } } },
   top: { name:'Top level', opts: {
-    R:{ n:'Regions, themes inside', rec:true, d:'Deep time, Europe, Middle East & Africa, Asia, Americas. Each holds Essentials and States; themes like Music nest inside a region and open on demand.',
-        p:'close to today; one obvious home per thing', m:'themes repeat per region (Music in Europe, Music in Asia…)' },
+    R:{ n:'Regions, then themes', rec:true, d:'Deep time and four regions, each with Essentials and States. Below them, broad themes: Culture (Music, Art, Literature) and Ideas (Religion, Science), each folded to one row until you open it.',
+        p:'one obvious home per thing; a theme spans every region', m:'a theme lane mixes regions; themes stay folded until asked' },
     F:{ n:'Places · People · Ideas', d:'Three families. Regions under Places; rulers, thinkers, artists under People; religions, science, music under Ideas & culture.',
         p:'grand, browsable; people and ideas get a real home', m:'Mozart is in People, his music in Ideas: two places to look' },
     K:{ n:'Keep today’s board', d:'Nine flat lanes, region · facet. Optional lanes like Music bolt on at the bottom.',
         p:'zero work', m:'themes have no home; they pile up at the bottom' } } },
 };
 const DEFAULTS = { land:'A', drill:'X', top:'R' };
+const CAT = { power:'Power & states', war:'War', belief:'Belief', sci:'Science', art:'Arts', nature:'Nature', society:'Society', reach:'Reach' };
 const PICKS = Object.assign({}, DEFAULTS);
 
 /* ═══ HELPERS ═══════════════════════════════════════════════════════════════ */
@@ -503,10 +538,11 @@ class Board {
 
   fresh() {
     const init = this.cfg.init;
-    return { landed: [], pin: null, hi: null, open: {}, kept: Object.assign({}, init.kept || {}), scrollY: 0, d0: FULL[0], d1: FULL[1] };
+    return { landed: [], sel: null, hi: null, open: {}, kept: Object.assign({}, init.kept || {}), scrollY: 0, d0: FULL[0], d1: FULL[1] };
   }
   reset(silent, keepRun) {
     if (!keepRun) this.run++;
+    this.noDock = false;
     this.st = this.fresh();
     this.mapChip.classList.remove('on'); this.searchChip.classList.remove('on'); $('.q', this.searchChip).textContent = 'Search';
     this.lastCount = null;
@@ -514,7 +550,7 @@ class Board {
     this.render();
   }
   say(t, step) { this.sayEl.style.opacity = 0; setTimeout(() => { this.sayEl.textContent = (step ? step + '  ' : '') + t; this.sayEl.style.opacity = 1; }, 120); }
-  begin() { this.run++; return this.run; }
+  begin() { this.run++; this.noDock = false; return this.run; }
   async wait(ms, run) { await new Promise(r => setTimeout(r, ms)); if (run !== this.run) throw CANCEL; }
 
   /* ── structure ─────────────────────────────────────────────────────────── */
@@ -557,7 +593,7 @@ class Board {
     }
     return out;
   }
-  mode(id) { const d = PICKS.drill; if (!this.st.open[id]) return null; return d === 'X' ? 'band' : d === 'Y' ? 'lane' : this.st.open[id]; }
+  mode(id) { const d = PICKS.drill; if (!this.st.open[id]) return null; return d === 'X' ? 'band' : d === 'W' ? 'carve' : d === 'Y' ? 'lane' : this.st.open[id]; }
 
   /* ── layout ────────────────────────────────────────────────────────────── */
   layout() {
@@ -565,58 +601,107 @@ class Board {
     const X = yr => (yr - st.d0) / (st.d1 - st.d0) * W;
     const used = new Set(), plot = [], rail = [];
     const keyOf = (id, lid) => { if (!used.has(id)) { used.add(id); return id; } return id + '@' + lid; };
-    const hiSet = new Set(P.land === 'C' ? [] : st.landed);
+    // "instead of pinning this is just selected": one selected thing, lit; what
+    // landed stays un-dimmed in a dashed lane but is not lit once deselected.
+    const lit = id => id === st.sel || st.landed.includes(id);
     let y = 0, nLanes = 0;
 
     const barSpec = (id, key, yy, o) => {
       const it = I[id], x0 = X(it.s), x1 = X(it.e), w = Math.max(3, x1 - x0 - 1);
-      const kid = o.kid, h = kid ? KID_H : BAR_H, pinned = st.pin === id && P.land !== 'C' && !o.strip, hi = o.hi;
+      const kid = o.kid, h = kid ? KID_H : BAR_H, sel = st.sel === id && !o.strip, hi = sel;
       const drill = it.drill && !o.strip && !kid;
       const open = drill && st.open[id];
       const chev = drill ? `<span class="chev" data-act="drill" data-id="${id}" title="${open ? 'Collapse' : 'Expand'}">${open ? '▾' : '▸'}</span>` : '';
-      const pin = (pinned || o.strip) ? `<span data-act="${o.strip ? 'unstrip' : 'unpin'}" data-id="${id}" title="Unpin">${PIN_SVG}</span>` : '';
+      const pin = o.strip ? `<span data-act="unstrip" data-id="${id}" title="Unpin">${PIN_SVG}</span>` : '';
       const need = textW(it.n) + 14 + (drill ? 18 : 0) + (pin ? 13 : 0);
-      const out = w < Math.min(need, 40);
+      const out = !kid && w < Math.min(need, 40);
       const inset = Math.max(0, -x0);
       const segs = (it.seg && !kid) ? it.seg.map(s => `<i class="seg" style="left:${((s - it.s) / (it.e - it.s) * 100).toFixed(2)}%"></i>`).join('') : '';
-      const cls = 'bar c-' + it.c + (out ? ' out' : '') + (hi ? ' hi' : '') + (kid ? ' kid' : '') + (drill ? ' drill' : '') + (o.dim ? ' dim' : '');
-      return { k:key, cls, x:x0, y:yy + (o.rowH - h) / 2, w, h, pinned, id,
+      const cls = 'bar c-' + it.c + (out ? ' out' : '') + (hi ? ' hi' : '') + (kid ? ' kid' : '') + (drill ? ' drill' : '') + (open && this.mode(id) !== 'lane' ? ' open' : '') + (o.dim ? ' dim' : '');
+      return { k:key, cls, x:x0, y:yy + (o.rowH - h) / 2, w, h, sel, id, kid: !!kid,
         html:`${segs}<span class="lb" style="${out ? '' : 'margin-left:' + inset.toFixed(0) + 'px'}">${pin}<em>${esc(it.n)}</em>${chev}</span>`,
-        data: drill ? { act:'drill', id } : null, title: it.full || it.n };
+        data: o.strip ? null : { act:'select', id }, title: it.full || it.n };
     };
     const dotRow = (ids, yy, o) => {
       const xs = ids.map(id => ({ id, x: X(I[id].s) })).sort((a, b) => a.x - b.x);
       xs.forEach((d, i) => {
         const next = xs[i + 1] ? xs[i + 1].x : W + 999, room = next - d.x - 8, it = I[d.id];
         const w = Math.max(9, Math.min(textW(it.n) + 16, room));
-        plot.push({ k: keyOf(d.id, o.lid), cls:'dot c-' + it.c + (o.dim && !hiSet.has(d.id) ? ' dim' : ''), x: d.x - 4.5, y: yy, w, h: DOT_ROW,
-          html:`<i></i><span>${esc(it.n)}</span>`, title: it.n + ' · ' + it.s });
+        plot.push({ k: keyOf(d.id, o.lid), cls:'dot c-' + it.c + (o.dim && !lit(d.id) ? ' dim' : '') + (st.sel === d.id ? ' hi' : ''), x: d.x - 4.5, y: yy, w, h: DOT_ROW,
+          html:`<i></i><span>${esc(it.n)}</span>`, title: it.n + ' · ' + it.s, sel: st.sel === d.id, data:{ act:'select', id:d.id } });
       });
     };
+    // Events inside an opened block: crowded labels step onto a second line
+    // instead of being cut to "Don …".
+    const dotStack = (ids, yy, o) => {
+      const xs = ids.map(id => ({ id, x: X(I[id].s), need: textW(I[id].n) + 16 })).sort((a, b) => a.x - b.x);
+      const ends = [-1e9, -1e9];
+      for (const d of xs) { let r = ends.findIndex(e => d.x - 4.5 >= e + 6); if (r < 0) r = ends[0] <= ends[1] ? 0 : 1; d.r = r; ends[r] = d.x + d.need; }
+      let right = 0;
+      xs.forEach((d, i) => {
+        const nx = xs.slice(i + 1).find(e => e.r === d.r), room = (nx ? nx.x : W + 999) - d.x - 8, it = I[d.id];
+        const w = Math.max(9, Math.min(d.need, room)); right = Math.max(right, d.x - 4.5 + w);
+        plot.push({ k: keyOf(d.id, o.lid), cls:'dot c-' + it.c + (st.sel === d.id ? ' hi' : ''), x: d.x - 4.5, y: yy + d.r * 15, w, h: DOT_ROW,
+          html:`<i></i><span>${esc(it.n)}</span>`, title: it.n + ' · ' + it.s, sel: st.sel === d.id, data:{ act:'select', id:d.id } });
+      });
+      return { h: DOT_ROW - 2 + (xs.some(d => d.r === 1) ? 15 : 0), right };
+    };
+    /* X · EXPAND IN PLACE. "I like the expand in place but improve it visually".
+       The children hang in a pocket under their block: same colour, attached to
+       the block's left edge, only as wide as they need. No header row, no
+       Collapse (the block's own arrow folds it), group names stay in the rail. */
     const kidBlock = (id, yy, asBand, lid) => {
       const K = KIDS[id], y0 = yy;
-      if (asBand) {
-        rail.push({ k:'rbh:' + id, cls:'r-bh', x:0, y:yy, w:176, h:BAND_HEAD, html:`<span>▾ ${esc(K.title)}</span>` });
-        yy += BAND_HEAD;
-      }
+      let maxR = asBand ? X(I[id].e) : 0;
+      if (asBand) yy += 4;
       K.groups.forEach((g, gi) => {
         const gy = yy, bars = g.items.filter(k => I[k].e != null), dots = g.items.filter(k => I[k].e == null);
         if (bars.length) {
           const pk = pack(bars);
-          for (const b of bars) plot.push(barSpec(b, keyOf(b, lid), yy + pk.rowOf[b] * KID_ROW, { kid:true, rowH:KID_ROW }));
+          for (const b of bars) {
+            const sp = barSpec(b, keyOf(b, lid), yy + pk.rowOf[b] * KID_ROW, { kid:true, rowH:KID_ROW });
+            plot.push(sp); maxR = Math.max(maxR, sp.x + sp.w, sp.x + textW(I[b].n) + 16);
+          }
           yy += pk.n * KID_ROW;
         }
-        if (dots.length) { dotRow(dots, yy - 1, { lid }); yy += DOT_ROW - 2; }
+        if (dots.length) { const d = dotStack(dots, yy - 1, { lid }); yy += d.h; maxR = Math.max(maxR, d.right); }
         rail.push({ k:'rs:' + id + ':' + gi, cls:'r-sub', x:0, y:gy, w:176, h:yy - gy, html: esc(g.n) });
       });
-      yy += 5;
+      yy += asBand ? 6 : 5;
       if (asBand) {
-        const ix = clamp(X(I[id].s), 8, Math.max(8, W - 420));
-        const mk = P.drill === 'Z' ? `<button class="btn mk${this.pulseMk ? ' pulse' : ''}" data-act="mklane" data-id="${id}">Make it a lane</button>` : '';
-        plot.push({ k:'band:' + id, cls:'band', x:0, y:y0, w:W, h:yy - y0,
-          html:`<div class="band-h" style="left:${ix}px">${esc(K.title)} · ${esc(K.what)}<button class="btn" data-act="drill" data-id="${id}">Collapse</button>${mk}</div>` });
+        const it = I[id], x0 = X(it.s), x1 = Math.min(W + 8, maxR + 8);
+        plot.push({ k:'band:' + id, cls:'band c-' + it.c, x:x0, y:y0 - 3, w:Math.max(40, x1 - x0), h:yy - y0 + 3 });
+        // Z: the promote button sits in the rail beside the first group name,
+        // where it never covers a child block at any zoom
+        if (P.drill === 'Z') rail.push({ k:'mk:' + id, tag:'button', cls:'mini mkb' + (this.pulseMk ? ' pulse' : ''), x:78, y:y0 + 3, w:94, h:18, data:{ act:'mklane', id }, html:'Make it a lane' });
       }
       return yy;
+    };
+    /* W · THE CARVE. "could we try out that habsburg stays where it is, the rest
+       of the lane shifts?" The children open in a pocket directly under the
+       block, only as wide as the years they cover — no band across the whole
+       lane, no rail rows, no zoom. Returns the pocket as an obstacle in years ×
+       px so the lane can move only what actually sits in it. */
+    const carveBlock = (id, yTop, lid) => {
+      const K = KIDS[id], it = I[id], kids = K.groups.flatMap(g => g.items);
+      const bs = Math.min(it.s, ...kids.map(k => I[k].s));
+      const be = Math.max(it.e, ...kids.map(k => I[k].e == null ? I[k].s : I[k].e));
+      let yy = yTop + 20;
+      for (const g of K.groups) {
+        const gb = g.items.filter(k => I[k].e != null), gd = g.items.filter(k => I[k].e == null);
+        if (gb.length) {
+          const pk = pack(gb);
+          for (const b of gb) plot.push(barSpec(b, keyOf(b, lid), yy + pk.rowOf[b] * KID_ROW, { kid:true, rowH:KID_ROW }));
+          yy += pk.n * KID_ROW;
+        }
+        if (gd.length) { yy += dotStack(gd, yy - 1, { lid }).h; }
+        yy += 2;
+      }
+      yy += 4;
+      const x0 = X(bs), x1 = X(be) + 8, hx = Math.max(6, -x0 + 6);
+      plot.push({ k:'carve:' + id, cls:'band carve c-' + it.c, x:x0, y:yTop, w:x1 - x0, h:yy - yTop,
+        html:`<div class="carve-h" style="left:${hx.toFixed(0)}px">${esc(K.what)}</div>` });
+      return { s:bs, e:be, y0:yTop, y1:yy + 3 };
     };
 
     for (const L of lanes) {
@@ -626,7 +711,7 @@ class Board {
         y += GROUP_H; continue;
       }
       if (L.t === 'folder') {
-        plot.push({ k:'fb:' + L.id, cls:'fold', x:0, y, w:W, h:FOLD_H, html: L.open ? '' : 'Themes — closed until you open one' });
+        plot.push({ k:'fb:' + L.id, cls:'fold', x:0, y, w:W, h:FOLD_H, html: L.open ? '' : esc(L.more) + ' — folded, click to open', data: L.open ? null : { act:'folder', id:L.id } });
         rail.push({ k:'rf:' + L.id, cls:'r-fold', x:0, y, w:176, h:FOLD_H, tag:'button', data:{ act:'folder', id:L.id },
           html:`${L.open ? '▾' : '▸'} ${esc(L.n)} <small>${L.open ? '' : esc(L.more)}</small>` });
         y += FOLD_H; continue;
@@ -638,6 +723,25 @@ class Board {
       const base = bars.filter(id => !L.extra.includes(id)).sort((a, b) => I[a].s - I[b].s);
       const pk = pack(base.concat(bars.filter(id => L.extra.includes(id))));
       const dim = !!L.ghost;
+      const carved = !L.pro && bars.some(id => this.mode(id) === 'carve');
+      if (carved) {
+        // Every bar keeps its packed row unless something already placed overlaps
+        // it in years AND height — then, and only then, it slides down past it.
+        // Rows above the opened block never move; the block itself never moves.
+        const order = bars.slice().sort((a, b) => pk.rowOf[a] - pk.rowOf[b] || I[a].s - I[b].s);
+        const obs = [], hit = (s, e, y0, y1) => obs.find(o => s < o.e && e > o.s && y0 < o.y1 && y1 > o.y0);
+        let bottom = y;
+        for (const id of order) {
+          const it = I[id];
+          let yy = y + pk.rowOf[id] * BAR_ROW, o;
+          while ((o = hit(it.s, it.e, yy, yy + BAR_ROW))) yy = o.y1;
+          plot.push(barSpec(id, keyOf(id, L.id), yy, { rowH:BAR_ROW, dim: dim && !lit(id) }));
+          obs.push({ s:it.s, e:it.e, y0:yy, y1:yy + BAR_ROW });
+          bottom = Math.max(bottom, yy + BAR_ROW);
+          if (this.mode(id) === 'carve') { const box = carveBlock(id, yy + BAR_ROW - 3, L.id); obs.push(box); bottom = Math.max(bottom, box.y1); }
+        }
+        y = bottom;
+      } else
       for (let r = 0; r < pk.n; r++) {
         for (const id of bars) if (pk.rowOf[id] === r) {
           if (L.away && L.away.includes(id)) {
@@ -645,7 +749,7 @@ class Board {
             plot.push({ k:'ph:' + id, cls:'ph', x:x0, y:y + 3, w, h:BAR_H, html:`moved to its own lane ↓` });
             continue;
           }
-          plot.push(barSpec(id, keyOf(id, L.id), y, { rowH:BAR_ROW, hi: hiSet.has(id), dim: dim && !hiSet.has(id) }));
+          plot.push(barSpec(id, keyOf(id, L.id), y, { rowH:BAR_ROW, dim: dim && !lit(id) }));
         }
         y += BAR_ROW;
         if (!L.pro) for (const id of bars) if (pk.rowOf[id] === r && this.mode(id) === 'band' && !(L.away && L.away.includes(id))) y = kidBlock(id, y, true, L.id);
@@ -657,11 +761,11 @@ class Board {
       const cls = 'lane' + (L.ghost ? ' ghost' : '') + (L.own ? ' own' : '') + (L.pro ? ' pro' : '');
       plot.push({ k:'lb:' + L.id, cls, x:0, y:y0, w:W, h });
       let acts = '', tag = '', pre = '';
-      if (L.ghost) { tag = '<span class="tag">temporary</span>'; acts = `<button class="mini" data-act="keep" data-id="${L.id}">Keep</button><button class="mini x" data-act="dismiss" data-id="${L.id}" title="Dismiss">✕</button>`; }
+      if (L.ghost) { acts = `<button class="mini" data-act="keep" data-id="${L.id}">Keep</button><button class="mini x" data-act="dismiss" data-id="${L.id}" title="Dismiss">✕</button>`; }
       if (L.own) { tag = '<span class="tag">new</span>'; acts = `<button class="mini x" data-act="unland" data-id="${L.own}" title="Remove lane">✕</button>`; }
       if (L.pro) { pre = '<span class="handle" title="Drag to reorder">⋮⋮</span>'; acts = `<button class="mini x" data-act="drill" data-id="${L.pro}" title="Remove lane, put it back">✕</button>`; }
       const ind = L.d === 2 ? ' in2' : L.d === 1 ? ' in' : '';
-      rail.push({ k:'rl:' + L.id, cls:'rl' + ind + (L.ghost || L.own ? ' two' : '') + (L.ghost ? ' ghost' : '') + (L.own ? ' own' : '') + (L.pro ? ' pro' : ''), x:0, y:y0, w:176, h,
+      rail.push({ k:'rl:' + L.id, cls:'rl' + ind + (L.ghost ? ' ghost' : '') + (L.own ? ' own' : '') + (L.pro ? ' pro' : ''), x:0, y:y0, w:176, h,
         html:`${pre}<span class="nm">${esc(L.n)}</span>${tag}<span class="acts">${acts}</span>` });
     }
     // an outside label that would run into the next block on its row is hidden (tooltip keeps it)
@@ -672,6 +776,11 @@ class Board {
       r.forEach((s, i) => { if (!/\bout\b/.test(s.cls) || /\bhi\b/.test(s.cls)) return;
         const nx = r[i + 1] ? r[i + 1].x : 1e9, need = textW(I[s.id] ? I[s.id].n : '') + 24;
         if (nx - (s.x + s.w) < need) s.cls += ' nolab'; });
+      // a label inside an opened block runs past its short bar into the free
+      // space up to the next block on its row ("Gra…" becomes "Grand tour")
+      r.forEach((s, i) => { if (!s.kid) return;
+        const nx = r.slice(i + 1).find(t => t.x >= s.x + 2), room = Math.max(s.w, (nx ? nx.x : W + 400) - s.x - 6);
+        s.html = s.html.replace('class="lb" style="', `class="lb" style="width:${room.toFixed(0)}px;`); });
     }
     return { plot, rail, total: y, nLanes };
   }
@@ -701,19 +810,22 @@ class Board {
       });
       stripsH = st.landed.length * STRIP_H;
     }
-    // sticky pin (A/B): the pinned block docks at the edge when its row scrolls away
+    /* "we dont need to show background under it when pinned and the left side -
+       we just keep the dialogue open". The selected block waits at the edge on
+       its own (no strip behind it, no rail label); its card is the handle. */
+    let docked = false;
     for (const s of L.plot) {
-      if (!s.pinned) continue;
+      if (!s.sel || docked || this.noDock) continue;
       const scr = s.y - sy;
       let dock = null;
       if (scr < stripsH + 2) dock = 'top'; else if (scr + s.h > VH - 2) dock = 'bottom';
-      if (dock) {
-        const dy = dock === 'top' ? stripsH + 5 : VH - s.h - 5;
-        s.fixed = dy; s.cls += ' docked';
-        fixedPlot.push({ k:'dockbg', cls:'dockbg' + (dock === 'bottom' ? ' bottom' : ''), x:0, y: dy - 5, w:W, h: s.h + 10 });
-        fixedRail.push({ k:'rdock', cls:'r-dock' + (dock === 'bottom' ? ' bottom' : ''), x:0, y: dy - 5, w:176, h: s.h + 10,
-          html:`${PIN_SVG}Pinned <em>${esc(I[s.id].n)}</em><button class="mini x" data-act="unpin" title="Unpin">✕</button>` });
-      }
+      if (dock) { docked = true; s.fixed = dock === 'top' ? stripsH + 5 : VH - s.h - 5; s.cls += ' docked'; }
+    }
+    if (st.sel && I[st.sel]) {
+      const it = I[st.sel], cw = Math.min(250, W - 16), wh = this.whereIs(st.sel);
+      const yrs = it.e == null ? String(it.s) : `${it.s} – ${it.e >= FULL[1] ? 'today' : it.e}`;
+      fixedPlot.push({ k:'selcard', cls:'selcard c-' + it.c, x: W - cw - 10, y: stripsH + 30, w: cw, h: 58,
+        html:`<div class="sc-k">${esc(CAT[it.c] || '')}${wh ? ' · ' + esc(wh) : ''}</div><div class="sc-n">${esc(it.full || it.n)}</div><div class="sc-y">${yrs}</div><button class="mini x sc-x" data-act="deselect" title="Close — nothing selected">✕</button>` });
     }
     const scrolled = (list) => list.map(s => Object.assign({}, s, { y: s.fixed != null ? s.fixed : s.y - sy }));
 
@@ -786,6 +898,15 @@ class Board {
     await tween(dur || 900, t => { this.st.d0 = a0 + (win[0] - a0) * t; this.st.d1 = a1 + (win[1] - a1) * t; this.render(); });
     this.root.classList.remove('instant');
   }
+  whereIs(id) {
+    for (const p in KIDS) for (const g of KIDS[p].groups) if (g.items.includes(id)) return `${I[p].n} › ${g.n}`;
+    let grp = '';
+    for (const l of this.lanes()) {
+      if (l.t === 'group' || l.t === 'folder') grp = l.n;
+      else if (l.items.includes(id) || l.extra.includes(id)) return (grp && l.d ? grp + ' › ' : '') + l.n;
+    }
+    return '';
+  }
   findY(id) { const s = this.layoutCache && this.layoutCache.plot.find(p => p.k === id); return s ? s.y : null; }
   async reveal(id) {
     const y = this.findY(id); if (y == null) return;
@@ -805,6 +926,7 @@ class Board {
       if (next === st.scrollY) return;
       e.preventDefault(); st.scrollY = next;
     }
+    this.noDock = false;
     this.root.classList.add('instant'); this.render();
     clearTimeout(this._wt); this._wt = setTimeout(() => this.root.classList.remove('instant'), 120);
   }
@@ -824,22 +946,26 @@ class Board {
       case 'reset': return this.reset();
       case 'mklane': return play(r => this.sMkLane(r, id || this.lastDrill || 'hab'));
       case 'drill': return play(r => this.sDrill(r, id, true));
-      case 'unpin': st.pin = null; this.say('Unpinned. The block stays where it landed; it scrolls with its lane again.'); return this.render();
+      case 'select': if (st.sel === id) return; st.sel = id; this.say(`${I[id].full || I[id].n} selected. Its card stays open; scroll away and it waits at the edge.`); return this.render();
+      case 'deselect': st.sel = null; this.say('Card closed. Nothing is selected, so nothing waits at the edge.'); return this.render();
       case 'unstrip': st.landed = st.landed.filter(x => x !== id); if (st.hi === id) st.hi = null; this.say('Strip unpinned. Gone from the board — nothing was ever added.'); return this.render();
-      case 'unland': st.landed = st.landed.filter(x => x !== id); if (st.pin === id) st.pin = null; this.say('Lane removed.'); return this.render();
+      case 'unland': st.landed = st.landed.filter(x => x !== id); if (st.sel === id) st.sel = null; this.say('Lane removed.'); return this.render();
       case 'keep': st.kept[id] = true; this.say('Kept. ' + (LANES[PICKS.top][id] || ['This'])[0] + ' is now a normal lane on your board.'); return this.render();
       case 'dismiss': {
         const top = PICKS.top;
         st.landed = st.landed.filter(x => HOME[x][top] !== id);
-        if (st.pin && HOME[st.pin] && HOME[st.pin][top] === id) st.pin = null;
+        if (st.sel && (HOME[st.sel] ? HOME[st.sel][top] === id : LANES[top][id] && LANES[top][id][1].includes(st.sel))) st.sel = null;
         delete st.kept[id];
         this.say('Dismissed. The board is back to what it was.'); return this.render();
       }
       case 'folder': {
         const F = STRUCT[PICKS.top].find(e => e.folder === id); if (!F) return;
-        const anyOpen = F.kids.some(k => this.revealed()[k]);
-        if (anyOpen) { F.kids.forEach(k => { delete st.kept[k]; }); st.landed = st.landed.filter(x => !F.kids.includes(HOME[x][PICKS.top])); if (st.pin && !st.landed.includes(st.pin)) st.pin = null; this.say('Culture closed. Its themes fold away.'); }
-        else { st.kept.mus = true; this.say('Culture opened: Music appears inside Europe. Art and Science would open the same way.'); }
+        const top = PICKS.top, rev = this.revealed(), names = F.kids.map(k => LANES[top][k][0]);
+        if (F.kids.every(k => rev[k])) {
+          if (st.sel && F.kids.some(k => LANES[top][k][1].includes(st.sel) || (HOME[st.sel] && HOME[st.sel][top] === k))) st.sel = null;
+          F.kids.forEach(k => { delete st.kept[k]; }); st.landed = st.landed.filter(x => !F.kids.includes(HOME[x][top]));
+          this.say(`${F.n} folded back to one row.`);
+        } else { F.kids.forEach(k => { st.kept[k] = true; }); this.say(`${F.n} opened: ${names.join(', ')}. Click ${F.n} again to fold it.`); }
         return this.render();
       }
     }
@@ -852,6 +978,7 @@ class Board {
     this.land('nor');
     await this.wait(550, run);
     await this.reveal(PICKS.land === 'C' ? null : 'nor');
+    this.noDock = false; this.render();
     setTimeout(() => this.mapChip.classList.remove('on'), 1400);
   }
   async sMozart(run) {
@@ -865,6 +992,7 @@ class Board {
     await this.wait(550, run);
     await this.reveal(PICKS.land === 'C' ? null : 'moz');
     await this.wait(900, run);
+    this.noDock = false; this.render();
     this.searchChip.classList.remove('on'); q.textContent = 'Search';
   }
   land(id) {
@@ -872,15 +1000,17 @@ class Board {
     if (!st.landed.includes(id)) st.landed.push(id);
     st.hi = id;
     const nm = I[id].n;
+    /* "when we enter timeline we should first see the thing in its right place".
+       It is selected at once, but it may not wait at the edge until the board
+       has scrolled to where it lives (noDock clears after the reveal). */
+    if (P.land !== 'C') { st.sel = id; this.noDock = true; }
     if (P.land === 'A') {
-      st.pin = id;
       const onBoard = STRUCT[top].some(e => e.lane === HOME[id][top]) || st.kept[HOME[id][top]];
       this.say(onBoard
-        ? `${nm} lands inside ${HOME_NAME[id][top]} — highlighted and pinned. No lane was added.`
-        : `${HOME_NAME[id][top]} isn't on your board, so it opens dashed with ${nm} in it. Keep it or dismiss it in the rail.`);
+        ? `${nm} lands inside ${HOME_NAME[id][top]}, selected in its own place, its card open. No lane was added.`
+        : `${HOME_NAME[id][top]} isn't on your board, so it opens dashed with ${nm} selected in it. Keep it or dismiss it in the rail.`);
     } else if (P.land === 'B') {
-      st.pin = id;
-      this.say(`A new “${nm}” lane is added at the top, with its events. One more lane for every jump.`);
+      this.say(`A new “${nm}” lane is added at the top, with its events, ${nm} selected. One more lane for every jump.`);
     } else {
       this.say(`${nm} docks as a strip on the top edge, on the time axis. The board itself is untouched.`);
     }
@@ -902,15 +1032,21 @@ class Board {
         if (!this.layoutCache.plot.some(p => p.k === id)) { this.say('Mozart exists only as a strip here; a strip has nothing to open into. That is option C’s limit.'); return; }
       } else { this.say(`${I[id].n} is not on this board.`); return; }
     }
+    /* "always keep only one expanded". Opening one folds every other open one
+       back — except a lane the reader kept on purpose with "Make it a lane". */
+    const made = st.made || {};
+    for (const k of Object.keys(st.open)) if (k !== id && !made[k]) delete st.open[k];
     const f = KIDS[id].focus, span = st.d1 - st.d0;
-    if (f && (f[1] - f[0]) < span * 0.6) { this.say(`Zooming to ${I[id].n}…`); await this.zoomTo(f, 800); await this.wait(150, run); }
+    // W never zooms: the whole point is that the block stays exactly where it is.
+    if (P.drill !== 'W' && f && (f[1] - f[0]) < span * 0.6) { this.say(`Zooming to ${I[id].n}…`); await this.zoomTo(f, 800); await this.wait(150, run); }
     st.open[id] = P.drill === 'Y' ? 'lane' : 'band';
     this.lastDrill = id;
     this.pulseMk = P.drill === 'Z';
     this.render();
     this.pulseMk = false;
     const t = KIDS[id].title;
-    this.say(P.drill === 'X' ? `${t} opens a band right under its block: ${KIDS[id].what}. No lane was added; collapse folds it back.`
+    this.say(P.drill === 'X' ? `${t} opens right under its block: ${KIDS[id].what}. Only one thing is open at a time; its arrow folds it back.`
+      : P.drill === 'W' ? `${I[id].n} stays put. Its ${KIDS[id].what} open under it, only across its own years; just the blocks in the way slid down.`
       : P.drill === 'Y' ? `${t} moves out into a lane of its own, under its old lane. A dashed outline marks where it was.`
       : `${t} expands in place. “Make it a lane” is in the band if you want to keep it.`);
     await this.wait(600, run);
@@ -919,21 +1055,21 @@ class Board {
   async sMkLane(run, id) {
     const st = this.st;
     if (!st.open[id]) { await this.sDrill(run, id); await this.wait(1400, run); }
-    st.open[id] = 'lane'; this.render();
+    st.open[id] = 'lane'; (st.made = st.made || {})[id] = true; this.render();
     this.say(`${KIDS[id].title} is now a lane of its own. ✕ in the rail puts it back.`);
   }
   async sScroll(run) {
     const down = !(this.st.scrollY > this.maxScroll / 2 && this.maxScroll > 0);
-    const P = PICKS, pinned = this.st.pin && P.land !== 'C';
-    this.say(down ? (P.land === 'C' && this.st.landed.length ? 'Scrolling down… the strip stays, everything slides under it.'
-      : pinned ? `Scrolling down… watch ${I[this.st.pin].n}: it docks at the edge when its row leaves.` : 'Scrolling down… nothing is pinned, so everything scrolls away.') : 'Scrolling back up.');
+    const P = PICKS, sel = this.st.sel;
+    this.say(down ? (sel ? `Scrolling down… watch ${I[sel].n}: it waits at the edge when its row leaves, card still open.`
+      : P.land === 'C' && this.st.landed.length ? 'Scrolling down… the strip stays, everything slides under it.' : 'Scrolling down… nothing is selected, so everything scrolls away.') : 'Scrolling back up.');
     await this.scrollTo(down ? this.maxScroll : 0, 1100);
   }
   async sZoom(run) {
     const st = this.st, zoomed = (st.d1 - st.d0) < (FULL[1] - FULL[0]) - 1;
     if (zoomed) { this.say('Zooming out to the whole board.'); await this.zoomTo(FULL, 900); return; }
     const f = st.hi && (I[st.hi].e - I[st.hi].s) < 200 ? [I[st.hi].s - 60, I[st.hi].e + 60] : [1480, 1860];
-    const what = st.pin && PICKS.land !== 'C' ? `${I[st.pin].n} stays pinned and rescales with the axis.` : PICKS.land === 'C' && st.landed.length ? 'Strips rescale with the axis.' : 'Everything rescales with the axis.';
+    const what = st.sel ? `${I[st.sel].n} stays selected and rescales with the axis.` : PICKS.land === 'C' && st.landed.length ? 'Strips rescale with the axis.' : 'Everything rescales with the axis.';
     this.say(`Zooming to ${Math.round(f[0])}–${Math.round(f[1])}. ${what}`);
     await this.zoomTo(f, 1000);
   }
@@ -982,7 +1118,13 @@ function setPick(dec, val) {
     b.render();
   }
   const cur = boards[current];
-  if (cur) cur.say(`Switched to ${val} · ${DECS[dec].opts[val].n}. Same story, new rule — watch the board re-arrange.`);
+  if (cur) {
+    cur.say(`Switched to ${val} · ${DECS[dec].opts[val].n}. Same story, new rule — watch the board re-arrange.`);
+    // A new structure moves the landed thing: go to where it now lives rather
+    // than leaving it docked at the edge (the same rule as a fresh landing).
+    const f = cur.st.sel || cur.st.hi;
+    if ((dec === 'top' || dec === 'land') && f && PICKS.land !== 'C') cur.reveal(f);
+  }
 }
 document.addEventListener('click', e => {
   const p = e.target.closest('[data-pick]'); if (p) return setPick(p.dataset.pick, p.dataset.val);
