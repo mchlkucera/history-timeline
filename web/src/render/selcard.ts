@@ -775,10 +775,19 @@ export const SelCard = {
     // A bare border feature has no destination at all now that Core is gone, so
     // the whole block stands down rather than printing a lead over an empty row.
     const dests = this.dests(s);
-    if (dests.length) {
+    // V11a — NOTHING ELSE TO SHOW IT IN, NO ROW. A strip whose only cell is the
+    // view you are already on is one big button that goes nowhere new (Beethoven
+    // on the Timeline: "Show this in [Timeline]"). The row stands down; the
+    // Timeline's lane list below it still shows. One cell that DOES go somewhere
+    // stays, but compact (data-n="1", selcard.css §06) rather than full width.
+    const lone = dests.length === 1 && !!dests[0].current;
+    if (lone) {
+      const lanes = this.laneList(s, dests);
+      if (lanes) html += `<div class="tl-selcard__go">${lanes}</div>`;
+    } else if (dests.length) {
       html += `<div class="tl-selcard__go">` +
         `<span class="tl-selcard__lead" id="tlSelcardShowIn">Show this in</span>` +
-        `<div class="tl-selcard__dests" role="group" aria-labelledby="tlSelcardShowIn">`;
+        `<div class="tl-selcard__dests" role="group" aria-labelledby="tlSelcardShowIn" data-n="${dests.length}">`;
       for (const d of dests) {
         const a = [
           `type="button"`,
@@ -1229,20 +1238,26 @@ export const SelCard = {
     const t = e.target as HTMLElement | null;
     if (!t?.closest?.('.tl-selcard__grip, .tl-selcard__id, .tl-selcard__meta')) return;
     if (t.closest('button, a, input, select, textarea, [data-act], [data-goid], [data-lane]')) return;
-    e.preventDefault();                     // no text selection, no native pan
+    // ONLY THE GRIP refuses the press outright — it has no text. On the name and
+    // the dates a press may still become a text selection (review 11: the
+    // header had stopped copying), so nothing is prevented until the pointer has
+    // actually travelled the dead zone and this has become a drag.
+    if (t.closest('.tl-selcard__grip')) e.preventDefault();
     const r = el.getBoundingClientRect();
     const ox = e.clientX - r.left, oy = e.clientY - r.top;
     const sx = e.clientX, sy = e.clientY, pid = e.pointerId;
     let moving = false;
-    // SMOOTH: the size is measured ONCE at the start (it cannot change mid-drag),
-    // and the write is coalesced to one per frame — a 120Hz mouse used to force
-    // a layout read and two style writes per event, which is what made it judder.
-    el.style.maxHeight = '';
-    let w = 0, h = 0, raf = 0, px = 0, py = 0;
+    // SMOOTH: the size is measured ONCE when the drag starts (it cannot change
+    // mid-drag), and the write is coalesced to one per frame — a 120Hz mouse used
+    // to force a layout read and two style writes per event, which juddered.
+    let w = 0, h = 0, raf = 0, px = 0, py = 0, band = vBand();
     const write = () => {
       raf = 0;
       const x = clampN(px - ox, MARGIN, Math.max(MARGIN, innerWidth - MARGIN - w));
-      const y = clampN(py - oy, MARGIN, Math.max(MARGIN, innerHeight - MARGIN - h));
+      const y = clampN(py - oy, band.top, Math.max(band.top, band.bottom - h));
+      // a press that began as a text selection on the name does not drag a
+      // highlight across the page once it has become a move
+      getSelection()?.removeAllRanges();
       this.dragged = { x, y };
       el.style.left = Math.round(x) + 'px';
       el.style.top = Math.round(y) + 'px';
@@ -1253,7 +1268,8 @@ export const SelCard = {
         if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 4) return;
         moving = true;
         el.dataset.drag = '';
-        w = el.offsetWidth; h = el.offsetHeight;
+        el.style.maxHeight = '';                // a REAL drag gives the card its full height back
+        w = el.offsetWidth; h = el.offsetHeight; band = vBand();
         try { el.setPointerCapture(pid); } catch { /* the pointer already left */ }
         if (this._settle) { cancelAnimationFrame(this._settle); this._settle = 0; }
       }
@@ -1280,6 +1296,11 @@ export const SelCard = {
     const el = this.el; if (!el || el.hidden) return;
     // CSS owns the sheet below 760px — clear every inline override placement set
     if (innerWidth < NARROW) { el.style.left = ''; el.style.top = ''; el.style.maxHeight = ''; return; }
+    // V9 — BETWEEN THE HEADER AND THE YEAR RAIL, ALWAYS. Every vertical clamp
+    // below used the window's 10px margin, so a card anchored to a mark that had
+    // scrolled up went up over the top bar, and a drag could park it on the
+    // bottom rail. The stage (#stage) is exactly the grid row between the two.
+    const { top: yMin, bottom: yMax } = vBand();
 
     // THE READER'S SPOT WINS. Once dragged, the card stays where it was put —
     // through a pan, a view switch, a new selection — and is only pulled back
@@ -1288,7 +1309,7 @@ export const SelCard = {
       el.style.maxHeight = '';
       const dw = el.offsetWidth, dh = el.offsetHeight;
       const dx = clampN(this.dragged.x, MARGIN, Math.max(MARGIN, innerWidth - MARGIN - dw));
-      const dy = clampN(this.dragged.y, MARGIN, Math.max(MARGIN, innerHeight - MARGIN - dh));
+      const dy = clampN(this.dragged.y, yMin, Math.max(yMin, yMax - dh));
       el.style.left = Math.round(dx) + 'px';
       el.style.top = Math.round(dy) + 'px';
       return;
@@ -1298,7 +1319,7 @@ export const SelCard = {
     el.style.maxHeight = '';                            // …and at its natural height
     const w = el.offsetWidth;
     let h = el.offsetHeight;
-    const vw = innerWidth, vh = innerHeight;
+    const vw = innerWidth;
     // THE DOCK IS NOT FAIR GAME. Five views give the control column a strip of
     // its own and the canvas takes the rest (shell.css §04); the card sits above
     // panels in z-order, so a spread wide enough to force a stacked placement
@@ -1322,7 +1343,7 @@ export const SelCard = {
         : fitsL ? a.left - GAP - w
           : clampN(a.left, minX, maxX);
       side = fitsR ? 'r' : fitsL ? 'l' : '';
-      y = clampN(a.top - 6, MARGIN, vh - MARGIN - h);
+      y = clampN(a.top - 6, yMin, Math.max(yMin, yMax - h));
       if (!fitsR && !fitsL) {
         // NEITHER SIDE FITS, so it has to stack — and a spread wide enough to
         // force that is usually wider than the window (Ancient Egypt at a 600
@@ -1331,8 +1352,8 @@ export const SelCard = {
         // enough to be in one of them. So it takes the taller gap and SHRINKS
         // into it, scrolling its own body, rather than parking on top of the
         // bar it is describing.
-        const above = a.top - GAP - MARGIN;
-        const below = vh - MARGIN - (a.bottom + GAP);
+        const above = a.top - GAP - yMin;
+        const below = yMax - (a.bottom + GAP);
         const room = Math.max(above, below);
         // THE FLOOR IS MEASURED, NOT GUESSED. It used to be a flat 180px, which
         // was safe while the whole card scrolled; it no longer does — only the
@@ -1343,12 +1364,12 @@ export const SelCard = {
         // the only thing that ever ends up at zero.
         if (h > room) { h = Math.max(this.keepH(), room); el.style.maxHeight = h + 'px'; }
         const belowFirst = below >= above;
-        y = belowFirst ? a.bottom + GAP : Math.max(MARGIN, a.top - GAP - h);
+        y = belowFirst ? a.bottom + GAP : Math.max(yMin, a.top - GAP - h);
         side = belowFirst ? '' : 't';
       }
       if (overlaps(x, y, w, h, a)) {                    // it may NEVER cover its subject
-        const fitsBelow = a.bottom + GAP + h <= vh - MARGIN;
-        y = fitsBelow ? a.bottom + GAP : Math.max(MARGIN, a.top - GAP - h);
+        const fitsBelow = a.bottom + GAP + h <= yMax;
+        y = fitsBelow ? a.bottom + GAP : Math.max(yMin, a.top - GAP - h);
         side = fitsBelow ? '' : 't';
         if (overlaps(x, y, w, h, a)) { x = clampN(a.right + GAP, minX, maxX); side = 'r'; }
       }
@@ -1379,15 +1400,22 @@ export const SelCard = {
       const right = (r ? r.right : vw) - 12;
       const top = (r ? r.top : 60) + 12;
       x = clampN(right - w, minX, maxX);
-      y = clampN(top, MARGIN, Math.max(MARGIN, vh - MARGIN - h));
+      y = clampN(top, yMin, Math.max(yMin, yMax - h));
+      // …BUT NEVER ON ITS SUBJECT. A parked card ignores where the mark is for
+      // choosing its corner, not for covering it: a selection waiting at the top
+      // edge of the timeline runs right under this corner, so the card steps
+      // down below it when the two would meet.
+      if (this.anchor && overlaps(x, y, w, h, this.anchor) && this.anchor.bottom + GAP + h <= yMax) {
+        y = this.anchor.bottom + GAP;
+      }
 
       const hitting = () => this.panelRects().filter(p => overlaps(x, y, w, h, p));
       const on = hitting();
       if (on.length) {
-        let bot = MARGIN, lft = vw;
+        let bot = yMin, lft = vw;
         for (const p of on) { bot = Math.max(bot, p.bottom); lft = Math.min(lft, p.left); }
         const under = bot + GAP;                  // the top of the slot below the stack
-        const room = vh - MARGIN - under;         // …and how much height that slot has
+        const room = yMax - under;                // …and how much height that slot has
         const beside = lft - GAP - w;             // the x of the slot inboard of it
 
         // THE ORDER IS BELOW, THEN BESIDE, THEN SQUEEZE — and "below" has to
@@ -1422,7 +1450,7 @@ export const SelCard = {
         // panel, which the first measurement had no reason to look at.
         if (hitting().length && beside >= minX) {
           x = beside;
-          y = clampN(top, MARGIN, Math.max(MARGIN, vh - MARGIN - h));
+          y = clampN(top, yMin, Math.max(yMin, yMax - h));
         }
       }
     }
@@ -1432,7 +1460,9 @@ export const SelCard = {
     // clamp only ever pulls the card back INTO the viewport, which moves it away
     // from an off-screen anchor, so it cannot introduce an overlap.
     x = clampN(x, minX, maxX);
-    y = clampN(y, MARGIN, Math.max(MARGIN, vh - MARGIN - h));
+    // a card taller than the band shrinks into it (only the related list scrolls)
+    if (h > yMax - yMin) { h = Math.max(this.keepH(), yMax - yMin); el.style.maxHeight = h + 'px'; }
+    y = clampN(y, yMin, Math.max(yMin, yMax - h));
     el.style.left = Math.round(x) + 'px';
     el.style.top = Math.round(y) + 'px';
     // THE CARD SLIDES OUT OF THE THING IT NAMES. Written only when it changes,
@@ -1466,6 +1496,17 @@ function lengthOf(a: number, b: number): string {
   if (n >= 1e9) return `${(n / 1e9).toFixed(1).replace(/\.0$/, '')} billion years`;
   if (n >= 1e6) return `${(n / 1e6).toFixed(1).replace(/\.0$/, '')} million years`;
   return `${n.toLocaleString('en-US')} ${n === 1 ? 'year' : 'years'}`;
+}
+
+/** The vertical band the card may occupy: the stage, i.e. below the top bar and
+ *  above the year rail, inset 8px. Falls back to the window's margins when the
+ *  stage is not laid out (a host that mounts the card elsewhere). */
+function vBand(): { top: number; bottom: number } {
+  const vh = innerHeight;
+  const st = document.getElementById('stage');
+  const r = st ? st.getBoundingClientRect() : null;
+  if (!r || r.height < 160) return { top: MARGIN, bottom: vh - MARGIN };
+  return { top: Math.max(MARGIN, r.top + 8), bottom: Math.min(vh - MARGIN, r.bottom - 8) };
 }
 
 /** The card's dragged spot, for this tab's session (see SelCard.dragged). A

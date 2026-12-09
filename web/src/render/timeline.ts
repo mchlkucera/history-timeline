@@ -2596,22 +2596,45 @@ export const TL = {
   _flying: 0,
   /** A deliberate framing (a landing) starts over: seen again, touched again. */
   disarmDock() { this._dock.at = performance.now(); this._dock.seen = false; },
+  /** Stamps the reader's hand on the sheet. One stable function, so binding it
+   *  again on a re-init (remount, HMR) is a no-op rather than a second listener. */
+  _stamp: null as null | (() => void),
+  /**
+   * THE MARK ITSELF, not its name. A spread has one box; a point event whose
+   * name stepped up a tier has two — the name's, pushed FIRST, and the tick's —
+   * so "the first box with this id" was the name, and the dock's thresholds,
+   * undock's centring and the card's anchor all measured a word floating a tier
+   * above the thing. The tick's box is always the LOWEST of an event's boxes
+   * (it stands on the strip's baseline; every name is above it), so the mark is
+   * the box whose bottom is lowest. Pocket children (kind 'kid') never qualify:
+   * the pocket builder keeps them out of docking, and this keeps that.
+   */
+  markBox(id: string): any {
+    let best: any = null;
+    for (const b of this.boxes) {
+      if (b.id !== id || (b.kind !== 'spread' && b.kind !== 'ev')) continue;
+      if (!best || b.y + b.h > best.y + best.h + 0.5 || (Math.abs(b.y + b.h - best.y - best.h) <= 0.5 && b.w < best.w)) best = b;
+    }
+    return best;
+  },
   drawDock(ctx: CanvasRenderingContext2D, T: any, cw: number, H: number, G: number, Wp: number) {
     const id = SelStore.id, D = this._dock;
     if (id !== D.id) { D.id = id; D.at = performance.now(); D.seen = false; D.side = ''; }
     if (!id) return;
-    const real = this.boxes.find(bx => bx.id === id && (bx.kind === 'spread' || bx.kind === 'ev'));
+    const real = this.markBox(id);
     if (!real) { D.side = ''; return; }       // culled at this rung or panned away — nothing to hold
     const st = this.scrollState();
     const vt = st.view ? st.top : 0;
     const vb = st.view ? Math.min(H, st.top + st.view) : H;
     const BOT_PAD = 30;                       // the bottom 30px are the cursor pill's
     const topEdge = Math.max(vt, AXIS_TOP + 1);
-    // the mark's own bar, without the hit box's 2px margin or its label
+    // the mark's own footprint, without the hit box's 2px margin or its label;
+    // a docked event is a tick standing in a 14px line, the size of its row's
     const isEv = real.kind === 'ev';
-    const bh = isEv ? 12 : Math.max(6, real.h - 4);
-    const by = real.y + (real.h - bh) / 2;
-    const yTop = topEdge + 5, yBot = vb - BOT_PAD - 5 - bh;
+    const bh = isEv ? 14 : Math.max(6, real.h - 4);
+    const by = isEv ? real.y + real.h - 2 - bh : real.y + (real.h - bh) / 2;
+    const PAD = 5;                            // the cut-out's margin round mark and name
+    const yTop = topEdge + PAD + 2, yBot = vb - BOT_PAD - PAD - 2 - bh;
     if (!this._flying && by + bh > topEdge && by < vb - BOT_PAD) D.seen = true;
     const armed = D.seen && this._userAt > D.at && (!this._flying || !!D.side);
     const side: '' | 'top' | 'bot' = !armed || yBot <= yTop ? ''
@@ -2623,69 +2646,76 @@ export const TL = {
     let x0: number, x1: number, name: string, col: string, sharp = 0.85;
     if (isEv) {
       const ev = real.ev;
-      x0 = this.x(ev[0], G, Wp); x1 = ev[1] ? this.x(ev[1], G, Wp) : x0;
+      x0 = x1 = this.x(ev[0], G, Wp);
       name = String(ev[2]); col = catColor(ev[6], T);
     } else {
       const it = real.it;
       x0 = this.x(it.start, G, Wp); x1 = this.x(Math.max(it.end, it.start), G, Wp);
       name = it.name; sharp = it.sharpness; col = varyColor(catColor(it.cat, T), it.id, isLight)[0];
     }
-    const W = Math.max(x1 - x0, 3);
-    ctx.save();
-    ctx.beginPath(); ctx.rect(G, Math.max(0, y - 16), cw - G, bh + 32); ctx.clip();
-    // LIFTED: an opaque underlay carries the soft shadow, so the sheet beneath
-    // reads as beneath; then the mark itself, then the accent ring.
-    const point = isEv && x1 - x0 < 3;
-    ctx.save();
-    ctx.shadowColor = isLight ? 'rgba(20,24,32,.26)' : 'rgba(0,0,0,.6)';
-    ctx.shadowBlur = 14; ctx.shadowOffsetY = 4;
-    ctx.fillStyle = T.panel; ctx.beginPath();
-    if (point) ctx.arc(x0, y + bh / 2, 6, 0, 7); else ctx.roundRect(x0, y, W, bh, 3);
-    ctx.fill();
-    ctx.restore();
-    if (point) { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x0, y + bh / 2, 4, 0, 7); ctx.fill(); }
-    else this.drawSpread(ctx, x0, x0 + W, y + bh / 2, bh, col, 0.95, Math.max(sharp, 0.6), W);
-    ctx.strokeStyle = T.accent; ctx.lineWidth = 1.5; ctx.beginPath();
-    if (point) ctx.arc(x0, y + bh / 2, 7.5, 0, 7); else ctx.roundRect(x0 - 2, y - 2, W + 4, bh + 4, 4);
-    ctx.stroke();
-    // ITS OWN NAME, the way its row prints it: inside the bar when it fits, else
-    // beside it on a halo of the page — words on the sheet, never a pill.
+    const W = isEv ? TICK_W : Math.max(x1 - x0, 3);
+    const mx0 = isEv ? x0 - 5 : x0, mx1 = isEv ? x0 + 5 : x0 + W;   // the mark's extent
+    // ITS OWN NAME, the way its row prints it: inside the bar when it fits,
+    // else beside it — and both sit on the same cut-out, so no halo of its own.
     const f = fontUI(11, 600);
+    ctx.save();
     ctx.font = f;
     const vx0 = Math.max(x0, G), vx1 = Math.min(x0 + W, cw);
-    const inside = !point && vx1 - vx0 - 12 >= ctx.measureText(name).width;
+    const inside = !isEv && vx1 - vx0 - 12 >= ctx.measureText(name).width;
     let tx: number, label = name;
     if (inside) tx = vx0 + 6;
     else {
-      const room = 220;
-      label = ellipsize(ctx, name, room, f);
+      label = ellipsize(ctx, name, 220, f);
       const labW = ctx.measureText(label).width;
-      const after = (point ? x0 + 10 : x0 + W + 7);
-      tx = after + labW <= cw - 24 ? after : Math.max(G + 4, (point ? x0 - 10 : x0 - 7) - labW);
-      if (x0 + W < G) { label = '◂ ' + label; tx = G + 6; }
-      else if (x0 > cw) { label = label + ' ▸'; tx = cw - 24 - ctx.measureText(label).width; }
+      const after = mx1 + 5;
+      tx = after + labW <= cw - 24 ? after : Math.max(G + PAD + 2, mx0 - 5 - labW);
+      if (mx1 < G) { label = '◂ ' + label; tx = G + PAD + 2; }
+      else if (mx0 > cw) { label = label + ' ▸'; tx = cw - 24 - ctx.measureText(label).width; }
     }
-    const textY = y + bh / 2 + 4;
-    ctx.textAlign = 'left';
-    if (inside) {
-      ctx.fillStyle = inkFor(col, T.panel, 0.95, 0.95, T.ink, T.panel);
-    } else {
-      ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = T.panel;
-      ctx.strokeText(label, tx, textY); ctx.fillStyle = T.ink;
-    }
-    ctx.fillText(label, tx, textY);
     const lw = ctx.measureText(label).width;
+    /* V10a — FLOATING, WITH NO BAND UNDER IT. The owner: "we dont need to show
+       background under it". A docked bar drawn straight onto the sheet half-
+       covered the row beneath it and read as part of that row. So the mark and
+       its name sit on ONE tight cut-out of the page — 5px round their own
+       footprint, never the width of the plot — lifted by a soft shadow, with
+       the accent ring on the mark. It hides only what it physically covers, and
+       the edge of the cut-out is what says "above the sheet". */
+    const ix0 = inside ? mx0 : Math.min(mx0, tx), ix1 = inside ? mx1 : Math.max(mx1, tx + lw);
+    const hx0 = Math.max(G + 1, ix0 - PAD - 2), hx1 = Math.min(cw - 1, ix1 + PAD + 2);
+    const hy = y - PAD, hh = bh + 2 * PAD;
+    ctx.beginPath(); ctx.rect(G, hy - 24, cw - G, hh + 48); ctx.clip();
+    ctx.save();
+    ctx.shadowColor = isLight ? 'rgba(20,24,32,.22)' : 'rgba(0,0,0,.65)';
+    ctx.shadowBlur = 16; ctx.shadowOffsetY = 4;
+    ctx.fillStyle = T.panel; ctx.beginPath(); ctx.roundRect(hx0, hy, Math.max(hx1 - hx0, 8), hh, 7); ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.globalAlpha = 0.9;
+    ctx.beginPath(); ctx.roundRect(hx0 + 0.5, hy + 0.5, Math.max(hx1 - hx0, 8) - 1, hh - 1, 6.5); ctx.stroke();
+    ctx.globalAlpha = 1;
+    if (isEv) {
+      // the SAME tick the strip paints (paintEvTick), standing on the line's
+      // baseline, with the row's own selection ring round it in the accent
+      const tk = TICK_H, base = y + bh - 2;
+      paintEvTick(ctx, x0, base, tk, col, 1);
+      ctx.globalAlpha = 1; ctx.strokeStyle = T.accent; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(x0 - 4.5, base - tk - 3, 9, tk + 5, 4.5); ctx.stroke();
+    } else {
+      this.drawSpread(ctx, x0, x0 + W, y + bh / 2, bh, col, 0.95, Math.max(sharp, 0.6), W);
+      ctx.strokeStyle = T.accent; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(x0 - 2, y - 2, W + 4, bh + 4, 4); ctx.stroke();
+    }
+    ctx.textAlign = 'left';
+    ctx.fillStyle = inside ? inkFor(col, T.panel, 0.95, 0.95, T.ink, T.panel) : T.ink;
+    ctx.fillText(label, tx, y + bh / 2 + 4);
     ctx.restore();
     // LAST IN, FIRST HIT — the copy over whatever it covers. isMatch so a live
     // search's match-first rule cannot reach under it.
-    const hx0 = Math.max(G, Math.min(point ? x0 - 8 : x0 - 2, tx - 2));
-    const hx1 = Math.min(cw, Math.max(point ? x0 + 8 : x0 + W + 2, tx + lw + 2));
-    this.boxes.push({ x: hx0, y: y - 4, w: Math.max(8, hx1 - hx0), h: bh + 8, kind: 'dock', id, side, isMatch: true, it: real.it, ev: real.ev, band: real.band });
+    this.boxes.push({ x: hx0, y: hy, w: Math.max(8, hx1 - hx0), h: hh, kind: 'dock', id, side, isMatch: true, it: real.it, ev: real.ev, band: real.band });
   },
   /** Back to its row: the sheet scrolls until the real mark sits mid-window. */
   undock(id: string) {
     const sc = this.scroller();
-    const real = this.boxes.find(bx => bx.id === id && (bx.kind === 'spread' || bx.kind === 'ev'));
+    const real = this.markBox(id);
     if (!sc || !real) {
       const w = SelCard.wiring;                // not drawn at all — the full landing
       if (w) w.showOnTimeline(id);
@@ -3297,8 +3327,16 @@ export const TL = {
     if (!this.cv || !this.cv.clientWidth) return null;
     // the dock's box carries the selection's id too — it is a copy, not the mark,
     // and "is it drawn?" (Lab's landing test) must not be answered by the copy
-    const b = this.boxes.find(bx => bx.id === id && bx.kind !== 'dock');
-    return b ? this.rectOf(b) : null;
+    // …and it is the MARK, not a stepped-up name (see markBox); anything else
+    // carrying the id (a pocket child, a chevron) answers only when no mark does
+    const b = this.markBox(id) || this.boxes.find(bx => bx.id === id && bx.kind !== 'dock');
+    if (!b) return null;
+    // WHILE IT WAITS AT THE EDGE, the docked copy is where the reader sees it, so
+    // that is what the card sits beside (and never covers). The copy only exists
+    // when the mark itself is drawn, so "is it drawn?" is still answered by the
+    // mark — and a landing never has a dock (drawDock's arming rule).
+    const d = this._dock.side ? this.boxes.find(bx => bx.id === id && bx.kind === 'dock') : null;
+    return this.rectOf(d || b);
   },
 
   _storesBound: false,
@@ -3362,17 +3400,6 @@ export const TL = {
     if (!this._storesBound) {
       this._storesBound = true;
       TimeStore.subscribe(() => this.paint());
-      // THE READER'S HAND ON THE SHEET — the one clock that arms the dock (see
-      // drawDock). Capture, passive: it only stamps the time, it decides nothing.
-      // The scroller holds the canvas, the panel and the rail, so a wheel, a press
-      // or a touch anywhere on the board counts, and nothing programmatic does.
-      const sc = this.scroller();
-      if (sc) {
-        const stamp = () => { this._userAt = performance.now(); };
-        for (const t of ['wheel', 'pointerdown', 'touchstart', 'keydown']) {
-          sc.addEventListener(t, stamp, { capture: true, passive: true });
-        }
-      }
       SelStore.subscribe(() => {
         this.paint();
         renderRelatedPanel($('#tlRelPanel'), SelStore.id);
@@ -3401,6 +3428,19 @@ export const TL = {
     // keyboard once it has focus. All of them land here.
     const sc = this.scroller();
     if (sc) sc.addEventListener('scroll', () => this.onScroll(), { passive: true });
+    // THE READER'S HAND ON THE SHEET — the one clock that arms the dock (see
+    // drawDock). Capture, passive: it only stamps the time, it decides nothing.
+    // The scroller holds the canvas, the panel and the rail, so a wheel, a press
+    // or a touch anywhere on the board counts, and nothing programmatic does.
+    // Bound per init(), beside the scroll listener, so a remount re-arms it; the
+    // handler is one stable function, so a second init() on the same element adds
+    // nothing (addEventListener ignores an identical listener).
+    if (sc) {
+      const stamp = this._stamp ||= () => { this._userAt = performance.now(); };
+      for (const t of ['wheel', 'pointerdown', 'touchstart', 'keydown']) {
+        sc.addEventListener(t, stamp, { capture: true, passive: true });
+      }
+    }
     /* ══ TOUCH ═══════════════════════════════════════════════════════════════
        ONE FINGER pans time and, because the plot is taller than the window and
        a finger has no Shift key, scrolls the sheet on the same drag. TWO
@@ -3517,13 +3557,15 @@ export const TL = {
       // describes and then has nothing to dismiss it. Tap opens the card, which
       // says more and can be closed.
       if (e.pointerType !== 'mouse') return;
-      const fg = this.foldAt(my);
+      // THE DOCK FLOATS OVER EVERYTHING, a folded group's row included — so it is
+      // asked first, or a docked mark over a folded row reads "click to open".
+      const b = this.hitAt(mx, my);
+      const fg = b && b.kind === 'dock' ? null : this.foldAt(my);
       if (fg) {
         this.render();
         showTip(e.clientX, e.clientY, `<div class=t>${fg.name}</div><div class=m>Folded — click to open.</div>`);
         cv.style.cursor = 'pointer'; return;
       }
-      const b = this.hitAt(mx, my);
       this.render();
       if (b && b.kind === 'dock') {
         const nm = b.it ? b.it.name : b.ev ? b.ev[2] : '';
@@ -3580,10 +3622,11 @@ export const TL = {
         TimeStore.set(Math.round(this.ix(mx, G, Wp)), 'tl');
         return;
       }
-      // A FOLDED GROUP'S ROW OPENS IT — the canvas half of the same button.
-      const fg = this.foldAt(my);
-      if (fg) { hideTip(); Layers.collapse(fg.id); return; }
       const b = this.hitAt(mx, my, pad);
+      // A FOLDED GROUP'S ROW OPENS IT — the canvas half of the same button —
+      // unless the docked selection is floating over that row (it wins, below).
+      const fg = b && b.kind === 'dock' ? null : this.foldAt(my);
+      if (fg) { hideTip(); Layers.collapse(fg.id); return; }
       // THE DOCK. "Clicking it scrolls back to its row" — the selection is
       // already this one, so nothing is re-selected and nothing is re-framed.
       if (b && b.kind === 'dock') { hideTip(); this.undock(b.id); return; }

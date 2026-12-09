@@ -158,12 +158,11 @@
 .tl-selcard[data-drag] .tl-selcard__grip { cursor: grabbing; user-select: none; }
 .tl-selcard[data-drag] { box-shadow: var(--tl-shadow-card), var(--tl-shadow-pop); }
 .tl-selcard__idtext { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-/* A HANDLE DOES NOT SELECT TEXT. The 4px dead zone in dragStart() comes before
-   [data-drag] exists, and a press that starts a text selection there smeared a
-   highlight across the page as the card moved off. */
-.tl-selcard__grip,
-.tl-selcard__id,
-.tl-selcard__meta { -webkit-user-select: none; user-select: none; }
+/* ONLY THE GRIP IS UNSELECTABLE. The name and the dates stay copyable (review
+   11); a press there becomes a drag only after the 4px dead zone, at which
+   point [data-drag] turns selection off for the whole card and dragStart()
+   clears any range the press had begun. */
+.tl-selcard__grip { -webkit-user-select: none; user-select: none; }
 
 /* THE CHIP ROW — the category as a small coloured chip, then the place path in
    quiet ink. The chip quotes the canvas hue through --tl-dot: the dot at full
@@ -405,6 +404,10 @@
   row-gap: var(--tl-space-3);
 }
 .tl-selcard__go > .tl-selcard__lanes { grid-column: 1 / -1; }
+/* One destination: a compact cell at the start of the row, not a lone bar
+   stretched across the card (V11a). */
+.tl-selcard__dests[data-n="1"] { width: auto; justify-self: start; }
+.tl-selcard__dests[data-n="1"] .tl-selcard__dest { padding: 0 var(--tl-space-5); }
 
 .tl-selcard__lead {
   font-size: var(--tl-text-xs);
