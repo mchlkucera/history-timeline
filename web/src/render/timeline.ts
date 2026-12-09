@@ -1495,7 +1495,7 @@ export const TL = {
   _pDraw: 1, _aDraw: 1,
   /** The event packing per lane, and exactly what it was computed from (C12). */
   _evPk: new Map<string, {
-    G: number; right: number; f: string; fs: string; xs: number[]; ids: string[];
+    G: number; right: number; f: string; fs: string; mt: number; xs: number[]; ids: string[];
     pk: { slots: EvPackSlot[]; tiers: number };
   }>(),
   /** A spread row's pitch. THE MARK scales with the rung; THE GUTTER inside the
@@ -1737,9 +1737,11 @@ export const TL = {
       // every frame was the same answer computed sixty times a second. The test
       // is exact and allocation-free; only a miss builds anything.
       const evRight = cw - EV_RIGHT;
+      // AT MOST EV_TIERS TIERS OF NAMES (§5); a lane opened by hand gets them all
+      const maxT = isExp ? EV_BOUND : EV_TIERS;
       let ce = this._evPk.get(laneId);
       let hit = !!ce && ce.G === G && ce.right === evRight && ce.f === uiF && ce.fs === this._fUiS
-        && ce.xs.length === qual.length;
+        && ce.mt === maxT && ce.xs.length === qual.length;
       for (let i = 0; hit && i < qual.length; i++) hit = ce!.xs[i] === qual[i].xp && ce!.ids[i] === qual[i].id;
       if (!hit) {
         const packIn: EvPackItem[] = new Array(qual.length);
@@ -1747,9 +1749,9 @@ export const TL = {
           packIn[i] = { xp: qual[i].xp, lvl: qual[i].ev[4] || 3, name: qual[i].title };
         }
         ce = {
-          G, right: evRight, f: uiF, fs: this._fUiS,
+          G, right: evRight, f: uiF, fs: this._fUiS, mt: maxT,
           xs: qual.map(Q => Q.xp), ids: qual.map(Q => Q.id),
-          pk: packEventTiers(ctx, packIn, G, evRight, uiF, this._fUiS, EV_BOUND),
+          pk: packEventTiers(ctx, packIn, G, evRight, uiF, this._fUiS, maxT),
         };
         this._evPk.set(laneId, ce);
       }
@@ -1760,6 +1762,7 @@ export const TL = {
       for (let i = 0; i < qual.length; i++) {
         const Q = qual[i], S = pk.slots[i];
         if (S.drop) { more++; continue; }
+        if (S.side === 'none') more++;      // a tick that lost its name: still drawn, still counted
         while (evSpare.length <= S.row) evSpare.push(false);
         if (Q.isMatch || Q.id === sel) evSpare[S.row] = true;
         events.push({
@@ -1772,7 +1775,7 @@ export const TL = {
       // whichever is larger. The rung's floor is what keeps an empty-ish stratum
       // from collapsing as the reader wheels; the packing's demand is what keeps
       // every name it placed on a tier that has height to stand in.
-      const evRows = Math.max(Math.min(eventCap, nOn), pk.tiers, events.length ? 1 : 0);
+      const evRows = Math.max(Math.min(eventCap, nOn, maxT), pk.tiers, events.length ? 1 : 0);
       const evRaw = new Array<number>(evRows).fill(1);
       while (evSpare.length < evRows) evSpare.push(false);
       if (foldedMatch.size) for (const v of vis) if (foldedMatch.has(v.it.id)) v.isMatch = true;
