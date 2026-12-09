@@ -289,7 +289,9 @@ export type GNode = { t: 'G'; id: string; name: string; collapsed: boolean; kids
 export type TNode = LNode | GNode;
 
 interface Persisted {
-  v: 1;
+  // v2: a group's `collapsed` hides its lanes on the canvas too. Under v1 it
+  // only hid panel rows, so a v1 group is read back OPEN (load(), below).
+  v: 1 | 2;
   root: TNode[];
   det: Record<string, Detail>;
 }
@@ -375,7 +377,7 @@ export const Layers = {
     let p: Persisted | null = null;
     try {
       const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(KEY) : null;
-      if (raw) { const j = JSON.parse(raw); if (j && j.v === 1 && Array.isArray(j.root)) p = j; }
+      if (raw) { const j = JSON.parse(raw); if (j && (j.v === 1 || j.v === 2) && Array.isArray(j.root)) p = j; }
     } catch { /* private mode, quota, a hand-edited value — fall through to the spine */ }
     if (!p) { this.reset(); return; }
     // sanitise: drop ids the catalogue no longer has, and any duplicate
@@ -395,7 +397,9 @@ export const Layers = {
       if ((nd as any).t === 'L') { root.push(...keepL([nd])); continue; }
       const g = nd as GNode;
       if (typeof g.id !== 'string') continue;
-      root.push({ t: 'G', id: g.id, name: String(g.name || 'Group'), collapsed: !!g.collapsed, kids: keepL(g.kids) });
+      // a v1 group's `collapsed` folded panel rows only — its lanes were drawn,
+      // so it comes back open rather than suddenly hiding them
+      root.push({ t: 'G', id: g.id, name: String(g.name || 'Group'), collapsed: p.v === 2 && !!g.collapsed, kids: keepL(g.kids) });
     }
     // MIGRATION: the default spine changed — it now ships each region's states
     // & empires layer ("show the biggest changes and empires in NORMAL view").
@@ -410,7 +414,9 @@ export const Layers = {
       && root.every(nd => nd.t === 'L')
       && want.every(id => seen.has(id))
       && [...seen].every(id => ((p!.det ? p!.det[id] ?? 1 : 1)) === 1);
-    const untouched = flatIs(OLD_SPINE) || flatIs(SPINE);
+    // ONLY FOR v1: a v2 board was written after the themes existed, so a flat
+    // spine there is a reader who removed them, and they stay removed.
+    const untouched = p.v === 1 && (flatIs(OLD_SPINE) || flatIs(SPINE));
     if (untouched) { this.reset(); return; }
     this.root = root;
     // MIGRATION, THE SECOND: `vis` and `gvis` are gone from the model, and a
@@ -444,7 +450,7 @@ export const Layers = {
       const drop = (n: TNode) => n.t === 'L' && this.temp.get(n.id) === 'add';
       const root = this.root.filter(n => !drop(n)).map(n => n.t === 'G'
         ? { ...n, kids: n.kids.filter(k => !drop(k)) } : n);
-      const p: Persisted = { v: 1, root, det: this.det };
+      const p: Persisted = { v: 2, root, det: this.det };
       if (typeof localStorage !== 'undefined') localStorage.setItem(KEY, JSON.stringify(p));
     } catch { /* nothing to do — the session still works, it just will not survive */ }
   },
