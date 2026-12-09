@@ -2177,11 +2177,14 @@ export default function Lab() {
       if (fresh.length !== 1) return;
       const id = fresh[0];
       if (id === laneClaimed) return;                  // goToSubject is announcing this one
+      // A PERMANENT ADD IS NOT "FOR NOW". The library, the card's "Add new
+      // lane" and a restore put a lane on the board for good; only a landing's
+      // temporary lane (Layers.tempOf) is the one with Keep / ✕ in its row.
+      const name = layerDef(id)?.name ?? id;
       setNotice({
-        text: didLine({
-          need: 'add', layer: id, layerName: layerDef(id)?.name ?? id,
-          detail: null, detailWord: null, why: null,
-        }),
+        text: Layers.tempOf(id)
+          ? didLine({ need: 'add', layer: id, layerName: name, detail: null, detailWord: null, why: null })
+          : `Added “${name}”`,
         n: ++noticeN,
       });
       // The panel with the row in it only exists on the horizontal timeline —
@@ -2282,11 +2285,21 @@ export default function Lab() {
        780ms in (just past frameTo's 650ms tween, and past flashLayer's own
        750ms re-bring so the two never argue over the same scroller) to 2400ms,
        which is a second clear of the longest settle measured. */
+    /* …AND UNTIL THE SHEET HAS STOPPED GROWING. 2400ms covered a landing at
+       an era's zoom; a moment framed at 80 years grows every lane above it by
+       hundreds of pixels, and the slew limiter was still walking them out when
+       the window closed — Beethoven's Ninth settled 1,400px below the fold.
+       So past 2400ms it keeps asking while the sheet's height is still
+       changing, until it has held still for 600ms (6s at most). */
     const t0 = Date.now();
+    let lastH = -1, still = 0;
     const tick = () => {
       if (done) return;
       bring();
-      if (Date.now() - t0 < 2400) setTimeout(tick, 80);
+      const h = TL.scroller()?.scrollHeight ?? 0;
+      still = h === lastH ? still + 80 : 0; lastH = h;
+      const age = Date.now() - t0;
+      if (age < 2400 || (still < 600 && age < 6000)) setTimeout(tick, 80);
     };
     setTimeout(tick, 780);
   }, []);
