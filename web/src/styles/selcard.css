@@ -1,4 +1,7 @@
-/* PORTED COPY — source of truth is /design/selcard/selcard.css; edit there, then re-port. */
+/* PORTED COPY — source of truth is /design/selcard/selcard.css; edit there, then re-port.
+   EXCEPT: the compact / draggable / pictured card (feat/card, Dec 2026) landed
+   HERE first — §01, §02, §02b, §04, §06 and §07 are ahead of the design copy,
+   which needs re-porting the other way before the next edit there. */
 /* =============================================================================
    Timeline — selcard.css
    THE SELECTION CARD, rebuilt. Design system "Survey".
@@ -51,12 +54,15 @@
 .tl-selcard {
   position: fixed;
   z-index: var(--tl-z-pop);
-  width: 320px;
-  max-height: min(58vh, 480px);
+  /* 296px, down from 320, with a tighter type step and padding throughout.
+     Founder: "make it all a bit smaller". The card is read BESIDE the canvas,
+     so every pixel it gives back is canvas. */
+  width: 296px;
+  max-height: min(58vh, 460px);
   display: flex;
   flex-direction: column;
-  gap: var(--tl-space-5);
-  padding: var(--tl-space-5);
+  gap: 10px;
+  padding: 10px var(--tl-space-5) var(--tl-space-5);
   overflow: hidden;                       /* only the relations list scrolls */
   overscroll-behavior: contain;
   background: var(--tl-surface-over);
@@ -67,7 +73,7 @@
   box-shadow: var(--tl-shadow-pop);
   color: var(--tl-ink);
   font-family: var(--tl-font-ui);
-  font-size: var(--tl-text-base);
+  font-size: var(--tl-text-sm);
   line-height: var(--tl-lh-ui);
   animation: tl-selcard-in var(--tl-dur-fast) var(--tl-ease) both;
 }
@@ -104,13 +110,31 @@
    sanctioned crossing from the eight data hues into the chrome (DESIGN.md §3),
    and it is a 7px disc, never a fill, a border or a state.
 */
-.tl-selcard__head { display: flex; flex-direction: column; gap: var(--tl-space-3); }
+.tl-selcard__head { display: flex; flex-direction: column; gap: var(--tl-space-4); }
+
+/* THE IDENTITY BLOCK — picture, kicker, name, dates — and THE DRAG HANDLE.
+   Founder: "Would be great to be able to drag around the [card] window". The
+   grab cursor is the affordance; touch-action:none hands a finger's drag to
+   selcard.ts instead of the page's scroll. Buttons inside keep their pointer
+   (the × sets its own cursor) and are refused as handles in dragStart(). */
+.tl-selcard__id {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 10px;
+  cursor: grab;
+  touch-action: none;
+}
+.tl-selcard[data-drag],
+.tl-selcard[data-drag] .tl-selcard__id { cursor: grabbing; user-select: none; }
+.tl-selcard[data-drag] { box-shadow: var(--tl-shadow-pop), 0 0 0 var(--tl-border) var(--tl-rule-strong); }
+.tl-selcard__idtext { min-width: 0; display: flex; flex-direction: column; gap: var(--tl-space-1); }
 
 .tl-selcard__top {
   display: flex;
   align-items: center;
   gap: var(--tl-space-4);
-  min-height: 18px;
+  min-height: 16px;
 }
 .tl-selcard__meta {
   flex: 1 1 auto;
@@ -158,6 +182,40 @@
 }
 .tl-selcard__x:hover { background: var(--tl-hover); color: var(--tl-ink); }
 .tl-selcard__x svg { width: 12px; height: 12px; display: block; }
+.tl-selcard__x { cursor: pointer; }
+
+
+/* ── 02b  The picture ─────────────────────────────────────────────────────────
+   "They could use some simple icon or image when possible?" A 40px square:
+   the kind's glyph in ink on a quiet ground, always; a Wikipedia thumbnail
+   laid over it when one arrives. FIXED SIZE, so a late image moves nothing.
+   The glyph is ink, never the domain hue — the dot in the kicker is the card's
+   one legend key (DESIGN.md §3), and a second coloured mark would split it.
+*/
+.tl-selcard__media {
+  position: relative;
+  width: 40px; height: 40px;
+  display: grid; place-items: center;
+  overflow: hidden;
+  border-radius: var(--tl-radius-sm);
+  background: var(--tl-surface-2);
+  border: var(--tl-border) solid var(--tl-rule-soft);
+  color: var(--tl-ink-2);
+}
+.tl-selcard__media svg {
+  width: 20px; height: 20px; display: block;
+  transition: opacity var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-selcard__img {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity var(--tl-dur-base) var(--tl-ease);
+}
+.tl-selcard__img[data-on] { opacity: 1; }
+.tl-selcard__img[data-instant] { transition: none; }
+.tl-selcard__media[data-img] svg { opacity: 0; }
 
 
 /* ── 03  The name ─────────────────────────────────────────────────────────────
@@ -167,7 +225,7 @@
    directly beneath it.
 */
 .tl-selcard__name {
-  font-size: var(--tl-text-md);
+  font-size: var(--tl-text-prose);
   font-weight: var(--tl-w-semi);
   letter-spacing: var(--tl-track-tight);
   line-height: var(--tl-lh-tight);
@@ -195,7 +253,6 @@
    What remains is the measurement in words — the subject's own dates, and the
    presence line beneath.
 */
-.tl-selcard__span { display: flex; flex-direction: column; gap: var(--tl-space-2); }
 
 /* THE SUBJECT'S DATES, and nothing else. A second number used to sit flush
    right here: TimeStore.year, unlabelled, in the same mono face at the same
@@ -223,14 +280,16 @@
    arithmetic the reader had done. What is left is stated, never flagged: an
    absence is data, not an error, so no box, no tint, no icon, no accent. Mono,
    because it is a measurement. */
+/* SMALLER AND QUIETER than it was (11px ink-2 → 10px ink-3): it is the map
+   reporting on itself, the least important line on the card, and at ink-2 it
+   competed with the description for second place. */
 .tl-selcard__present {
-  margin-top: var(--tl-space-1);
   font-family: var(--tl-font-mono);
-  font-size: var(--tl-text-xs);
+  font-size: var(--tl-text-2xs);
   font-variant-numeric: tabular-nums;
   letter-spacing: var(--tl-track-xs);
   line-height: var(--tl-lh-tight);
-  color: var(--tl-ink-2);
+  color: var(--tl-ink-3);
 }
 
 
@@ -292,35 +351,51 @@
    permanently active — so the bar and the primary concept are both gone and
    Timeline keeps only its first slot.
 */
-.tl-selcard__go { display: flex; flex-direction: column; gap: var(--tl-space-3); }
+/* COMPACT, ONE ROW: the lead and the strip share a line, and the strip is a
+   quiet segmented track of sentence-case words rather than a bar of shouting
+   uppercase blocks. The Timeline disclosure, when present, spans the row. */
+.tl-selcard__go {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--tl-space-4);
+  row-gap: var(--tl-space-3);
+}
+.tl-selcard__go > .tl-selcard__lanes { grid-column: 1 / -1; }
 
 .tl-selcard__lead {
   font-size: var(--tl-text-xs);
   letter-spacing: var(--tl-track-xs);
   color: var(--tl-ink-3);
+  white-space: nowrap;
 }
 
-.tl-selcard__dests { display: flex; width: 100%; }
+.tl-selcard__dests {
+  display: flex;
+  gap: var(--tl-space-1);
+  width: 100%;
+  padding: var(--tl-space-1);
+  background: var(--tl-surface-2);
+  border: var(--tl-border) solid var(--tl-rule-soft);
+  border-radius: var(--tl-radius-sm);
+}
 
 .tl-selcard__dest {
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
-  height: var(--tl-ctl);
-  margin-left: calc(var(--tl-border) * -1);
+  height: 22px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--tl-space-3);
-  padding: 0 var(--tl-space-4);
-  border: var(--tl-border) solid var(--tl-rule);
-  border-radius: 0;
-  background: var(--tl-surface);
+  padding: 0 var(--tl-space-3);
+  border: var(--tl-border) solid transparent;
+  border-radius: var(--tl-radius-xs);
+  background: transparent;
   color: var(--tl-ink-2);
   font-size: var(--tl-text-xs);
-  font-weight: var(--tl-w-semi);
-  letter-spacing: var(--tl-track-caps);
-  text-transform: uppercase;
+  font-weight: var(--tl-w-medium);
   /* Same rule as the kicker: these cells shrink (flex: 1 1 auto) and the card
      clips its own overflow, so a narrow card with five destinations must cut
      CONNECTIONS with an ellipsis rather than at whatever pixel the edge falls
@@ -332,10 +407,7 @@
               border-color var(--tl-dur-fast) var(--tl-ease),
               color var(--tl-dur-fast) var(--tl-ease);
 }
-.tl-selcard__dest:first-child { margin-left: 0; border-radius: var(--tl-radius-sm) 0 0 var(--tl-radius-sm); }
-.tl-selcard__dest:last-child  { border-radius: 0 var(--tl-radius-sm) var(--tl-radius-sm) 0; }
-.tl-selcard__dest:only-child  { border-radius: var(--tl-radius-sm); }
-.tl-selcard__dest:hover { background: var(--tl-surface-3); border-color: var(--tl-rule-strong); color: var(--tl-ink); z-index: 1; }
+.tl-selcard__dest:hover { background: var(--tl-surface); border-color: var(--tl-rule); color: var(--tl-ink); z-index: 1; }
 .tl-selcard__dest:active { background: var(--tl-press); }
 
 /* YOU ARE HERE — the inverted cell, and the strip's only state. The cell stays
@@ -489,7 +561,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--tl-space-3);
+  gap: var(--tl-space-2);
   padding-top: var(--tl-space-4);
   border-top: var(--tl-border) solid var(--tl-rule-soft);
 }
@@ -501,10 +573,9 @@
   gap: var(--tl-space-4);
 }
 .tl-selcard__section {
-  font-size: var(--tl-text-2xs);
-  font-weight: var(--tl-w-semi);
-  letter-spacing: var(--tl-track-caps);
-  text-transform: uppercase;
+  font-size: var(--tl-text-xs);
+  font-weight: var(--tl-w-medium);
+  letter-spacing: var(--tl-track-xs);
   color: var(--tl-ink-3);
 }
 .tl-selcard__all {
@@ -536,8 +607,8 @@
   align-items: center;
   gap: var(--tl-space-4);
   width: 100%;
-  min-height: 24px;
-  padding: var(--tl-space-2) var(--tl-space-3);
+  min-height: 22px;
+  padding: var(--tl-space-1) var(--tl-space-3);
   border-radius: var(--tl-radius-xs);
   transition: background var(--tl-dur-fast) var(--tl-ease);
 }
@@ -660,6 +731,8 @@
     background: var(--tl-rule-strong);
   }
   .tl-selcard__dest { height: var(--tl-tap); }
+  /* The sheet has no position to drag — the handle is just a header there. */
+  .tl-selcard__id { cursor: auto; touch-action: auto; }
   .tl-selcard__rel { min-height: var(--tl-tap); }
   .tl-selcard__lane { min-height: var(--tl-tap); }
   /* THE ONLY WAY OUT OF THE SHEET. On a phone Escape does not exist, so the ×
