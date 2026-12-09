@@ -2357,7 +2357,10 @@ export default function Lab() {
     laneClaimed = plan.layer;                          // this one is mine to announce
     const moved = reveal(plan);
     laneClaimed = null;
-    Layers.landed.add(id);                             // it stays in its row for the session
+    // it stays in its row after the card closes — the LAST landing only: each
+    // landed item is drawn whatever the zoom, so keeping every one for the
+    // session piled their names over whole-history zoom (review round 2, #4)
+    Layers.landed.clear(); Layers.landed.add(id);
     TL.clearSearch();                                  // frame a full world, never 12% of one
     // A REVEAL MEANS YOU POINTED AT NOTHING. selcard.ts's two placements ask
     // one question — was the reader LOOKING at the thing? — and when the lane

@@ -363,9 +363,10 @@ export const Layers = {
   root: [] as TNode[],
   det: {} as Record<string, Detail>,
   temp: new Map<string, TempKind>(),
-  /** Things a landing brought the reader to, this session. "A landed item
-   *  stays in its row": timeline.ts keeps them drawn after the card closes,
-   *  so letting go of the selection does not pull the mark out of its row. */
+  /** What the most recent landing brought the reader to (goToSubject keeps
+   *  one). "A landed item stays in its row": timeline.ts keeps it drawn after
+   *  the card closes, so letting go of the selection does not pull the mark
+   *  out of its row. One, not one per landing: it is drawn at every zoom. */
   landed: new Set<string>(),
   _subs: new Set<() => void>(),
   _loaded: false,
