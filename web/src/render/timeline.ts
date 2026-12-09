@@ -37,7 +37,7 @@ import {
   type Detail, type GNode,
 } from './layers';
 import {
-  kidsOf, isKidOf, ensureKidSubject, layoutPocket, paintPocket, paintChevron, loadChildren,
+  kidsOf, isKidOf, ensureKidSubject, layoutPocket, paintPocket, paintChevron, loadChildren, pocketYears,
   type PocketGeom, type Kid,
 } from './pocket';
 
@@ -815,10 +815,42 @@ export const TL = {
      still folding away), walked toward its target a little each frame. */
   pocket: null as string | null,
   _pk: new Map<string, number>(),
+  /** Where each pocket's block was last seen on screen: its band, and the row. */
+  _pkAt: new Map<string, { lane: string; v: LSpread }>(),
   /** The chevron's verb: open this block's pocket, or fold it if it is open. */
   togglePocket(id: string) {
+    const was = this.pocket;
     this.pocket = this.pocket === id ? null : id;
+    if (was && was !== this.pocket) this.pocketFolded(was);
+    this._pkReveal = this.pocket;
     this.ease(); this.paint();
+  },
+  /** A pocket folded (its chevron, another opening, its band leaving). A child
+   *  that exists only in it — a curated `kid:` — has nowhere left to be drawn:
+   *  no row to dock, no mark to anchor the card to. So it is deselected rather
+   *  than left as a card about something the sheet no longer shows. A child that
+   *  is a real record (a ref) stays selected; it lives in its own lane too. */
+  pocketFolded(id: string) {
+    const s = SelStore.id;
+    if (s && s.startsWith('kid:') && isKidOf(id, s)) queueMicrotask(() => { if (SelStore.id === s) SelCard.select(null, null); });
+  },
+  /* AN OPENED POCKET NEAR THE FOOT OF THE SHEET SCROLLS INTO VIEW — once it has
+     opened (the sheet is only tall enough then), smoothly, and only when its
+     bottom is not already visible; never so far that its block leaves the top. */
+  _pkReveal: null as string | null,
+  revealPocket(lay: Layout) {
+    const id = this._pkReveal; if (!id) return;
+    let L: LaneLayout | null = null, P: LPocket | null = null;
+    for (const l of lay.lanes) { const p = l.pockets.find(q => q.id === id); if (p) { L = l; P = p; break; } }
+    if (this.pocket !== id || !L || !P || P.hT <= 0) { this._pkReveal = null; return; }
+    if (Math.abs(P.h - P.hT) > 0.5) return;                     // still opening
+    this._pkReveal = null;
+    const sc = this.scroller(), cv = this.cv; if (!sc || !cv) return;
+    const cTop = cv.getBoundingClientRect().top, vr = sc.getBoundingClientRect();
+    const bottom = cTop + L.top + L.headH + P.y + P.h;
+    const blockTop = cTop + L.top + L.headH + (L.rowY[P.row] || 0);
+    const dy = Math.min(bottom - (vr.bottom - this._foot - 8), blockTop - (vr.top + AXIS_TOP + 8));
+    if (dy > 1) sc.scrollBy({ top: dy, behavior: reduceMotion() ? 'auto' : 'smooth' });
   },
 
   // ---- THE LANE REGISTRY IS NOW THE LAYER PANEL ---------------------------
@@ -1954,25 +1986,64 @@ export const TL = {
     // drawing the block gets it (an anchored copy elsewhere does not). Its
     // target is zero while the block is not really on screen at this rung, so
     // zooming out folds it and zooming back in opens it again.
+    // IT NEVER SNAPS TO ZERO. The first version skipped dying bands and forgot
+    // any pocket it did not see this frame, so a band folding, a layer switched
+    // off or a block panned past the pad dropped everything below it by the
+    // pocket's height in one frame — and TL.pocket stayed set, so it sprang back.
+    //   · a pocket in a DYING band folds with it (target 0), and the band
+    //     leaving is the pocket leaving: TL.pocket clears;
+    //   · a block merely CULLED by a pan keeps its pocket's height in the band
+    //     it was last seen in, so nothing below jumps and panning back finds it
+    //     open; the band itself leaving clears it.
     const pkBy = new Map<string, { id: string; v: LSpread; hT: number; geom: PocketGeom; K: NonNullable<ReturnType<typeof kidsOf>> }[]>();
-    const pkSeen = new Set<string>();
     if (this.pocket || this._pk.size) {
       const live = (yr: number) => this.x(yr, G, Wp), latched = (yr: number) => this.xLatch(tv(yr), G, Wp);
+      const lkey = this._lwV0 + '|' + this._lwV1;
+      const phone = !this.panelOn();
+      const seen = new Set<string>();
+      const add = (lane: string, id: string, v: LSpread, K: NonNullable<ReturnType<typeof kidsOf>>, hT: (g: PocketGeom) => number) => {
+        const head = phone ? `${pocketYears(v.it.start, v.it.end, fmtY)}${K.kind ? ' · ' + K.kind : ''}${K.about ? ' — ' + K.about : ''}` : '';
+        const geom = layoutPocket(ctx, id, K, live, latched, v.it.start, v.it.end, G, cw, lkey, head);
+        const arr = pkBy.get(lane) || [];
+        arr.push({ id, v, hT: hT(geom), geom, K });
+        pkBy.set(lane, arr);
+      };
       for (const d of drafts) {
-        if (d.L.dying || d.L.isGroupHead) continue;
+        if (d.L.isGroupHead) continue;
         for (const v of d.L.spreads) {
           const id = v.it.id;
-          if ((id !== this.pocket && !this._pk.has(id)) || pkSeen.has(id)) continue;
+          if ((id !== this.pocket && !this._pk.has(id)) || seen.has(id)) continue;
           const K = kidsOf(id); if (!K) continue;
-          pkSeen.add(id);
+          seen.add(id);
+          if (d.L.dying) {
+            if (id === this.pocket) { this.pocket = null; this.pocketFolded(id); }
+            add(d.L.key, id, v, K, () => 0);
+            continue;
+          }
+          this._pkAt.set(id, { lane: d.L.key, v });
           const shown = (d.gS[v.row] || 0) >= 0.35 && v.lodA >= HIT_FLOOR;
-          const geom = layoutPocket(ctx, id, K, live, latched, v.x0, v.x1, G, cw - 4);
-          const arr = pkBy.get(d.L.key) || [];
-          arr.push({ id, v, hT: id === this.pocket && shown ? geom.h : 0, geom, K });
-          pkBy.set(d.L.key, arr);
+          add(d.L.key, id, v, K, g => (id === this.pocket && shown ? g.h : 0));
         }
       }
-      for (const id of [...this._pk.keys()]) if (!pkSeen.has(id)) this._pk.delete(id);
+      for (const id of new Set([...this._pk.keys(), ...(this.pocket ? [this.pocket] : [])])) {
+        if (seen.has(id)) continue;
+        const at = this._pkAt.get(id);
+        const K = kidsOf(id);
+        const d = at && K ? drafts.find(q => q.L.key === at.lane && !q.L.isGroupHead) : undefined;
+        if (d && at && K && d.L.dying) {
+          // a closing band no longer lists its blocks: the pocket folds with it
+          if (id === this.pocket) { this.pocket = null; this.pocketFolded(id); }
+          add(d.L.key, id, at.v, K, () => 0);
+        } else if (d && at && K) {
+          // culled by a pan: the open one holds, one already folding goes on folding
+          const held = this._pk.get(id) ?? 0;
+          add(d.L.key, id, at.v, K, () => (id === this.pocket ? held : 0));
+        } else {
+          // its band has left the board (folded into a group, switched off)
+          if (id === this.pocket) { this.pocket = null; this.pocketFolded(id); }
+          this._pk.delete(id); this._pkAt.delete(id);
+        }
+      }
     }
     let top = AXIS_TOP;
     for (const d of drafts) {
@@ -2092,7 +2163,7 @@ export const TL = {
           if (snap || reduceMotion() || Math.abs(diff) < 0.5) hd = p.hT;
           else hd += Math.sign(diff) * Math.min(Math.abs(diff), Math.max(2, Math.abs(diff) * 0.24));
           if (hd !== p.hT) anim = true;
-          if (hd <= 0 && p.id !== this.pocket) this._pk.delete(p.id); else this._pk.set(p.id, hd);
+          if (hd <= 0 && p.id !== this.pocket) { this._pk.delete(p.id); this._pkAt.delete(p.id); } else this._pk.set(p.id, hd);
           hds.push(hd);
           byRow.set(p.v.row, Math.max(byRow.get(p.v.row) || 0, hd));
         }
@@ -2102,8 +2173,10 @@ export const TL = {
           L.rowY[r] += add;
         }
         for (const h of byRow.values()) pkSum += h;
+        // (a held or closing pocket may name a row its band no longer has)
+        const rowEnd = (r: number) => { const q = Math.min(r, L.rowY.length - 1); return q < 0 ? 0 : L.rowY[q] + L.rowH[q]; };
         L.pockets = pks.map((p, i) => ({
-          id: p.id, row: p.v.row, y: L.rowY[p.v.row] + (L.rowH[p.v.row] || 0), h: hds[i], hT: p.hT,
+          id: p.id, row: p.v.row, y: rowEnd(p.v.row), h: hds[i], hT: p.hT,
           geom: p.geom, cat: p.v.it.cat, start: p.v.it.start, end: p.v.it.end,
           kind: p.K.kind, about: p.K.about, name: p.v.it.name,
         })).filter(p => p.h > 0.05);
@@ -3150,7 +3223,7 @@ export const TL = {
       // ---- §6 THE POCKET, hanging from its block's bottom edge ----
       for (const p of L.pockets) {
         const slot = L.rowH[p.row] || 0;
-        const rowTop = top0 + (L.rowY[p.row] || 0);
+        const rowTop = top0 + p.y - slot;                 // p.y is the row's bottom
         const host = L.spreads.find(s => s.it.id === p.id);
         const hBar = host ? (TIER_H[host.it.lvl] || 12) * pD * clamp(slot / SPd, 0, 1) : 0;
         const yBar = rowTop + slot / 2 + hBar / 2;
@@ -3317,6 +3390,7 @@ export const TL = {
     // the finished one. Before the panel is placed, scrollHeight is a stale answer
     // and every correction taken from it would be one frame behind.
     this.applyYAnchor(lay);
+    this.revealPocket(lay);
     // …and the SELECTION'S DOCK, after the anchor and for the same reason: it is
     // held to the WINDOW, and the window is only known once the anchor has written.
     this.drawDock(ctx, T, cw, H, G, Wp);

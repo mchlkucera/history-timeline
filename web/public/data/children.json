@@ -36,24 +36,55 @@
   },
   "polity:norway": {
     "kind": "kingdom",
-    "about": "In unions with Denmark, then Sweden; independent again in 1905.",
+    "about": "Harald Fairhair's kingdom, at its height under Haakon IV; into Kalmar in 1397.",
     "groups": [
-      { "n": "Stages", "items": [
-        { "name": "Kingdom of Norway", "start": 872, "end": 1397, "cat": "power" },
-        { "name": "Kalmar Union", "start": 1397, "end": 1523, "cat": "power", "ref": "polity:kalmar-union" },
-        { "name": "Denmark–Norway", "start": 1524, "end": 1814, "cat": "power", "ref": "polity:denmark-norway" },
-        { "name": "Sweden–Norway", "start": 1814, "end": 1905, "cat": "power", "ref": "polity:sweden-norway" },
-        { "name": "Independent kingdom", "start": 1905, "end": 2026, "cat": "power" },
+      { "n": "Kings", "items": [
+        { "name": "Harald Fairhair", "start": 872, "end": 930, "cat": "society" },
+        { "name": "Olaf Tryggvason", "start": 995, "end": 1000, "cat": "society" },
+        { "name": "Olaf II (St Olaf)", "start": 1015, "end": 1028, "cat": "society" },
+        { "name": "Harald Hardrada", "start": 1046, "end": 1066, "cat": "society" },
+        { "name": "Sverre", "start": 1184, "end": 1202, "cat": "society" },
+        { "name": "Haakon IV", "start": 1217, "end": 1263, "cat": "society" },
+        { "name": "Magnus the Lawmender", "start": 1263, "end": 1280, "cat": "society" },
+        { "name": "Haakon V", "start": 1299, "end": 1319, "cat": "society" }
+      ] },
+      { "n": "Eras", "items": [
+        { "name": "Civil war era", "start": 1130, "end": 1240, "cat": "war" }
+      ] },
+      { "n": "Events", "items": [
+        { "name": "Hafrsfjord", "start": 872, "cat": "war", "note": "Harald Fairhair's victory, by tradition the unification of Norway" },
+        { "name": "Stiklestad", "start": 1030, "cat": "war", "note": "Olaf II falls in battle and is soon venerated as a saint" },
+        { "name": "Stamford Bridge", "start": 1066, "cat": "war", "note": "Harald Hardrada killed invading England" },
+        { "name": "Bergen founded", "start": 1070, "cat": "society" },
+        { "name": "Iceland & Greenland join", "start": 1262, "cat": "reach", "note": "Iceland swears allegiance to the Norwegian king (Greenland in 1261)" },
+        { "name": "Treaty of Perth", "start": 1266, "cat": "power", "note": "the Hebrides and Man go to Scotland" },
+        { "name": "Law of the Realm", "start": 1274, "cat": "society", "note": "Magnus the Lawmender's one law code for the whole kingdom" },
+        { "name": "Black Death in Bergen", "start": 1349, "cat": "nature" }
+      ] }
+    ]
+  },
+  "polity:norway-1905": {
+    "kind": "kingdom",
+    "about": "Independent again in 1905 after unions with Denmark and Sweden.",
+    "groups": [
+      { "n": "Kings", "items": [
+        { "name": "Haakon VII", "start": 1905, "end": 1957, "cat": "society" },
+        { "name": "Olav V", "start": 1957, "end": 1991, "cat": "society" },
+        { "name": "Harald V", "start": 1991, "end": 2026, "cat": "society" }
+      ] },
+      { "n": "Spans", "items": [
         { "name": "German occupation", "start": 1940, "end": 1945, "cat": "war" }
       ] },
       { "n": "Events", "items": [
-        { "name": "Hafrsfjord", "start": 872, "cat": "war" },
-        { "name": "Stiklestad", "start": 1030, "cat": "war" },
-        { "name": "Stamford Bridge", "start": 1066, "cat": "war" },
-        { "name": "Black Death in Bergen", "start": 1349, "cat": "nature" },
-        { "name": "Eidsvoll constitution", "start": 1814, "cat": "power" },
-        { "name": "Union dissolved", "start": 1905, "cat": "power" },
-        { "name": "Ekofisk oil found", "start": 1969, "cat": "society" }
+        { "name": "Union with Sweden dissolved", "start": 1905, "cat": "power" },
+        { "name": "Amundsen at the South Pole", "start": 1911, "cat": "reach" },
+        { "name": "Women get the vote", "start": 1913, "cat": "society" },
+        { "name": "NATO founding member", "start": 1949, "cat": "power" },
+        { "name": "Ekofisk oil found", "start": 1969, "cat": "society", "note": "the North Sea field that made Norway an oil state" },
+        { "name": "EU referendum: no", "start": 1972, "cat": "power" },
+        { "name": "Oil fund set up", "start": 1990, "cat": "society" },
+        { "name": "Oslo Accords", "start": 1993, "cat": "power" },
+        { "name": "EU referendum: no again", "start": 1994, "cat": "power" }
       ] }
     ]
   },
