@@ -24,7 +24,7 @@ import { REL } from './relations';
 import { describe, registerSubject, type Subject } from './subject';
 import { catColor, ellipsize, fontMono, fontUI, textW, withA, type Tokens } from './shared';
 import {
-  packEventTiers, paintEvLabel, paintEvLeader, paintEvTick, evTickH, evNameY,
+  packEventTiers, paintEvLabel, paintEvLink, paintEvTick, evTickH, evNameY,
   type EvPackItem, type EvPackSlot,
 } from './timeline';
 
@@ -255,15 +255,21 @@ export function paintPocket(ctx: CanvasRenderingContext2D, T: Tokens, P: PocketG
   if (P.evs.length) {
     const base = yTop + P.evTop + Math.max(1, P.tiers) * EV_TIER + EV_FOOT - 2;
     const tk = evTickH(1, 1);
-    for (let pass = 0; pass < 2; pass++) for (const e of P.evs) {
+    for (let pass = 0; pass < 3; pass++) for (const e of P.evs) {
       if (e.s.drop) continue;
+      if (pass === 2) {
+        // ticks last, so a tick under a stepped-up name answers for itself (hitAt
+        // takes the last box that contains the pointer)
+        if (base <= yTop + hD) boxes.push({ x: e.x0 - 4, y: base - tk - 3, w: 8, h: tk + 5, kind: 'kid', id: e.k.id, kid: e.k, isMatch: false });
+        continue;
+      }
       const c = catColor(e.k.cat, T);
       const yLab = evNameY(base, e.s.row * EV_TIER, tk);
       const lx = e.s.x + (e.x0 - e.xp);
       const named = e.s.side !== 'none' && lx >= G && lx + e.s.w <= cw - 2;
       if (pass === 0) {
         paintEvTick(ctx, e.x0, base, tk, c, 1);
-        if (named && e.s.row > 0) paintEvLeader(ctx, e.x0, e.s.side === 'above' ? yLab + 4 : yLab - 4, base - tk - 1.5, c, 0.6 * open);
+        if (named) paintEvLink(ctx, e.s, e.x0, base, yLab, tk, c, open);
         if (e.k.id === sel) {
           ctx.globalAlpha = 1; ctx.strokeStyle = T.ink; ctx.lineWidth = 1.6;
           ctx.beginPath(); ctx.roundRect(e.x0 - 4.5, base - tk - 4, 9, tk + 6, 4.5); ctx.stroke();
@@ -272,16 +278,9 @@ export function paintPocket(ctx: CanvasRenderingContext2D, T: Tokens, P: PocketG
       }
       if (named) paintEvLabel(ctx, e.s.text, e.s.font, lx, yLab, T.ink2, open);
       ctx.globalAlpha = 1;
-      if (base <= yTop + hD) {
+      if (named && base <= yTop + hD) {
         const ny = yLab - 10;
-        const bx0 = Math.min(e.x0 - 6, named ? lx - 2 : e.x0 - 6);
-        const bx1 = Math.max(e.x0 + 6, named ? lx + e.s.w + 2 : e.x0 + 6);
-        if (named && e.s.row === 0) {
-          boxes.push({ x: bx0, y: ny, w: bx1 - bx0, h: base + 2 - ny, kind: 'kid', id: e.k.id, kid: e.k, isMatch: false });
-        } else {
-          if (named) boxes.push({ x: lx - 2, y: ny, w: e.s.w + 4, h: EV_TIER, kind: 'kid', id: e.k.id, kid: e.k, isMatch: false });
-          boxes.push({ x: e.x0 - 6, y: base - tk - 4, w: 12, h: tk + 6, kind: 'kid', id: e.k.id, kid: e.k, isMatch: false });
-        }
+        boxes.push({ x: lx - 2, y: ny, w: e.s.w + 4, h: yLab + 4 - ny, kind: 'kid', id: e.k.id, kid: e.k, isMatch: false });
       }
     }
   }
