@@ -137,6 +137,7 @@ export const Globe = {
     u.sub.textContent = ma < 0.05 ? era.name + ' · present day' : `${f.sub} · ${era.name}`;
     const m = momentNear(ma);
     u.mo.hidden = !m;
+    u.moT.hidden = !!m && m.label === f.big;     // "Today" once, not twice
     if (m) { u.moT.textContent = m.label; u.moN.textContent = m.note; }
     // the bridge to history lights up as you arrive at the recent end
     u.into.dataset.near = String(ma < 5);

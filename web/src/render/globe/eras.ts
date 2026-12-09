@@ -131,7 +131,7 @@ export function stateAt(ma: number, ages: number[]): GlobeState {
   }
   const data = ages.length ? 1 - ramp(ma, DATA_MAX, DATA_MAX + DATA_FADE) : 0;
   // illustrative land grows from specks (first cratons) to continent-sized
-  const landThr = ma > 4400 ? 0.9 : lerp(0.62, 0.2, ramp(ma, 4400, 1150));
+  const landThr = ma > 4420 ? 0.9 : lerp(0.34, 0.07, ramp(ma, 4380, 1150));
   const magma = 1 - ramp(ma, 4470, 4380);
   // Snowball (Sturtian + Marinoan, ~720–635) and the Huronian at the GOE
   const snowball = ramp(ma, 728, 712) * (1 - ramp(ma, 645, 630));

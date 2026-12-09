@@ -148,7 +148,7 @@ const FRAG = /* glsl */`
     float diff = max(dot(N, uSun), 0.0);
     float lightK = 0.38 + 0.75*diff;
     vec3 H = normalize(uSun + vV);
-    float spec = pow(max(dot(N,H),0.0), 60.0) * (1.0-land) * (1.0-max(cap,glob)) * 0.35;
+    float spec = pow(max(dot(N,H),0.0), 60.0) * (1.0-land) * (1.0-max(cap,glob)) * 0.22;
     col = col*lightK + spec;
 
     // magma: dark crust plates over glowing cracks, slowly churning — emissive
@@ -173,8 +173,10 @@ const ATMO_FRAG = /* glsl */`
   uniform vec3 uHaze; uniform float uStrength;
   varying vec3 vN; varying vec3 vV;
   void main(){
-    float d = dot(normalize(vN), normalize(vV));    // BackSide: −1 at centre → 0 at the limb
-    float a = pow(clamp(1.0 + d*1.15, 0.0, 1.0), 3.0) * uStrength;
+    // BackSide: the far hemisphere, so d runs 0 at the outer rim to about −0.45
+    // where the planet's own limb is — fade to nothing outward, no hard ring
+    float d = -dot(normalize(vN), normalize(vV));
+    float a = pow(smoothstep(0.0, 0.46, d), 2.2) * uStrength;
     gl_FragColor = vec4(uHaze * a, a);              // premultiplied: right on light AND dark grounds
   }`;
 
@@ -201,7 +203,7 @@ export class GlobeEngine {
   private st: GlobeState;
   // orbit
   private yaw = 0; private pitch = 0.32; private vYaw = 0; private vPitch = 0;
-  private dist = 5.4; private distGoal = 5.4;
+  private dist = 6.2; private distGoal = 6.2;
   private idleAt = 0;
   private pointers = new Map<number, { x: number; y: number }>();
   private pinch0 = 0; private dist0 = 0;
@@ -242,13 +244,13 @@ export class GlobeEngine {
     this.globe = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 96),
       new THREE.ShaderMaterial({ uniforms: this.uni, vertexShader: VERT, fragmentShader: FRAG }));
     this.atmoUni = { uHaze: this.uni.uHaze, uStrength: { value: 0.9 } };
-    this.atmo = new THREE.Mesh(new THREE.SphereGeometry(1.09, 64, 48), new THREE.ShaderMaterial({
+    this.atmo = new THREE.Mesh(new THREE.SphereGeometry(1.12, 64, 48), new THREE.ShaderMaterial({
       uniforms: this.atmoUni, vertexShader: ATMO_VERT, fragmentShader: ATMO_FRAG,
       side: THREE.BackSide, transparent: true, depthWrite: false, premultipliedAlpha: true,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     }));
     const moonMat = new THREE.MeshLambertMaterial({ color: 0xb9b5ae });
-    this.moon = new THREE.Mesh(new THREE.SphereGeometry(0.27, 48, 32), moonMat);
+    this.moon = new THREE.Mesh(new THREE.SphereGeometry(0.2, 48, 32), moonMat);
     const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(-3, 2.4, 4);
     this.scene.add(sun, new THREE.AmbientLight(0xffffff, 0.35));
 
@@ -276,7 +278,7 @@ export class GlobeEngine {
       const dx = e.clientX - p.x, dy = e.clientY - p.y;
       p.x = e.clientX; p.y = e.clientY;
       if (this.pointers.size === 1) {
-        const k = 0.0052 * (this.dist / 5.4);
+        const k = 0.0052 * (this.dist / 6.2);
         this.vYaw = dx * k; this.vPitch = dy * k;
         this.yaw += this.vYaw; this.pitch = Math.max(-1.35, Math.min(1.35, this.pitch + this.vPitch));
       } else if (this.pointers.size === 2 && this.pinch0) {
@@ -346,7 +348,8 @@ export class GlobeEngine {
   resize(w: number, h: number) {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / Math.max(1, h);
-    // narrow screens: step back so the whole globe fits the width
+    // lift the globe a little: the scrubber owns the bottom ~90px
+    this.camera.setViewOffset(w, h, 0, Math.round(Math.min(48, h * 0.05)), w, h);
     this.camera.updateProjectionMatrix();
     this.kick();
   }
@@ -377,7 +380,8 @@ export class GlobeEngine {
     const s = this.st;
     this.moon.visible = s.moon > 0.02;
     const ang = (now - this.t0) / 1000 * 0.05 + 2.2;
-    this.moon.position.set(Math.cos(ang) * s.moonDist, 0.35, Math.sin(ang) * s.moonDist - 0.6);
+    // a flattened orbit kept behind the globe's front, so it never swells over the readout
+    this.moon.position.set(Math.cos(ang) * s.moonDist, 0.55, Math.sin(ang) * s.moonDist * 0.35 - 1.2);
     this.moon.scale.setScalar(Math.max(0.001, s.moon));
     this.renderer.render(this.scene, this.camera);
   };
