@@ -387,9 +387,11 @@ export const Layers = {
     if (!p) { this.reset(); return; }
     // sanitise: drop ids the catalogue no longer has, and any duplicate
     const seen = new Set<string>();
-    const keepL = (a: any[]): LNode[] => {
+    const keepL = (a: unknown): LNode[] => {
       const out: LNode[] = [];
-      for (const k of a || []) {
+      // a hand-edited `kids: {}` is not iterable, and this runs outside the try
+      if (!Array.isArray(a)) return out;
+      for (const k of a) {
         if (!k || k.t !== 'L' || typeof k.id !== 'string') continue;
         if (!known.has(k.id) || seen.has(k.id)) continue;
         seen.add(k.id); out.push(k.show === true ? { t: 'L', id: k.id, show: true } : { t: 'L', id: k.id });
