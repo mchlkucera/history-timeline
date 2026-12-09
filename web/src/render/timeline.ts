@@ -605,9 +605,12 @@ const NO_LAB: LabPlan = { mode: 'none', text: '', font: '', x: 0, w: 0 };
        low tiers and for the space is settled by rank before geometry, exactly
        as planLabels settles a bar row.
      · LEVEL 1–2 NEVER GO SILENT (ND_LVL) — a top-tier name that finds no room
-       tries one size down, and failing that its leader may pass BEHIND a lower
-       name (every name sits on a knockout of the ground, so the leader is cut by
-       the word, not struck through it). The name is the information.
+       tries again one size down. And because names are placed by rank, the only
+       names that can still block one are of its own rank or higher — the same
+       structural guarantee, and the same one exception, planLabels documents.
+       (A leader allowed to pass BEHIND a lower name was tried as a last resort
+       and taken out: at the whole-history zoom it left names floating with no
+       visible line to their tick, which is worse than the name waiting a rung.)
      · A NAME IS SPENT BEFORE A MARK — a lower-level name with no tier keeps its
        tick and loses only the word; zoom on and the gaps widen back out.
      · "+N MORE" — only a nameless tick that lands on another tick's pixel column
@@ -659,16 +662,18 @@ export function packEventTiers(ctx: CanvasRenderingContext2D, items: EvPackItem[
     return true;
   };
   const claim = (r: number, a: number, b: number) => { (claims[r] || (claims[r] = [])).push(a, b); };
-  const coversWaiting = (self: number, a: number, b: number) => {
-    let lo = 0, hi = n;
+  const waitingUnder = (self: number, a: number, b: number) => {
+    let lo = 0, hi = n, cnt = 0;
     while (lo < hi) { const m = (lo + hi) >> 1; if (items[byX[m]].xp < a) lo = m + 1; else hi = m; }
-    for (let k = lo; k < n && items[byX[k]].xp <= b; k++) if (byX[k] !== self && !placed[byX[k]]) return true;
-    return false;
+    for (let k = lo; k < n && items[byX[k]].xp <= b; k++) if (byX[k] !== self && !placed[byX[k]]) cnt++;
+    return cnt;
   };
   // the three anchors, in order of preference (see the note above)
   const cx: number[] = [0, 0, 0];
   const cs: EvPackSlot['side'][] = ['above', 'above', 'above'];
-  const fit = (i: number, f: string, strict: boolean, polite: boolean) => {
+  /** `polite`: only a position that lies over no tick still waiting for its
+   *  name. Otherwise the free position at the lowest tier that covers FEWEST. */
+  const fit = (i: number, f: string, polite: boolean) => {
     const it = items[i];
     ctx.font = f;
     const w = textW(ctx, it.name, f);
@@ -684,21 +689,23 @@ export function packEventTiers(ctx: CanvasRenderingContext2D, items: EvPackItem[
       else add(it.xp - TICK_SIDE - w, 'left');
     }
     for (let r = 0; r < maxTiers; r++) {
-      if (strict) {
-        let ok = true;
-        for (let k = 0; k < r && ok; k++) ok = free(k, it.xp - EV_LEAD_PAD, it.xp + EV_LEAD_PAD);
-        if (!ok) continue;
-      }
+      // the leader rule: once a lower tier has a name over this tick, no tier
+      // above it can be reached either
+      if (r > 0 && !free(r - 1, it.xp - EV_LEAD_PAD, it.xp + EV_LEAD_PAD)) return false;
+      let best = -1, bestN = Infinity;
       for (let c = 0; c < nc; c++) {
         const x = cx[c];
         if (!free(r, x - EV_LAB_PAD, x + w + EV_LAB_PAD)) continue;
-        if (polite && coversWaiting(i, x - 2, x + w + 2)) continue;
-        claim(r, x, x + w);
-        for (let k = 0; k < r; k++) claim(k, it.xp - 1, it.xp + 1);   // the leader's column
-        slots[i] = { row: r, side: cs[c], x, w, text: it.name, font: f, drop: false };
-        if (r + 1 > tiers) tiers = r + 1;
-        return true;
+        const cnt = waitingUnder(i, x - 2, x + w + 2);
+        if (cnt < bestN) { best = c; bestN = cnt; if (!cnt) break; }
       }
+      if (best < 0 || (polite && bestN > 0)) continue;
+      const x = cx[best];
+      claim(r, x, x + w);
+      for (let k = 0; k < r; k++) claim(k, it.xp - 1, it.xp + 1);   // the leader's column
+      slots[i] = { row: r, side: cs[best], x, w, text: it.name, font: f, drop: false };
+      if (r + 1 > tiers) tiers = r + 1;
+      return true;
     }
     return false;
   };
@@ -707,8 +714,8 @@ export function packEventTiers(ctx: CanvasRenderingContext2D, items: EvPackItem[
   order.sort((p, q) => items[p].lvl - items[q].lvl || items[q].xp - items[p].xp);
   for (const i of order) {
     const it = items[i], nd = it.lvl <= ND_LVL;
-    let ok = fit(i, font, true, true) || fit(i, font, true, false);
-    if (!ok && nd) ok = fit(i, fontS, true, false) || fit(i, fontS, false, false);
+    let ok = fit(i, font, true) || fit(i, font, false);
+    if (!ok && nd) ok = fit(i, fontS, true) || fit(i, fontS, false);
     if (!ok) {
       let same = false;
       for (const t of ticks) if (Math.abs(t - it.xp) < TICK_SAME) { same = true; break; }
@@ -734,14 +741,10 @@ export function paintEvLeader(ctx: CanvasRenderingContext2D, x: number, yTop: nu
   ctx.globalAlpha = a; ctx.strokeStyle = color; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(px, yTop); ctx.lineTo(px, yBot); ctx.stroke();
 }
-/** The name, left-aligned at `x` on baseline `y`, `w` wide, on a knockout of the
- *  ground `capH` tall: a leader that has to pass behind it (the level 1–2
- *  fallback) is cut by the name rather than struck through it. */
+/** The name, left-aligned at `x` on baseline `y`. */
 export function paintEvLabel(ctx: CanvasRenderingContext2D, text: string, font: string,
-  x: number, y: number, w: number, capH: number, ink: string, ground: string, a: number) {
-  ctx.globalAlpha = a; ctx.fillStyle = ground;
-  ctx.fillRect(x - 2, y - capH - 1, w + 4, capH + 4);
-  ctx.font = font; ctx.fillStyle = ink; ctx.fillText(text, x, y);
+  x: number, y: number, ink: string, a: number) {
+  ctx.globalAlpha = a; ctx.font = font; ctx.fillStyle = ink; ctx.fillText(text, x, y);
 }
 /** The tick's height at a drawn pitch and a row growth `g` (0..1). */
 export const evTickH = (pD: number, g: number) => TICK_H * Math.min(pD, 1.3) * g;
@@ -2851,7 +2854,7 @@ export const TL = {
           }
           continue;
         }
-        if (named) paintEvLabel(ctx, E.text, E.font, lx, yLab, E.labelW, EPd - 7, T.ink, T.panel, textA);
+        if (named) paintEvLabel(ctx, E.text, E.font, lx, yLab, T.ink, textA);
         ctx.globalAlpha = 1;
         if (g >= HIT_FLOOR && E.lodA >= HIT_FLOOR) {
           // THE BOX IS WHAT IS PAINTED: the tick, and its name if one was placed.
