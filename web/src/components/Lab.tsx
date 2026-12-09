@@ -2112,8 +2112,11 @@ export default function Lab() {
     // …unless the lane is drawn inside it anyway (kept open, or opened for now
     // by a landing): "opening that group with just this lane" must not unfold
     // the rest of it behind the reader's back.
+    // openGroup, never collapse: collapse() is the chevron's toggle and FOLDS a
+    // group that shows any lane, which would wipe its kept lanes and drop the
+    // lanes a landing added (review round 2, #1).
     const g = Layers.groupOf(id);
-    if (g && g.collapsed && !Layers.visible(id)) Layers.collapse(g.id);
+    if (g && g.collapsed && !Layers.visible(id)) Layers.openGroup(g.id);
     const find = () => document.querySelector(`.tl-lrow[data-lid="${CSS.escape(id)}"]`) as HTMLElement | null;
     // `scroll` false: a landing's centreMark owns the sheet (see goToSubject).
     const bring = () => { const r = find(); if (r && scroll) r.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
