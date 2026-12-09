@@ -1,0 +1,134 @@
+/* =============================================================================
+   globe.css — DEEP TIME, the Map group's globe. Its own file, imported by
+   src/render/globe.ts, so the view never shares a hunk with the shell's
+   stylesheets. Tokens only; the era tones are the one place this view mixes
+   its own colour, and they are kept as alpha washes of --tl-ink so they sit
+   right on both grounds.
+   ============================================================================= */
+#globeBox { position: relative; }
+.tl-globe__cv { display: block; width: 100%; cursor: grab; }
+.tl-globe__cv:active { cursor: grabbing; }
+
+/* the age — engraved on the film like the cube's readout, never a control */
+.tl-globe__readout {
+  position: absolute; left: var(--tl-space-7); top: var(--tl-space-7);
+  display: flex; flex-direction: column; gap: var(--tl-space-2);
+  pointer-events: none; max-width: min(360px, 60%);
+}
+.tl-globe__age {
+  font-family: var(--tl-font-mono); font-size: var(--tl-text-3xl);
+  font-weight: var(--tl-w-semi); letter-spacing: var(--tl-track-num);
+  line-height: var(--tl-lh-flat); font-variant-numeric: tabular-nums; color: var(--tl-ink);
+}
+.tl-globe__sub {
+  font-family: var(--tl-font-ui); font-size: var(--tl-text-2xs);
+  letter-spacing: var(--tl-track-caps); text-transform: uppercase; color: var(--tl-ink-3);
+}
+.tl-globe__moment { margin-top: var(--tl-space-3); }
+.tl-globe__moment[hidden] { display: none; }
+.tl-globe__mtitle {
+  font-family: var(--tl-font-ui); font-size: var(--tl-text-md);
+  font-weight: var(--tl-w-semi); color: var(--tl-ink);
+}
+.tl-globe__mnote {
+  font-family: var(--tl-font-ui); font-size: var(--tl-text-sm);
+  line-height: var(--tl-lh-prose); color: var(--tl-ink-2);
+}
+.tl-globe__busy {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  font-family: var(--tl-font-ui); font-size: var(--tl-text-sm); color: var(--tl-ink-3);
+  pointer-events: none;
+}
+.tl-globe__busy[hidden] { display: none; }
+
+/* the scrubber — along the bottom, where the other views keep their rail */
+.tl-globe__bar {
+  position: absolute; left: var(--tl-space-7); right: var(--tl-space-7); bottom: calc(var(--tl-space-7) + 14px);
+  display: flex; align-items: flex-end; gap: var(--tl-space-4);
+  padding: var(--tl-space-3) var(--tl-space-4);
+  background: var(--tl-surface-over); border: 1px solid var(--tl-rule);
+  border-radius: var(--tl-radius-md); box-shadow: var(--tl-shadow-panel);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+.tl-globe__play, .tl-globe__into {
+  flex: none; height: 30px; padding: 0 var(--tl-space-4);
+  font-family: var(--tl-font-ui); font-size: var(--tl-text-sm); font-weight: var(--tl-w-medium);
+  color: var(--tl-ink); background: var(--tl-surface-2);
+  border: 1px solid var(--tl-rule); border-radius: var(--tl-radius-sm); cursor: pointer;
+}
+.tl-globe__play { min-width: 64px; }
+.tl-globe__play:hover, .tl-globe__into:hover { background: var(--tl-surface-3); }
+.tl-globe__into[data-near="true"] {
+  background: var(--tl-accent); border-color: var(--tl-accent); color: var(--tl-ink-on-accent);
+}
+.tl-globe__into[data-near="true"]:hover { background: var(--tl-accent-hover, var(--tl-accent)); }
+.tl-globe__track { position: relative; flex: 1; min-width: 0; height: 52px; }
+.tl-globe__bands {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 18px;
+  border-radius: var(--tl-radius-xs); overflow: hidden;
+}
+.tl-globe__band {
+  position: absolute; top: 0; bottom: 0;
+  border-right: 1px solid var(--tl-surface);
+  display: flex; align-items: center; justify-content: center; overflow: hidden;
+}
+.tl-globe__band[data-tone="0"] { background: rgba(196, 72, 40, 0.42); }
+.tl-globe__band[data-tone="1"] { background: rgba(214, 128, 60, 0.34); }
+.tl-globe__band[data-tone="2"] { background: rgba(120, 140, 110, 0.32); }
+.tl-globe__band[data-tone="3"] { background: rgba(70, 130, 140, 0.32); }
+.tl-globe__band[data-tone="4"] { background: rgba(90, 140, 80, 0.34); }
+.tl-globe__band[data-tone="5"] { background: rgba(200, 170, 70, 0.36); }
+.tl-globe__bandname {
+  font-family: var(--tl-font-ui); font-size: 10px; letter-spacing: var(--tl-track-caps);
+  text-transform: uppercase; color: var(--tl-ink); white-space: nowrap; opacity: 0.8;
+}
+.tl-globe__ticks { position: absolute; left: 0; right: 0; top: 0; bottom: 18px; }
+.tl-globe__tick {
+  position: absolute; bottom: 0; width: 14px; height: 100%; transform: translateX(-7px);
+  background: none; border: 0; padding: 0; cursor: pointer; z-index: 2;
+}
+.tl-globe__tick::after {
+  content: ''; position: absolute; left: 6px; bottom: 0; width: 2px; height: 8px;
+  background: var(--tl-ink-3); border-radius: 1px;
+}
+.tl-globe__tick:hover::after { background: var(--tl-ink); }
+.tl-globe__ticklabel {
+  position: absolute; bottom: 11px; left: 7px; transform: translateX(-50%);
+  font-family: var(--tl-font-ui); font-size: 10.5px; color: var(--tl-ink-2); white-space: nowrap;
+}
+.tl-globe__tick[data-label="false"] .tl-globe__ticklabel { display: none; }
+.tl-globe__tick:hover .tl-globe__ticklabel { display: block; color: var(--tl-ink); }
+/* the input lies over the bands; its thumb is the needle */
+.tl-globe__range {
+  position: absolute; left: 0; right: 0; bottom: -4px; width: 100%; height: 26px; margin: 0;
+  background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; z-index: 1;
+}
+.tl-globe__range::-webkit-slider-runnable-track { background: transparent; height: 26px; }
+.tl-globe__range::-moz-range-track { background: transparent; height: 26px; }
+.tl-globe__range::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 4px; height: 26px; border-radius: 2px;
+  background: var(--tl-accent); box-shadow: 0 0 0 2px var(--tl-surface);
+}
+.tl-globe__range::-moz-range-thumb {
+  width: 4px; height: 26px; border: 0; border-radius: 2px;
+  background: var(--tl-accent); box-shadow: 0 0 0 2px var(--tl-surface);
+}
+.tl-globe__range:focus-visible { outline: none; }
+.tl-globe__range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--tl-surface), 0 0 0 4px var(--tl-focus-ring, var(--tl-accent)); }
+
+.tl-globe__credit {
+  position: absolute; right: var(--tl-space-7); bottom: var(--tl-space-3);
+  font-family: var(--tl-font-ui); font-size: 10px; color: var(--tl-ink-3);
+  pointer-events: none; text-align: right;
+}
+
+@media (max-width: 759px) {
+  .tl-globe__readout { left: var(--tl-space-4); top: var(--tl-space-4); max-width: 75%; }
+  .tl-globe__age { font-size: var(--tl-text-2xl); }
+  .tl-globe__mnote { display: none; }
+  .tl-globe__bar { left: var(--tl-space-3); right: var(--tl-space-3); flex-wrap: wrap; gap: var(--tl-space-2); bottom: calc(var(--tl-sheet-h, 0px) + 22px); }
+  .tl-globe__track { order: -1; flex-basis: 100%; }
+  .tl-globe__into { margin-left: auto; }
+  .tl-globe__bandname { display: none; }
+  .tl-globe__credit { left: var(--tl-space-3); right: var(--tl-space-3); text-align: left; }
+}

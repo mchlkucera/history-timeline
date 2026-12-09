@@ -163,6 +163,12 @@ export const VIEW_NOTES: Record<string, ViewNote> = {
     act: ['rail', <><strong>Drag the rail</strong> at the bottom and the world moves with it.</>],
     src: <>Borders: aourednik/historical-basemaps (GPL-3.0) &mdash; a scholarly approximation, since historical borders are fuzzy and contested by nature.</>,
   },
+  globe: {
+    gist: 'The Earth before history: continents drifting back through Pangaea to a molten world.',
+    keys: [['region', 'Land from plate reconstructions, back to 1 billion years'], ['slice', 'Older worlds are illustrative, not measured']],
+    act: ['rail', <><strong>Drag the scrubber</strong> through 4.5 billion years; drag the globe to turn it.</>],
+    src: <>Coastlines: Merdith et al. 2021 via GPlates Web Service (EarthByte), CC BY 4.0. Before 1 billion years the land is illustrative.</>,
+  },
   pop: {
     gist: 'Where people concentrated, not who owned the ground.',
     keys: [['cells', 'Each cell is a 2° patch: an illustration of shape, not a census']],
