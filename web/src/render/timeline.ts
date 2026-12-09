@@ -12,7 +12,7 @@ import {
   hideTip, reduceMotion, repaintOnFonts, showTip, tokens, yearPill,
   tv, ty, VFULL, timeTicks, withA, hexHsl, varyColor, inkFor, clampV, clampDomain,
   TimeStore, SelStore, evId, LANES, sharpnessOf,
-  textW, ellipsize,
+  textW, ellipsize, clearTextCache,
 } from './shared';
 import {
   REL, SPREADCAT, peakOf, lvlOfWeight, regionOf, relOf, dimAlpha, lit, renderRelatedPanel,
@@ -611,27 +611,39 @@ const NO_LAB: LabPlan = { mode: 'none', text: '', font: '', x: 0, w: 0 };
        hairline LEADER — and only where that leader's way down is clear of every
        lower name (a leader through a word reads as a strike-through). A leader's
        column is claimed in every tier it passes, so no later name lands on it.
-     · THE ONE EXCEPTION IS A CLUSTER. Ticks within EV_CLUSTER px of each other
-       are one place at this zoom; so are LEVEL 1–2 ticks within EV_ND_CLUSTER
-       (1453, 1492 and 1517 are 15px apart at the whole-history zoom and 74px at
-       1000 years, and production names all three). Their names may stack
-       straight up over the place with no leaders — a tier-0 name may lie over
-       its cluster-mates' ticks, and a name above one needs no line through it:
-       each is still centred on its own tick, and the stack is the pointer, the
-       way production's stacked rows were. Only mates: a lower-level name over
-       any other tick still steps up or stays unnamed. (A small tier tick under
-       each stacked name was tried and read as stray accents on the word below.)
+     · EVERY NAME ABOVE TIER 0 HAS ITS LEADER. Round two let a cluster's names
+       (1453, 1492, 1517) stack straight up with no line, "the stack is the
+       pointer" — and the review could not tell which word was whose. So a
+       stepped-up name HANGS LIKE A FLAG: the leader runs up the tick's own
+       column and the name starts just right of it (or ends just left of it, at
+       the right edge or when the right is taken). A cluster then stairs up —
+       the rightmost tick's name lowest, each name to its left one tier higher —
+       and every leader passes to the LEFT of the names below it, never through
+       one. That is why names are placed right to left within a rank — and,
+       where flags must hang left (the right edge), left to right: both orders
+       are packed and the one naming more, rank by rank, is kept. A centred
+       name over its leader stays the last resort above tier 0.
+     · On tier 0 a flag needs no leader — the tick is right under its first (or
+       last) letter and no other tick is under the word — so a name that cannot
+       be centred there may hang off its own tick before it climbs.
+     · AT MOST EV_TIERS (3) TIERS of names per strip; more made the strip a
+       wall of text. What does not fit keeps its tick (hover and click still
+       work) and is counted into "+N more"; opening the lane by hand lifts the
+       cap to EV_BOUND. Level 1–2 alone may open ONE more tier (packEventTiers'
+       ndTiers): the whole-history cluster 1453/1492/1517 + 1989 needs four, and
+       production names them.
 
    WHAT IS KEPT FROM THE OLD STRIP, rule for rule:
-     · IMPORTANCE ORDER — names are placed by level first (then left to right), so
+     · IMPORTANCE ORDER — names are placed by level first (then along x), so
        level 1–2 claim the low tiers before anything else is considered.
      · LEVEL 1–2 NEVER GO SILENT (ND_LVL) — one that finds no tier tries again one
        size down; because names are placed by rank, what can still block it is
        of its own rank or higher (the exception planLabels documents too).
      · A NAME IS SPENT BEFORE A MARK — a name with no tier keeps its tick and
        loses only the word; zoom on and the gaps widen back out.
-     · "+N MORE" — only a nameless tick that lands on another tick's pixel column
-       is dropped to the count: that is two marks at one pixel.
+     · "+N MORE" — counts every tick that lost its name, and a nameless tick
+       that lands on another tick's pixel column is not drawn at all: that is
+       two marks at one pixel.
      · NEVER HALF A NAME — the painter re-tests the live frame (see render).
 
    Exported, with the painters below it, so the expand pocket draws its child
@@ -645,10 +657,11 @@ const TICK_H = 10;          // …and its height
 const TICK_LIFT = 3;        // tick top → the tier-0 name's baseline
 const TICK_SAME = 3;        // two ticks closer than this share a pixel column
 const EV_TICK_CLEAR = 4;    // a tier-0 name keeps this far off every other tick
-const EV_CLUSTER = 16;      // …except its CLUSTER-MATES: ticks this close are one place
-const EV_ND_CLUSTER = 96;   // …and level 1–2 ticks this close, among themselves
 const EV_LAB_PAD = 8;       // clear air between two names in one tier
 const EV_LEAD_PAD = 3;      // …and between a name and a leader passing its tier
+const EV_FLAG = 4;          // a flag's text starts (ends) this far from its leader
+/** A strip names in at most this many tiers; the rest keep a nameless tick. */
+export const EV_TIERS = 3;
 // Names end this far inside the canvas's right edge: the sheet's scroll rail sits
 // OVER the plot there (right 4px, 9px wide), and a name under it reads as clipped.
 const EV_RIGHT = 16;
@@ -660,8 +673,8 @@ export interface EvPackSlot {
   row: number;                                  // the label tier (0 = right above the ticks)
   side: 'above' | 'right' | 'left' | 'none';    // centred above / starts / ends at it (edges) / no name
   x: number; w: number; text: string; font: string;
-  lead: boolean;                                // row > 0: a leader to the baseline (else stacked over its cluster)
-  drop: boolean;                                // true ⇒ goes to "+N more"
+  lead: boolean;                                // row > 0: a leader to the baseline (always, since round 3)
+  drop: boolean;                                // true ⇒ not drawn at all (shares a tick's pixel column)
 }
 const EV_DROP: EvPackSlot = { row: 0, side: 'none', x: 0, w: 0, text: '', font: '', lead: false, drop: true };
 
@@ -671,67 +684,97 @@ const EV_DROP: EvPackSlot = { row: 0, side: 'none', x: 0, w: 0, text: '', font: 
  * Returns one slot per item, in input order, and how many tiers hold a name.
  */
 export function packEventTiers(ctx: CanvasRenderingContext2D, items: EvPackItem[],
-  G: number, right: number, font: string, fontS: string, maxTiers: number): { slots: EvPackSlot[]; tiers: number } {
+  G: number, right: number, font: string, fontS: string, maxTiers: number,
+  ndTiers = maxTiers): { slots: EvPackSlot[]; tiers: number } {
+  // every tick in x order, for "does this span lie over another tick?"
+  const byX: number[] = [];
+  for (let i = 0; i < items.length; i++) byX.push(i);
+  byX.sort((p, q) => items[p].xp - items[q].xp);
+  // A STAIR CLIMBS ONE WAY. Right-hanging flags stair up leftwards and want the
+  // names placed right to left; at the right edge every flag hangs left and the
+  // stair wants left to right. Both are packed and the one that names more —
+  // counted rank by rank, level 1 first — wins (fewer tiers on a tie).
+  const a = packEvOnce(ctx, items, byX, G, right, font, fontS, maxTiers, ndTiers, -1);
+  const b = packEvOnce(ctx, items, byX, G, right, font, fontS, maxTiers, ndTiers, 1);
+  for (let lv = 1; lv <= 6; lv++) {
+    let na = 0, nb = 0;
+    for (let i = 0; i < items.length; i++) {
+      if (Math.min(items[i].lvl, 6) !== lv) continue;
+      if (a.slots[i].side !== 'none') na++;
+      if (b.slots[i].side !== 'none') nb++;
+    }
+    if (na !== nb) return na > nb ? a : b;
+  }
+  return b.tiers < a.tiers ? b : a;
+}
+function packEvOnce(ctx: CanvasRenderingContext2D, items: EvPackItem[], byX: number[],
+  G: number, right: number, font: string, fontS: string, maxTiers: number, ndTiers: number,
+  dir: 1 | -1): { slots: EvPackSlot[]; tiers: number } {
   const n = items.length;
   const slots: EvPackSlot[] = new Array(n);
   const claims: number[][] = [];                 // per tier: flat [a0, b0, owner0, a1, b1, owner1, …]
   const ticks: number[] = [];
-  // every tick in x order, for "does this span lie over another tick?"
-  const byX: number[] = [];
-  for (let i = 0; i < n; i++) byX.push(i);
-  byX.sort((p, q) => items[p].xp - items[q].xp);
   let tiers = 0;
-  const mates = (i: number, j: number) => {
-    const d = Math.abs(items[i].xp - items[j].xp);
-    return d <= EV_CLUSTER || (d <= EV_ND_CLUSTER && items[i].lvl <= ND_LVL && items[j].lvl <= ND_LVL);
-  };
-  /** Is [a, b] clear in tier r? With `self` ≥ 0, claims owned by its cluster-
-   *  mates don't count (see THE ONE EXCEPTION above). */
-  const free = (r: number, a: number, b: number, self = -1) => {
+  /** Is [a, b] clear in tier r? Names and leader columns both count. */
+  const free = (r: number, a: number, b: number) => {
     const c = claims[r]; if (!c) return true;
-    for (let k = 0; k < c.length; k += 3) {
-      if (a < c[k + 1] && b > c[k] && !(self >= 0 && mates(self, c[k + 2]))) return false;
-    }
+    for (let k = 0; k < c.length; k += 3) if (a < c[k + 1] && b > c[k]) return false;
     return true;
   };
   const claim = (r: number, a: number, b: number, own: number) => { (claims[r] || (claims[r] = [])).push(a, b, own); };
+  /** Does [a, b] lie over any tick but `self`'s (or one on its pixel column)? */
   const overTick = (self: number, a: number, b: number) => {
     let lo = 0, hi = n;
     while (lo < hi) { const m = (lo + hi) >> 1; if (items[byX[m]].xp < a) lo = m + 1; else hi = m; }
     for (let k = lo; k < n && items[byX[k]].xp <= b; k++) {
-      if (byX[k] !== self && !mates(self, byX[k])) return true;
+      if (byX[k] !== self && Math.abs(items[byX[k]].xp - items[self].xp) >= TICK_SAME) return true;
     }
     return false;
   };
   const fit = (i: number, f: string) => {
-    const it = items[i];
+    const it = items[i], xp = it.xp;
     // a tick off the plot gets no name: a name with nothing under it is worse
     // than one you have to pan to (planLabels' rule for bars)
-    if (it.xp < G || it.xp > right + EV_RIGHT) return false;
+    if (xp < G || xp > right + EV_RIGHT) return false;
     ctx.font = f;
     const w = textW(ctx, it.name, f);
     if (w > right - G - 4) return false;
-    let x = it.xp - w / 2, side: EvPackSlot['side'] = 'above';
-    if (x < G + 2) { x = Math.max(G + 2, it.xp - 2); side = 'right'; }          // starts at its tick
-    else if (x + w > right) { x = Math.min(right - w, it.xp + 2 - w); side = 'left'; }   // ends at it
-    for (let r = 0; r < maxTiers; r++) {
-      // the way down: once a lower tier holds a name over this tick that is not
-      // a cluster-mate's, no tier from here up can be joined to it
-      if (r > 0 && !free(r - 1, it.xp - EV_LEAD_PAD, it.xp + EV_LEAD_PAD, i)) return false;
-      if (!free(r, x - EV_LAB_PAD, x + w + EV_LAB_PAD)) continue;
-      if (r === 0 && overTick(i, x - EV_TICK_CLEAR, x + w + EV_TICK_CLEAR)) continue;
-      let lead = r > 0;
-      for (let k = 0; k < r && lead; k++) lead = free(k, it.xp - EV_LEAD_PAD, it.xp + EV_LEAD_PAD);
-      claim(r, x, x + w, i);
-      if (lead) for (let k = 0; k < r; k++) claim(k, it.xp - 1, it.xp + 1, i);   // the leader's column
-      slots[i] = { row: r, side, x, w, text: it.name, font: f, lead, drop: false };
-      if (r + 1 > tiers) tiers = r + 1;
-      return true;
+    // centred — or, at an edge, starting (ending) at the tick
+    let cx = xp - w / 2, cs: EvPackSlot['side'] = 'above';
+    if (cx < G + 2) { cx = Math.max(G + 2, xp - 2); cs = 'right'; }
+    else if (cx + w > right) { cx = Math.min(right - w, xp + 2 - w); cs = 'left'; }
+    // the two flags: the text just right (left) of the tick's column
+    const fr = xp + EV_FLAG, fl = xp - EV_FLAG - w;
+    const frOk = fr + w <= right, flOk = fl >= G + 2;
+    const lim = it.lvl <= ND_LVL ? Math.max(maxTiers, ndTiers) : maxTiers;
+    for (let r = 0; r < lim; r++) {
+      // the leader's way down: every tier below must be clear at the tick
+      if (r > 0 && !free(r - 1, xp - EV_LEAD_PAD, xp + EV_LEAD_PAD)) return false;
+      // tier 0: centred first, then a flag; above it: flags first (THE STAIR), centred last
+      for (let c = 0; c < 3; c++) {
+        const k = r === 0 ? c : (c + 1) % 3;
+        let x: number, side: EvPackSlot['side'];
+        if (k === 0) { if (r > 0 && cs !== 'above') continue; x = cx; side = cs; }
+        else if (k === 1) { if (!frOk) continue; x = fr; side = 'right'; }
+        else { if (!flOk) continue; x = fl; side = 'left'; }
+        // a flag's span includes its own leader's column in this tier
+        const a = r > 0 && k === 1 ? xp - EV_LEAD_PAD : x;
+        const b = r > 0 && k === 2 ? xp + EV_LEAD_PAD : x + w;
+        if (!free(r, a - EV_LAB_PAD, b + EV_LAB_PAD)) continue;
+        if (r === 0 && overTick(i, x - EV_TICK_CLEAR, x + w + EV_TICK_CLEAR)) continue;
+        claim(r, a, b, i);
+        for (let q = 0; q < r; q++) claim(q, xp - 1, xp + 1, i);   // the leader's column
+        slots[i] = { row: r, side, x, w, text: it.name, font: f, lead: r > 0, drop: false };
+        if (r + 1 > tiers) tiers = r + 1;
+        return true;
+      }
     }
     return false;
   };
+  // by rank, and along x within a rank (dir -1: right to left, so the rightmost
+  // name of a cluster takes the lowest tier and every leader passes beside it)
   const order = byX.slice();
-  order.sort((p, q) => items[p].lvl - items[q].lvl || items[p].xp - items[q].xp);
+  order.sort((p, q) => items[p].lvl - items[q].lvl || dir * (items[p].xp - items[q].xp));
   for (const i of order) {
     const it = items[i];
     const ok = fit(i, font) || (it.lvl <= ND_LVL && fit(i, fontS));
@@ -1532,7 +1575,7 @@ export const TL = {
   _pDraw: 1, _aDraw: 1,
   /** The event packing per lane, and exactly what it was computed from (C12). */
   _evPk: new Map<string, {
-    G: number; right: number; f: string; fs: string; xs: number[]; ids: string[];
+    G: number; right: number; f: string; fs: string; mt: number; xs: number[]; ids: string[];
     pk: { slots: EvPackSlot[]; tiers: number };
   }>(),
   /** A spread row's pitch. THE MARK scales with the rung; THE GUTTER inside the
@@ -1768,25 +1811,38 @@ export const TL = {
          comes from the latched window, which moves on a pan and on a rung
          crossing and at no other time. Between rungs the tiers are bit-frozen,
          exactly as the spread rows have always been. */
-      // AND IT IS CACHED PER LANE. Every input is the latched x of a qualifying
-      // event, its id (which fixes its rank and name), the faces and the plot's
-      // edges — none of which move inside a zoom between rungs — so repacking on
-      // every frame was the same answer computed sixty times a second. The test
-      // is exact and allocation-free; only a miss builds anything.
+      // AND IT IS CACHED PER LANE, IN WORLD COORDINATES. The inputs are each
+      // qualifying event's id (which fixes its rank and name), the faces, the tier
+      // cap, the plot's edges — and the latched xs only UP TO ONE SHIFT: a pan moves
+      // every latched x by the same amount, and the packing is then the same answer
+      // translated, so it is reused and moved by dX on paint. Keying on the raw
+      // latched xs missed on every frame of a pan. The edges are the one thing a
+      // shift can change, so a hit also needs every edge decision to still hold: a
+      // tick on (off) the plot stays on (off) it, and every name stays inside it.
+      // The test is exact up to float noise and allocation-free; only a miss builds.
       const evRight = cw - EV_RIGHT;
+      // AT MOST EV_TIERS TIERS OF NAMES (§5); a lane opened by hand gets them all
+      const maxT = isExp ? EV_BOUND : EV_TIERS;
+      const offPlot = (x: number) => x < G || x > evRight + EV_RIGHT;
       let ce = this._evPk.get(laneId);
       let hit = !!ce && ce.G === G && ce.right === evRight && ce.f === uiF && ce.fs === this._fUiS
-        && ce.xs.length === qual.length;
-      for (let i = 0; hit && i < qual.length; i++) hit = ce!.xs[i] === qual[i].xp && ce!.ids[i] === qual[i].id;
+        && ce.mt === maxT && ce.xs.length === qual.length;
+      let dX = hit && qual.length ? qual[0].xp - ce!.xs[0] : 0;
+      for (let i = 0; hit && i < qual.length; i++) {
+        const xp = qual[i].xp, x0 = ce!.xs[i], S = ce!.pk.slots[i];
+        hit = ce!.ids[i] === qual[i].id && Math.abs(xp - x0 - dX) < 1e-6 && offPlot(xp) === offPlot(x0)
+          && (S.side === 'none' || (S.x + dX >= G + 2 && S.x + dX + S.w <= evRight));
+      }
       if (!hit) {
+        dX = 0;
         const packIn: EvPackItem[] = new Array(qual.length);
         for (let i = 0; i < qual.length; i++) {
           packIn[i] = { xp: qual[i].xp, lvl: qual[i].ev[4] || 3, name: qual[i].title };
         }
         ce = {
-          G, right: evRight, f: uiF, fs: this._fUiS,
+          G, right: evRight, f: uiF, fs: this._fUiS, mt: maxT,
           xs: qual.map(Q => Q.xp), ids: qual.map(Q => Q.id),
-          pk: packEventTiers(ctx, packIn, G, evRight, uiF, this._fUiS, EV_BOUND),
+          pk: packEventTiers(ctx, packIn, G, evRight, uiF, this._fUiS, maxT, isExp ? maxT : maxT + 1),
         };
         this._evPk.set(laneId, ce);
       }
@@ -1797,11 +1853,12 @@ export const TL = {
       for (let i = 0; i < qual.length; i++) {
         const Q = qual[i], S = pk.slots[i];
         if (S.drop) { more++; continue; }
+        if (S.side === 'none') more++;      // a tick that lost its name: still drawn, still counted
         while (evSpare.length <= S.row) evSpare.push(false);
         if (Q.isMatch || Q.id === sel) evSpare[S.row] = true;
         events.push({
           ev: Q.ev, id: Q.id, x0: Q.x0, xp: Q.xp, row: S.row, lodA: Q.a,
-          mode: S.side, labelW: S.w, text: S.text, font: S.font || uiF, dx: S.x, isMatch: Q.isMatch, slot: S,
+          mode: S.side, labelW: S.w, text: S.text, font: S.font || uiF, dx: S.x + dX, isMatch: Q.isMatch, slot: S,
         });
       }
       ctx.font = uiF;                       // the packer measured in other faces
@@ -1809,7 +1866,7 @@ export const TL = {
       // whichever is larger. The rung's floor is what keeps an empty-ish stratum
       // from collapsing as the reader wheels; the packing's demand is what keeps
       // every name it placed on a tier that has height to stand in.
-      const evRows = Math.max(Math.min(eventCap, nOn), pk.tiers, events.length ? 1 : 0);
+      const evRows = Math.max(Math.min(eventCap, nOn, maxT), pk.tiers, events.length ? 1 : 0);
       const evRaw = new Array<number>(evRows).fill(1);
       while (evSpare.length < evRows) evSpare.push(false);
       if (foldedMatch.size) for (const v of vis) if (foldedMatch.has(v.it.id)) v.isMatch = true;
@@ -2811,7 +2868,7 @@ export const TL = {
     // the mark's own footprint, without the hit box's 2px margin or its label;
     // a docked event is a tick standing in a 14px line, the size of its row's
     const isEv = real.kind === 'ev';
-    const bh = isEv ? 14 : Math.max(6, real.h - 4);
+    const bh = isEv ? Math.max(14, Math.ceil(evTickH(this._pDraw, 1)) + 4) : Math.max(6, real.h - 4);
     const by = isEv ? real.y + real.h - 2 - bh : real.y + (real.h - bh) / 2;
     const PAD = 5;                            // the cut-out's margin round mark and name
     const yTop = topEdge + PAD + 2, yBot = vb - BOT_PAD - PAD - 2 - bh;
@@ -2833,7 +2890,8 @@ export const TL = {
       x0 = this.x(it.start, G, Wp); x1 = this.x(Math.max(it.end, it.start), G, Wp);
       name = it.name; sharp = it.sharpness; col = varyColor(catColor(it.cat, T), it.id, isLight)[0];
     }
-    const W = isEv ? TICK_W : Math.max(x1 - x0, 3);
+    // an event's tick is the strip's, at the drawn pitch (evTickW/evTickH)
+    const W = isEv ? evTickW(this._pDraw) : Math.max(x1 - x0, 3);
     const mx0 = isEv ? x0 - 5 : x0, mx1 = isEv ? x0 + 5 : x0 + W;   // the mark's extent
     // ITS OWN NAME, the way its row prints it: inside the bar when it fits,
     // else beside it — and both sit on the same cut-out, so no halo of its own.
@@ -2875,8 +2933,8 @@ export const TL = {
     if (isEv) {
       // the SAME tick the strip paints (paintEvTick), standing on the line's
       // baseline, with the row's own selection ring round it in the accent
-      const tk = TICK_H, base = y + bh - 2;
-      paintEvTick(ctx, x0, base, tk, col, 1);
+      const tk = evTickH(this._pDraw, 1), base = y + bh - 2;
+      paintEvTick(ctx, x0, base, tk, col, 1, W);
       ctx.globalAlpha = 1; ctx.strokeStyle = T.accent; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.roundRect(x0 - 4.5, base - tk - 3, 9, tk + 5, 4.5); ctx.stroke();
     } else {
@@ -3305,10 +3363,20 @@ export const TL = {
       if ((L.more > 0 || L.exp) && hs > 0.5) {
         ctx.font = fontMono(10); ctx.fillStyle = T.ink3; ctx.textAlign = 'right';
         const txt = L.exp ? '− less' : `+${L.more} more`;
-        ctx.fillText(txt, cw - 12, L.top + L.h - 6);
         const tw = ctx.measureText(txt).width;
+        // IT SITS ON THE TICK BASELINE, so it steps left into the first gap between
+        // ticks: over a tick it struck the mark through and, its box being pushed
+        // last, it stole the tick's click (Berlin Wall, 1989, at the right edge).
+        let xr = cw - 12;
+        for (let moved = true, n = 0; moved && n < 64 && xr - tw > G + 8; n++) {
+          moved = false;
+          for (const E of L.events) {
+            if (E.x0 > xr - tw - 7 && E.x0 < xr + 11) { xr = E.x0 - 11; moved = true; }
+          }
+        }
+        ctx.fillText(txt, xr, L.top + L.h - 6);
         this.boxes.push({
-          x: cw - 14 - tw, y: L.top + L.h - 17, w: tw + 8, h: 15,
+          x: xr - 2 - tw, y: L.top + L.h - 17, w: tw + 8, h: 15,
           kind: 'more', lane: L.key, band: L.label, exp: L.exp, more: L.more,
         });
         ctx.textAlign = 'left';
@@ -3572,7 +3640,9 @@ export const TL = {
     const box = this.searchInput();
     if (box) box.addEventListener('input', (e: any) => this.setQuery(e.target.value));
     buildGrammarLegend();
-    repaintOnFonts(() => this.render());
+    // the webfonts change every name's width: drop the measured widths AND every
+    // lane's event packing (keyed on the face's name, which did not change), repack
+    repaintOnFonts(() => { this._evPk.clear(); clearTextCache(); this.render(); });
     // §6: the curated children arrive after the corpus; chevrons appear with them
     loadChildren(() => this.paint());
     if (!this._storesBound) {
