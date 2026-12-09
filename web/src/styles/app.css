@@ -244,6 +244,22 @@
   background: repeating-linear-gradient(135deg, transparent 0 7px, var(--tl-hover) 7px 8px);
 }
 .tl-lrow--temp .tl-lname { font-style: italic; color: var(--tl-ink-2); }
+/* …AND ITS "HERE IT IS" FLASH IS NEUTRAL. The found flash is the accent, and
+   the accent is minium red: on a lane that is only here for now, a red wash in
+   a red frame read as an error (review round 2, #8). Provisional, not wrong:
+   an ink wash and a strong rule, under the hatch rather than instead of it
+   (background-color only, so the stripes stay). */
+@keyframes tl-found-temp {
+  0%, 70% { background-color: var(--tl-press); box-shadow: inset 0 0 0 1px var(--tl-rule-strong); }
+  100%    { background-color: transparent; box-shadow: inset 0 -1px 0 var(--tl-rule-soft); }
+}
+.tl-lrow--temp.is-found { animation-name: tl-found-temp; }
+@media (prefers-reduced-motion: reduce) {
+  .tl-lrow--temp.is-found {
+    background: repeating-linear-gradient(135deg, transparent 0 7px, var(--tl-hover) 7px 8px) var(--tl-press);
+    box-shadow: inset 0 0 0 1px var(--tl-rule-strong);
+  }
+}
 .tl-ltemp {
   appearance: none; flex: none;
   font: var(--tl-w-medium, 500) var(--tl-text-2xs)/1 var(--tl-font-ui);
