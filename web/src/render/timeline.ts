@@ -2998,7 +2998,7 @@ export const TL = {
           }
           // THE CHEVRON, after the block's own box so it wins the click there
           if (chevIn[i] && textGate > 0.5 && fillA > 0.2) {
-            const cx = chevIn[i] === 1 ? Math.min(s.x1, cw - 2) - 10 : s.x1 + 10;
+            const cx = chevIn[i] === 1 ? Math.min(s.x1, cw - 16) - 10 : s.x1 + 10;   // clear of the scroll rail
             if (cx > G + 6 && cx < cw - 6) {
               const hb = paintChevron(ctx, T, cx, yC, this.pocket === it.id, Math.min(1, fillA + 0.35) * textGate);
               if (g >= HIT_FLOOR) this.boxes.push({ ...hb, kind: 'chev', id: it.id, it, band: L.label, isMatch: true });

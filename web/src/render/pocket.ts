@@ -186,7 +186,7 @@ export function layoutPocket(ctx: CanvasRenderingContext2D, id: string, K: Kids,
   const evH = pts.length ? Math.max(1, pk.tiers) * EV_TIER + EV_FOOT : 0;
   const h = Math.max(PK_MIN, evTop + evH + PK_BOT);
   let x0 = px0;
-  for (const k of K.kids) x0 = Math.min(x0, x(k.start) - (k.end === null ? 6 : 0));
+  for (const k of K.kids) x0 = Math.min(x0, x(k.start));     // the edge stays under the block
   return {
     id, h, x0, x1: maxR + PK_PAD_R, bars, nRows, evs, tiers: pk.tiers, evTop,
     font, fontS,
