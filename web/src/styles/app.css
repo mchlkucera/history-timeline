@@ -201,6 +201,15 @@
 .tl-lrow--fold .tl-lname--group { cursor: pointer; }
 .tl-lrow--fold:hover .tl-lname--group { color: var(--tl-ink); }
 .tl-lrow--group { align-items: center; }
+/* …and a group showing SOME of its lanes reads as open: its lanes, then what it
+   still folds away as one quiet row below them — "+ Art · Literature". */
+.tl-lrow--rest {
+  align-items: center; cursor: pointer;
+  font: italic var(--tl-text-xs, 11px)/20px var(--tl-font-ui);
+  color: var(--tl-ink-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tl-lrow--rest:hover { color: var(--tl-ink); }
 
 /* ── §6 · BESIDE AN OPEN POCKET: what it is, not how it is sorted ("no need for
    stages, events and we coudl give some info about it in the left menu").
