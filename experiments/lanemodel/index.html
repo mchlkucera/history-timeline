@@ -172,6 +172,13 @@ button:focus-visible { outline:2px solid var(--tl-accent); outline-offset:2px; }
 @keyframes pulse { 50% { background:var(--tl-ink); color:var(--tl-ink-invert); } }
 /* W · the carve: a pocket under the block, only as wide as its own years */
 .mkb { z-index:3; border-color:var(--tl-ink-2); white-space:nowrap; }
+/* "no need for stages, events and we coudl give some info about it in the left
+   menu": beside an opened block the rail says what it is, not how it is sorted */
+.r-info { z-index:1; padding:5px 10px 0 24px; overflow:hidden; }
+.r-info::before { content:""; position:absolute; left:14px; top:6px; bottom:8px; width:2px; border-radius:1px; background:var(--c); opacity:.7; }
+.r-info .ri-k { font:500 9.5px/12px var(--tl-font-mono); letter-spacing:.03em; color:var(--tl-ink-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.r-info .ri-t { margin-top:2px; font:400 11px/14px var(--tl-font-ui); color:var(--tl-ink-2); display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.r-info .mkb { margin-top:6px; }
 .mkb.pulse { animation:pulse 1s ease 2; }
 .carve-h { position:absolute; top:2px; height:16px; display:flex; gap:8px; align-items:center; white-space:nowrap; font:600 9.5px/1 var(--tl-font-mono); letter-spacing:.07em; text-transform:uppercase; color:var(--tl-ink-3); }
 .carve-h .btn { padding:1px 6px; font:500 10.5px/1.2 var(--tl-font-ui); letter-spacing:0; text-transform:none; }
@@ -376,12 +383,12 @@ put('nor-sw','With Sweden',1814,1905,'power'); put('nor-k2','Kingdom',1905,1950,
 put('nor-sb','Stamford Bridge',1066,null,'war'); put('nor-bd','Black Death in Bergen',1349,null,'society'); put('nor-co','Constitution',1814,null,'power'); put('nor-in','Independence',1905,null,'power');
 
 const KIDS = {
-  hab: { title:'Habsburg Monarchy', what:'lands · rulers · events', focus:[1480,1940], groups:[
+  hab: { title:'Habsburg Monarchy', what:'lands · rulers · events', kind:'dynasty', about:'Austria, Bohemia and Hungary under one house, until World War I.', focus:[1480,1940], groups:[
     { n:'Lands', items:['hab-at','hab-bh'] }, { n:'Rulers', items:['hab-f1','hab-r2','hab-l1','hab-mt','hab-j2','hab-fj'] },
     { n:'Events', items:['hab-wm','hab-vi','hab-48','hab-67'] } ] },
-  moz: { title:"Mozart's life", what:'places · travels · works', focus:[1740,1805], groups:[
+  moz: { title:"Mozart's life", what:'places · travels · works', kind:'composer', about:'Salzburg prodigy who toured Europe as a child; died in Vienna at 35.', focus:[1740,1805], groups:[
     { n:'Places', items:['moz-sa','moz-vi'] }, { n:'Travels', items:['moz-gt','moz-it','moz-pa'] }, { n:'Works', items:['moz-fi','moz-dg','moz-mf'] } ] },
-  nor: { title:'Norway', what:'stages · events', focus:FULL, groups:[
+  nor: { title:'Norway', what:'stages · events', kind:'kingdom', about:'In unions with Denmark, then Sweden; independent again in 1905.', focus:FULL, groups:[
     { n:'Stages', items:['nor-k1','nor-ka','nor-dn','nor-sw','nor-k2'] }, { n:'Events', items:['nor-sb','nor-bd','nor-co','nor-in'] } ] },
 };
 const OWN = { nor:['nor','nor-sb','nor-bd','nor-co','nor-in'], moz:['moz','moz-fi','moz-dg','moz-mf'] };
@@ -650,12 +657,19 @@ class Board {
        The children hang in a pocket under their block: same colour, attached to
        the block's left edge, only as wide as they need. No header row, no
        Collapse (the block's own arrow folds it), group names stay in the rail. */
+    const infoH = mk => 66 + (mk ? 24 : 0);
+    const infoRail = (id, yTop, h, mk) => {
+      const K = KIDS[id], it = I[id], yrs = it.e == null ? String(it.s) : `${it.s} – ${it.e >= FULL[1] ? 'today' : it.e}`;
+      return { k:'ri:' + id, cls:'r-info c-' + it.c, x:0, y:yTop, w:176, h,
+        html:`<div class="ri-k">${yrs} · ${esc(K.kind || '')}</div><div class="ri-t">${esc(K.about || K.what)}</div>` +
+          (mk ? `<button class="mini mkb${this.pulseMk ? ' pulse' : ''}" data-act="mklane" data-id="${id}">Make it a lane</button>` : '') };
+    };
     const kidBlock = (id, yy, asBand, lid) => {
       const K = KIDS[id], y0 = yy;
       let maxR = asBand ? X(I[id].e) : 0;
       if (asBand) yy += 4;
-      K.groups.forEach((g, gi) => {
-        const gy = yy, bars = g.items.filter(k => I[k].e != null), dots = g.items.filter(k => I[k].e == null);
+      K.groups.forEach(g => {
+        const bars = g.items.filter(k => I[k].e != null), dots = g.items.filter(k => I[k].e == null);
         if (bars.length) {
           const pk = pack(bars);
           for (const b of bars) {
@@ -665,15 +679,14 @@ class Board {
           yy += pk.n * KID_ROW;
         }
         if (dots.length) { const d = dotStack(dots, yy - 1, { lid }); yy += d.h; maxR = Math.max(maxR, d.right); }
-        rail.push({ k:'rs:' + id + ':' + gi, cls:'r-sub', x:0, y:gy, w:176, h:yy - gy, html: esc(g.n) });
       });
       yy += asBand ? 6 : 5;
+      const mk = asBand && P.drill === 'Z';
+      yy = Math.max(yy, y0 + infoH(mk));
+      rail.push(infoRail(id, y0, yy - y0, mk));
       if (asBand) {
         const it = I[id], x0 = X(it.s), x1 = Math.min(W + 8, maxR + 8);
         plot.push({ k:'band:' + id, cls:'band c-' + it.c, x:x0, y:y0 - 3, w:Math.max(40, x1 - x0), h:yy - y0 + 3 });
-        // Z: the promote button sits in the rail beside the first group name,
-        // where it never covers a child block at any zoom
-        if (P.drill === 'Z') rail.push({ k:'mk:' + id, tag:'button', cls:'mini mkb' + (this.pulseMk ? ' pulse' : ''), x:78, y:y0 + 3, w:94, h:18, data:{ act:'mklane', id }, html:'Make it a lane' });
       }
       return yy;
     };
@@ -686,7 +699,7 @@ class Board {
       const K = KIDS[id], it = I[id], kids = K.groups.flatMap(g => g.items);
       const bs = Math.min(it.s, ...kids.map(k => I[k].s));
       const be = Math.max(it.e, ...kids.map(k => I[k].e == null ? I[k].s : I[k].e));
-      let yy = yTop + 20;
+      let yy = yTop + 6;
       for (const g of K.groups) {
         const gb = g.items.filter(k => I[k].e != null), gd = g.items.filter(k => I[k].e == null);
         if (gb.length) {
@@ -697,10 +710,10 @@ class Board {
         if (gd.length) { yy += dotStack(gd, yy - 1, { lid }).h; }
         yy += 2;
       }
-      yy += 4;
-      const x0 = X(bs), x1 = X(be) + 8, hx = Math.max(6, -x0 + 6);
-      plot.push({ k:'carve:' + id, cls:'band carve c-' + it.c, x:x0, y:yTop, w:x1 - x0, h:yy - yTop,
-        html:`<div class="carve-h" style="left:${hx.toFixed(0)}px">${esc(K.what)}</div>` });
+      yy = Math.max(yy + 4, yTop + infoH(false));
+      rail.push(infoRail(id, yTop, yy - yTop, false));
+      const x0 = X(bs), x1 = X(be) + 8;
+      plot.push({ k:'carve:' + id, cls:'band carve c-' + it.c, x:x0, y:yTop, w:x1 - x0, h:yy - yTop });
       return { s:bs, e:be, y0:yTop, y1:yy + 3 };
     };
 
@@ -1048,7 +1061,7 @@ class Board {
     this.say(P.drill === 'X' ? `${t} opens right under its block: ${KIDS[id].what}. Only one thing is open at a time; its arrow folds it back.`
       : P.drill === 'W' ? `${I[id].n} stays put. Its ${KIDS[id].what} open under it, only across its own years; just the blocks in the way slid down.`
       : P.drill === 'Y' ? `${t} moves out into a lane of its own, under its old lane. A dashed outline marks where it was.`
-      : `${t} expands in place. “Make it a lane” is in the band if you want to keep it.`);
+      : `${t} expands in place. “Make it a lane” waits on the left, under its info, if you want to keep it.`);
     await this.wait(600, run);
     await this.reveal(id);
   }
