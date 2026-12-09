@@ -32,6 +32,7 @@ import { FOLD, roleWord } from './fold';
    boolean, because the canvas dims, it does not rank. */
 import { queryMatch } from './search';
 import { SelCard } from './selcard';
+import { Pins } from './pins';
 import {
   Layers, layerDef, layerDefs, layerIdFor, layerIdOfEvent, passesDetail, polityLvl,
   type Detail, type GNode,
@@ -2261,7 +2262,9 @@ export const TL = {
     const sc = this.scroller();
     const echo = !!sc && this._yEcho >= 0 && Math.abs(sc.scrollTop - this._yEcho) < 0.5;
     this._yEcho = -1;
-    if (!echo && this.hoverX !== null) this.render();
+    // A PINNED BLOCK RIDES THE WINDOW TOO (see drawDock), so a scroll with a pin
+    // on the board is a repaint even when the pointer is not over the plot.
+    if (!echo && (this.hoverX !== null || Pins.list.length)) this.render();
     SelCard.reanchor();
   },
   /** Register another projection of this state (vertical.ts). Repainted by paint(). */
@@ -2312,6 +2315,98 @@ export const TL = {
     if (d >= R) return alpha;
     const lo = alpha * Math.max(s, EDGE_A);
     return lo + (alpha - lo) * clamp(d / R, 0, 1);
+  },
+
+  /* ══ THE PIN DOCK — "it would stay in place somehow (sticky at the edge)" ══
+     The founder: "Make it possible to pin one block - e.g. wolfgang amadeus,
+     when i click it from timeline and when i scroll up on the timeline it would
+     stay in place somehow (sticky at the edge)" — so that, scrolling and
+     zooming, he can still "see what existed in world at the same time".
+
+     STICKY IN Y, NOT IN X. The whole point is comparison against the one time
+     axis, so the docked copy is drawn through this.x() exactly like the real
+     block: it pans and zooms with everything else, frame for frame. Only its
+     ROW is taken out of the sheet and held to the window's edge — the top edge
+     when the real block has scrolled up out of sight, the bottom edge when it is
+     below the fold. While the real block is on screen there is no dock at all;
+     the block itself is the pin, wearing a dashed ring in its own hue.
+
+     WHY IT IS PAINTED HERE AND NOT AS DOM. The rail and the year pill already
+     solve "pinned to the window, drawn on the sheet", and the answer was to
+     paint at the scroll offset — a DOM strip would need its own copy of x(), its
+     own theme and its own idea of which frame it was on. So the dock is painted
+     on the sheet at the scroll offset, AFTER the Y anchor has made its write (the
+     window is only known then), and onScroll repaints while a pin exists. It
+     hit-tests through the same boxes as everything else, pushed LAST so it wins
+     over the marks it covers.
+
+     NOT IN THE LAYOUT IS NOT GONE. A pin carries its own span (pins.ts), so a
+     block that is culled — panned out of the latched window, under this rung's
+     tier, its lane removed — still docks (at the top), with its dates, and an
+     arrow when the bar itself is off the side of the plot. */
+  drawDock(ctx: CanvasRenderingContext2D, T: any, cw: number, H: number, G: number, Wp: number) {
+    const pins = Pins.list;
+    if (!pins.length) return;
+    const st = this.scrollState();
+    const vt = st.view ? st.top : 0;
+    const vb = st.view ? Math.min(H, st.top + st.view) : H;
+    const DH = 26, BOT_PAD = 30;                    // the bottom 30px are the cursor pill's
+    const topEdge = Math.max(vt, AXIS_TOP + 1);
+    let nTop = 0, nBot = 0;
+    for (const p of pins) {
+      const real = this.boxes.find(bx => bx.id === p.id && (bx.kind === 'spread' || bx.kind === 'ev'));
+      let side: 'top' | 'bot' | null = null;
+      if (!real) side = 'top';
+      else if (real.y + real.h < topEdge + 6 + nTop * DH) side = 'top';
+      else if (real.y > vb - BOT_PAD - 6 - nBot * DH) side = 'bot';
+      const col = catColor(p.cat, T);
+      if (!side) {
+        ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.setLineDash([3, 2]);
+        ctx.beginPath(); ctx.roundRect(real.x - 1, real.y - 1, real.w + 2, real.h + 2, 4); ctx.stroke();
+        ctx.restore();
+        continue;
+      }
+      const y = side === 'top' ? topEdge + nTop++ * DH : vb - BOT_PAD - ++nBot * DH;
+      ctx.save();
+      // the strip: the page's own ground, nearly opaque, with a rule on the sheet side
+      ctx.globalAlpha = 0.95; ctx.fillStyle = T.panel; ctx.fillRect(0, y, cw, DH); ctx.globalAlpha = 1;
+      ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.beginPath();
+      const ry = side === 'top' ? Math.round(y + DH) - .5 : Math.round(y) + .5;
+      ctx.moveTo(0, ry); ctx.lineTo(cw, ry); ctx.stroke();
+      // the bar, through the ONE time axis, clipped to the plot
+      const x0 = this.x(p.start, G, Wp), x1 = this.x(Math.max(p.end, p.start), G, Wp);
+      ctx.save(); ctx.beginPath(); ctx.rect(G, y, cw - G, DH); ctx.clip();
+      if (p.end > p.start) this.drawSpread(ctx, x0, Math.max(x1, x0 + 2), y + DH / 2, 12, col, 0.9, 0.85);
+      else { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x0, y + DH / 2, 4, 0, 7); ctx.fill(); }
+      ctx.restore();
+      // the name pill — at the bar's start when that is on screen, else at the edge
+      const dates = p.end > p.start ? `${fmtBig(p.start)} – ${fmtY(p.end)}` : fmtBig(p.start);
+      const pre = x1 < G ? '◂ ' : '', post = x0 > cw ? ' ▸' : '';
+      const nameF = fontUI(11, 600), dateF = fontMono(10);
+      ctx.font = nameF;
+      const name = pre + ellipsize(ctx, p.name, 220, nameF) + post;
+      const nw = ctx.measureText(name).width;
+      ctx.font = dateF; const dw = ctx.measureText(dates).width;
+      const XW = 18, pw = 8 + nw + 8 + dw + 6 + XW;
+      const px = clamp(x0, G + 4, Math.max(G + 4, cw - pw - 20));
+      const py = y + 4, ph = DH - 8;
+      ctx.fillStyle = T.panel; ctx.strokeStyle = col; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.roundRect(px, py, pw, ph, ph / 2); ctx.fill(); ctx.stroke();
+      ctx.textAlign = 'left'; ctx.fillStyle = T.ink; ctx.font = nameF;
+      ctx.fillText(name, px + 8, py + ph / 2 + 4);
+      ctx.fillStyle = T.ink2; ctx.font = dateF;
+      ctx.fillText(dates, px + 8 + nw + 8, py + ph / 2 + 3.5);
+      // ✕ — unpin
+      const xx = px + pw - XW / 2 - 3, xy = py + ph / 2;
+      ctx.strokeStyle = T.ink2; ctx.lineWidth = 1.3; ctx.beginPath();
+      ctx.moveTo(xx - 3.5, xy - 3.5); ctx.lineTo(xx + 3.5, xy + 3.5);
+      ctx.moveTo(xx + 3.5, xy - 3.5); ctx.lineTo(xx - 3.5, xy + 3.5); ctx.stroke();
+      ctx.restore();
+      // LAST IN, FIRST HIT: the strip over whatever it covers, the ✕ over the strip.
+      // isMatch so a live search's match-first rule cannot reach under the dock.
+      this.boxes.push({ x: 0, y, w: cw, h: DH, kind: 'pin', id: p.id, pin: p, isMatch: true });
+      this.boxes.push({ x: px + pw - XW - 6, y: py - 2, w: XW + 6, h: ph + 4, kind: 'unpin', id: p.id, pin: p, isMatch: true });
+    }
   },
 
   render() {
@@ -2714,6 +2809,9 @@ export const TL = {
     // the finished one. Before the panel is placed, scrollHeight is a stale answer
     // and every correction taken from it would be one frame behind.
     this.applyYAnchor(lay);
+    // …and the PIN DOCK, after the anchor and for the same reason: it is pinned to
+    // the WINDOW, and the window is only known once the anchor has had its write.
+    this.drawDock(ctx, T, cw, H, G, Wp);
     // …and the rail, which measures the finished sheet against the window
     this.updateRail();
     // THE FOLLOWER'S ONLY CLOCK. layout() reports `anim` while any drawn height is
@@ -2818,7 +2916,9 @@ export const TL = {
   /** Where a selected id is on screen right now, or null if it is not drawn. */
   anchorOf(id: string): DOMRect | null {
     if (!this.cv || !this.cv.clientWidth) return null;
-    const b = this.boxes.find(bx => bx.id === id);
+    // the dock's own boxes carry the pin's id too — they are a copy, not the mark,
+    // and "is it drawn?" (Lab's landing test) must not be answered by the copy
+    const b = this.boxes.find(bx => bx.id === id && bx.kind !== 'pin' && bx.kind !== 'unpin');
     return b ? this.rectOf(b) : null;
   },
 
@@ -2881,6 +2981,9 @@ export const TL = {
     if (!this._storesBound) {
       this._storesBound = true;
       TimeStore.subscribe(() => this.paint());
+      // a pin added or let go — from the card, or from the dock's own ✕
+      Pins.load();
+      Pins.subscribe(() => this.render());
       SelStore.subscribe(() => {
         this.paint();
         renderRelatedPanel($('#tlRelPanel'), SelStore.id);
@@ -3027,6 +3130,14 @@ export const TL = {
       if (e.pointerType !== 'mouse') return;
       const b = this.hitAt(mx, my);
       this.render();
+      if (b && (b.kind === 'pin' || b.kind === 'unpin')) {
+        const pn = b.pin;
+        showTip(e.clientX, e.clientY, b.kind === 'unpin'
+          ? `<div class=t>${pn.name}</div><div class=m>Unpin — let it scroll away with its lane again.</div>`
+          : `<div class=t>${pn.name}</div><div class=m>${fmtBig(pn.start)}${pn.end > pn.start ? ' – ' + fmtY(pn.end) : ''} · pinned</div>` +
+            `<div class=m>Click to go back to it in its lane.</div>`);
+        cv.style.cursor = 'pointer'; return;
+      }
       if (b && b.kind === 'more') {
         showTip(e.clientX, e.clientY, b.exp
           ? `<div class=t>${b.band}</div><div class=m>Collapse this lane back to its row cap.</div>`
@@ -3065,6 +3176,16 @@ export const TL = {
         return;
       }
       const b = this.hitAt(mx, my, pad);
+      // THE DOCK. ✕ lets the pin go; anywhere else on the strip goes back to the
+      // real block — the same landing as the card's Timeline cell, which reveals
+      // its lane if it has to, frames it, scrolls it into the window and selects it.
+      if (b && b.kind === 'unpin') { hideTip(); Pins.remove(b.id); this.render(); return; }
+      if (b && b.kind === 'pin') {
+        hideTip();
+        const w = SelCard.wiring;
+        if (w) w.showOnTimeline(b.id); else SelCard.select(b.id, null);
+        return;
+      }
       if (b && b.kind === 'more') {                    // open (or close) the lane — never zoom
         if (b.lane) {
           if (this.expanded.has(b.lane)) this.expanded.delete(b.lane); else this.expanded.add(b.lane);

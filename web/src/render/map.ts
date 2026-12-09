@@ -12,6 +12,7 @@ import {
 } from './gesture';
 import { SelCard } from './selcard';
 import { describe, featureLabel, polityForFeature, registerSubject, territoryAt } from './subject';
+import { Pins } from './pins';
 
 /* =============================================================================
    THE ATLAS TINT — why 1492 was a soup, and what it is now.
@@ -295,6 +296,19 @@ export const WorldMap = {
       for (const { f, p } of paths) if (onSel(f)) ctx.stroke(p);
       ctx.lineWidth = 0.7 / (this.k * s0);
     }
+    // A PIN SURVIVES THE VIEW SWITCH. The selection is the one thing the map dims
+    // the world for; a pin (pins.ts) is the thing the reader is measuring everything
+    // else against, so it does not dim anything — it keeps a dashed outline in ink
+    // wherever this snapshot draws its territory, selected or not.
+    for (const pid of Pins.ids()) {
+      const pol = describe(pid)?.polity;
+      const at = pol ? territoryAt(pol, y) : null;
+      if (!at || !at.size) continue;
+      ctx.globalAlpha = 1; ctx.strokeStyle = T.ink;
+      ctx.lineWidth = 1.4 / (this.k * s0); ctx.setLineDash([4 / (this.k * s0), 3 / (this.k * s0)]);
+      for (const { f, p } of paths) if (at.has(f.sov) || at.has(f.name)) ctx.stroke(p);
+      ctx.setLineDash([]); ctx.lineWidth = 0.7 / (this.k * s0);
+    }
     ctx.globalAlpha = 1;
     this.labels(ctx, paths, dim, T);
     ctx.restore(); ctx.textAlign = 'left';
@@ -436,6 +450,7 @@ export const WorldMap = {
     // SelStore is global, so the map has to answer it too — this is what makes
     // a selection made on the timeline still mean something over here.
     SelStore.subscribe(() => this.render());
+    Pins.subscribe(() => this.render());          // a pin toggled from the card while on the map
     // TimeStore FIRST, then render. render() paints #yearLabel from the global
     // year, so setting it afterwards left the label one gesture behind: drag to
     // 1815 and the map drew 1815 under a headline still reading 184. The store
