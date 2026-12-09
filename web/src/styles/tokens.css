@@ -203,6 +203,9 @@
   --tl-shadow-panel: 0 1px 2px rgba(18, 24, 26, 0.05), 0 8px 24px -10px rgba(18, 24, 26, 0.20);
   --tl-shadow-pop:   0 2px 4px rgba(18, 24, 26, 0.06), 0 16px 40px -12px rgba(18, 24, 26, 0.28);
   --tl-shadow-sheet: 0 -2px 24px -8px rgba(18, 24, 26, 0.22);
+  /* the selection card: three soft layers — contact, near, far — so it reads
+     lifted without a hard edge (feat/select, Dec 2026) */
+  --tl-shadow-card:  0 0 0 1px rgba(18, 24, 26, 0.04), 0 2px 6px -1px rgba(18, 24, 26, 0.07), 0 18px 44px -14px rgba(18, 24, 26, 0.26);
   --tl-shadow-none:  none;
 
   /* ── Layout ────────────────────────────────────────────────────────────── */
@@ -303,6 +306,7 @@
     --tl-shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.5), 0 10px 28px -10px rgba(0, 0, 0, 0.7);
     --tl-shadow-pop:   0 2px 6px rgba(0, 0, 0, 0.55), 0 20px 48px -14px rgba(0, 0, 0, 0.8);
     --tl-shadow-sheet: 0 -2px 28px -8px rgba(0, 0, 0, 0.7);
+    --tl-shadow-card:  0 0 0 1px rgba(0, 0, 0, 0.35), 0 2px 8px -1px rgba(0, 0, 0, 0.45), 0 22px 52px -14px rgba(0, 0, 0, 0.75);
   }
 }
 
@@ -362,6 +366,7 @@
   --tl-shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.5), 0 10px 28px -10px rgba(0, 0, 0, 0.7);
   --tl-shadow-pop:   0 2px 6px rgba(0, 0, 0, 0.55), 0 20px 48px -14px rgba(0, 0, 0, 0.8);
   --tl-shadow-sheet: 0 -2px 28px -8px rgba(0, 0, 0, 0.7);
+  --tl-shadow-card:  0 0 0 1px rgba(0, 0, 0, 0.35), 0 2px 8px -1px rgba(0, 0, 0, 0.45), 0 22px 52px -14px rgba(0, 0, 0, 0.75);
 }
 
 /* ── Touch targets follow the pointer, not the width ─────────────────────── */
