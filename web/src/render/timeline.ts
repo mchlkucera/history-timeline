@@ -2379,16 +2379,20 @@ export const TL = {
       if (p.end > p.start) this.drawSpread(ctx, x0, Math.max(x1, x0 + 2), y + DH / 2, 12, col, 0.9, 0.85);
       else { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x0, y + DH / 2, 4, 0, 7); ctx.fill(); }
       ctx.restore();
-      // the name pill — at the bar's start when that is on screen, else at the edge
+      // the name pill — BESIDE the bar, never on it, so the span stays readable
+      // against the axis: left of its start when there is room, else right of its
+      // end, else (a bar wider than the window) parked at the plot's left edge
       const dates = p.end > p.start ? `${fmtBig(p.start)} – ${fmtY(p.end)}` : fmtBig(p.start);
       const pre = x1 < G ? '◂ ' : '', post = x0 > cw ? ' ▸' : '';
       const nameF = fontUI(11, 600), dateF = fontMono(10);
       ctx.font = nameF;
-      const name = pre + ellipsize(ctx, p.name, 220, nameF) + post;
+      const name = pre + ellipsize(ctx, p.name, 170, nameF) + post;
       const nw = ctx.measureText(name).width;
       ctx.font = dateF; const dw = ctx.measureText(dates).width;
       const XW = 18, pw = 8 + nw + 8 + dw + 6 + XW;
-      const px = clamp(x0, G + 4, Math.max(G + 4, cw - pw - 20));
+      const px = x0 - pw - 6 >= G + 4 ? x0 - pw - 6
+        : x1 + 6 + pw <= cw - 20 ? x1 + 6
+          : clamp(x0, G + 4, Math.max(G + 4, cw - pw - 20));
       const py = y + 4, ph = DH - 8;
       ctx.fillStyle = T.panel; ctx.strokeStyle = col; ctx.lineWidth = 1.2;
       ctx.beginPath(); ctx.roundRect(px, py, pw, ph, ph / 2); ctx.fill(); ctx.stroke();
@@ -2401,6 +2405,13 @@ export const TL = {
       ctx.strokeStyle = T.ink2; ctx.lineWidth = 1.3; ctx.beginPath();
       ctx.moveTo(xx - 3.5, xy - 3.5); ctx.lineTo(xx + 3.5, xy + 3.5);
       ctx.moveTo(xx + 3.5, xy - 3.5); ctx.lineTo(xx - 3.5, xy + 3.5); ctx.stroke();
+      // …and the span ONCE MORE as a 3px rule along the dock's sheet-side edge,
+      // over the pill. On a narrow window the pill has nowhere to go but onto the
+      // bar, and the span against the axis is the one thing the dock is FOR.
+      ctx.save(); ctx.beginPath(); ctx.rect(G, y, cw - G, DH); ctx.clip();
+      ctx.fillStyle = col;
+      ctx.fillRect(x0, side === 'top' ? y + DH - 4 : y + 1, Math.max(x1 - x0, 3), 3);
+      ctx.restore();
       ctx.restore();
       // LAST IN, FIRST HIT: the strip over whatever it covers, the ✕ over the strip.
       // isMatch so a live search's match-first rule cannot reach under the dock.
