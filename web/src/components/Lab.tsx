@@ -35,6 +35,7 @@ import { LayerPanel } from '@/render/layerpanel';
 import { VT } from '@/render/vertical';
 import { Flow, initFlow } from '@/render/flow';
 import { Cube } from '@/render/cube';
+import { Globe } from '@/render/globe';
 import { beliefSystemOf, braidHome, BRAID_IDS, Braids, initBraid } from '@/render/braid';
 import { Horizon } from '@/render/horizon';
 import { Pop, loadPopulation } from '@/render/population';
@@ -59,7 +60,7 @@ const RAIL_FLOOR = -3000, RAIL_CEIL = 2060;
 // reached by typing, or by ⌘K — is load-bearing rather than a nicety.
 
 type ViewId =
-  | 'map' | 'pop' | 'horizon'
+  | 'map' | 'pop' | 'horizon' | 'globe'
   | 'vertical' | 'zoom'
   | 'flow' | 'braid' | 'ideology'
   | 'conn' | 'cube' | 'concepts';
@@ -74,7 +75,7 @@ type RailMode = 'live' | 'span' | 'legend' | 'off';
 // and a bare URL land.
 const GROUPS: { id: string; label: string; members: ViewId[] }[] = [
   { id: 'g-time', label: 'Timeline', members: ['vertical', 'zoom'] },
-  { id: 'g-map', label: 'Map', members: ['map', 'pop', 'horizon'] },
+  { id: 'g-map', label: 'Map', members: ['map', 'pop', 'horizon', 'globe'] },
   // EMPIRES · BELIEFS · IDEOLOGIES. "I think it should be Empires/Beliefs/
   // Ideologies." The two belief corpora used to be one member of this seg with
   // a preset chip inside its own panel — a view that offered to become another
@@ -161,6 +162,15 @@ const VIEWS: Record<ViewId, ViewMeta> = {
     gist: 'Not what happened — what a person standing here could have known yet.',
     meta: 'news at the speed of a horse',
   },
+  // DEEP TIME. "Make the map go all the way to the joined continent a long
+  // long time ago … going all the way to formation of the earth." A globe,
+  // because what happened to the continents is that they moved over a sphere.
+  // rail 'off': it carries its own 4.5-billion-year scrubber (render/globe.ts).
+  globe: {
+    seg: 'Deep time', name: 'Deep time globe', rail: 'off',
+    gist: 'The Earth as a globe from today back through Pangaea to its molten formation.',
+    meta: 'coastlines to 1 Ga · WebGL',
+  },
   vertical: {
     seg: 'Vertical', name: 'Vertical timeline', rail: 'span',
     gist: 'Time runs down, past at top. Bands become columns; a label gets a full line, not a gap.',
@@ -207,7 +217,7 @@ const VIEWS: Record<ViewId, ViewMeta> = {
   },
 };
 
-const ORDER: ViewId[] = ['zoom', 'vertical', 'map', 'pop', 'horizon', 'flow', 'braid', 'ideology', 'conn', 'cube', 'concepts'];
+const ORDER: ViewId[] = ['zoom', 'vertical', 'map', 'pop', 'horizon', 'globe', 'flow', 'braid', 'ideology', 'conn', 'cube', 'concepts'];
 
 /* A VIEW IS A HAYSTACK TOO. The three kinds of row in the dropdown used to be
    matched three different ways; they are all queryMatch() now, so "usa" cannot
@@ -296,6 +306,10 @@ const NOTES: Record<ViewId, Notes> = {
   horizon: {
     body: <p>Not what happened &mdash; what word had reached you yet. The rings are how far news had travelled after a week, a month, six months. <strong>Pick a city and a year.</strong></p>,
   },
+  globe: {
+    body: <p>The Earth before history: continents drifting back through Pangaea to a molten world. <strong>Drag the scrubber</strong> through 4.5 billion years; drag the globe to turn it.</p>,
+    src: <>Coastlines: Merdith et al. 2021 via GPlates Web Service (EarthByte), CC BY 4.0. Before 1 billion years the land is illustrative.</>,
+  },
   vertical: {
     body: <p>The same timeline read downward, past at the top, so every mark has a full line for its name. <strong>Drag it like a map</strong> &mdash; through time, and across the world.</p>,
   },
@@ -333,7 +347,7 @@ function boot() {
   // LayerPanel.init() goes between the two timeline projections: it needs TL's
   // canvas bound (it subscribes to TL.onLayout) and VT reads the layer model
   // through TL, so the model has to be loaded before VT's first render.
-  WorldMap.init(); TL.init(); LayerPanel.init(); VT.init(); initFlow(); Cube.init(); initBraid(); Horizon.init(); Pop.init(); buildGallery();
+  WorldMap.init(); TL.init(); LayerPanel.init(); VT.init(); initFlow(); Cube.init(); Globe.init(); initBraid(); Horizon.init(); Pop.init(); buildGallery();
   initConn();
   WorldMap.render();
   // diagnostic handle for acceptance probes and console debugging — reads only
@@ -367,7 +381,7 @@ function sizeRenderers() {
   const s = document.getElementById('stage');
   const W = s ? s.clientWidth : 0;
   const geoH = Math.max(300, Math.min(H, Math.round(W * 403 / 1000)));
-  Flow.H = H; Cube.H = H;
+  Flow.H = H; Cube.H = H; Globe.H = H;
   for (const id of BRAID_IDS) Braids[id].H = H;
   TL.HMAX = H;                     // the lane-trim budget, not a fixed height
   // Below 760px every panel becomes a bottom SHEET fixed over the canvas
@@ -421,13 +435,14 @@ function renderTab(v: ViewId) {
     // hides seventeen sheets when it is on: switching it on to honour a moment
     // nobody pointed at here would throw away the view's whole proposition.
     case 'cube': Cube.render(); break;
+    case 'globe': Globe.render(); break;
     case 'concepts': break;                       // no canvas
   }
 }
 
 const rerenderAll = () => {
   sizeRenderers();
-  WorldMap.render(); TL.render(); VT.render(); Flow.render(); Cube.render(); Horizon.render(); Pop.render();
+  WorldMap.render(); TL.render(); VT.render(); Flow.render(); Cube.render(); Globe.render(); Horizon.render(); Pop.render();
   for (const id of BRAID_IDS) Braids[id].render();
   Conn.dirty = true; Conn.render();
 };
@@ -3447,6 +3462,11 @@ export default function Lab() {
               </div>
               <div className="tl-cube-busy" id="cubeBusy" role="status" hidden />
             </div>
+          </section>
+
+          {/* ── Map · Deep time — render/globe.ts builds everything inside ──── */}
+          <section {...sect('globe')}>
+            <div className="tl-canvasbox tl-canvasbox--gl" id="globeBox" />
           </section>
 
           {/* ── Concepts — documentation about the tool ───────────────────── */}
