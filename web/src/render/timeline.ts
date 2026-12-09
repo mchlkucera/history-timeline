@@ -70,7 +70,7 @@ interface LSpread { it: SpreadItem; row: number; x0: number; x1: number; lodA: n
    labels bit-frozen between rungs while the dots slide under the wheel. */
 interface LEvent {
   ev: any[]; id: string; x0: number; xp: number; row: number; lodA: number;
-  mode: 'right' | 'left' | 'none'; labelW: number; text: string; font: string; dx: number;
+  mode: 'above' | 'right' | 'left' | 'none'; labelW: number; text: string; font: string; dx: number;
   isMatch: boolean;
 }
 interface LaneLayout {
@@ -573,6 +573,188 @@ interface LabMark {
 /** …and what the planner decided. `x` is the left of the text, `w` its width. */
 interface LabPlan { mode: 'in' | 'right' | 'left' | 'none'; text: string; font: string; x: number; w: number }
 const NO_LAB: LabPlan = { mode: 'none', text: '', font: '', x: 0, w: 0 };
+
+/* ══ §5 · A POINT EVENT IS A MOMENT ON A TIME AXIS, NOT A BULLET ══════════════
+
+   The owner, looking at a coloured dot with its name to its right: "im not sure
+   if this dot on left text on right is the right approach". He was right to be
+   unsure. A dot-and-caption is how a LIST draws an item; what the strip draws is
+   a YEAR, and a year is a position on the axis, not the start of a line of text.
+
+   So the mark is a short vertical TICK (≈2×9px, rounded, in the category colour)
+   standing on the strip's BASELINE exactly at the year — every tick of a lane on
+   one line, the way a ruler carries its graduations — and its name sits ABOVE
+   it, centred on it. The strip's rows are no longer rows of dots; they are LABEL
+   TIERS: tier 0 sits right on top of the ticks, and a name that collides with
+   one already placed steps up a tier and hangs from a hairline LEADER.
+
+   THE LEADER RULE. A leader drops from its name through every tier below it, so
+   it may not pass through a name in those tiers — a hairline running through a
+   word reads as a strike-through, and then nobody can tell whose tick it is.
+   Placing a name therefore claims its own span in its tier AND a 2px column at
+   its tick in every tier under it, and later names keep clear of both.
+
+   A NAME MAY SLIDE ALONG ITS TICK, NEVER OFF IT. Centred is the first choice,
+   but a centred name in a crowd lies over its neighbours' ticks, and a tick
+   under a name can never send its own leader up past it — three moments within
+   a few years would leave two of them anonymous. So a name may also START at
+   its tick (the tick under its first letters) or END at it, and it prefers
+   whichever of the three covers no tick still waiting for a name. Placed right
+   to left within a level, that turns a cluster into a staircase: the latest
+   name nearest the baseline, each earlier one a tier up, every leader clear.
+   At the plot's very edge a name sits beside its tick instead.
+
+   WHAT IS KEPT FROM THE OLD STRIP, rule for rule:
+     · IMPORTANCE ORDER — names are placed by level first, so the contest for the
+       low tiers and for the space is settled by rank before geometry, exactly
+       as planLabels settles a bar row.
+     · LEVEL 1–2 NEVER GO SILENT (ND_LVL) — a top-tier name that finds no room
+       tries again one size down. And because names are placed by rank, the only
+       names that can still block one are of its own rank or higher — the same
+       structural guarantee, and the same one exception, planLabels documents.
+       (A leader allowed to pass BEHIND a lower name was tried as a last resort
+       and taken out: at the whole-history zoom it left names floating with no
+       visible line to their tick, which is worse than the name waiting a rung.)
+     · A NAME IS SPENT BEFORE A MARK — a lower-level name with no tier keeps its
+       tick and loses only the word; zoom on and the gaps widen back out.
+     · "+N MORE" — only a nameless tick that lands on another tick's pixel column
+       is dropped to the count: that is two marks at one pixel.
+     · NEVER HALF A NAME — the painter re-tests the live frame (see render).
+
+   Exported, with the three painters below it, so the expand pocket draws its
+   child events with the same grammar instead of a second copy of it. */
+const TICK_W = 2;           // the tick's width, px
+const TICK_H = 9;           // …and its height at pitch 1
+const TICK_LIFT = 3;        // tick top → the tier-0 name's baseline
+const TICK_SIDE = 5;        // tick → text, when a name sits BESIDE its tick at an edge
+const TICK_IN = 6;          // a name that starts/ends at its tick overhangs it by this
+const TICK_SAME = 3;        // two ticks closer than this share a pixel column
+const EV_LAB_PAD = 8;       // clear air between two names in one tier
+const EV_LEAD_PAD = 3;      // …and between a name and a leader passing its tier
+
+/** A point event as the packer sees it: a latched x, a rank, a name. */
+export interface EvPackItem { xp: number; lvl: number; name: string }
+/** …and where it went. `x` is the left of the text in the packer's (latched) space. */
+export interface EvPackSlot {
+  row: number;                                  // the label tier (0 = right above the ticks)
+  side: 'above' | 'right' | 'left' | 'none';    // above its tick / beside it at an edge / no name
+  x: number; w: number; text: string; font: string;
+  drop: boolean;                                // true ⇒ goes to "+N more"
+}
+const EV_DROP: EvPackSlot = { row: 0, side: 'none', x: 0, w: 0, text: '', font: '', drop: true };
+
+/**
+ * Pack point events into label tiers over one shared baseline (§5 above).
+ * `items` is not mutated; ctx.font is (the caller resets it before drawing).
+ * Returns one slot per item, in input order, and how many tiers hold a name.
+ */
+export function packEventTiers(ctx: CanvasRenderingContext2D, items: EvPackItem[],
+  G: number, right: number, font: string, fontS: string, maxTiers: number): { slots: EvPackSlot[]; tiers: number } {
+  const n = items.length;
+  const slots: EvPackSlot[] = new Array(n);
+  const claims: number[][] = [];                 // per tier: flat [a0, b0, a1, b1, …]
+  const ticks: number[] = [];
+  const placed = new Uint8Array(n);
+  // the ticks in x order, for "does this span lie over a tick still waiting?"
+  const byX: number[] = [];
+  for (let i = 0; i < n; i++) byX.push(i);
+  byX.sort((p, q) => items[p].xp - items[q].xp);
+  let tiers = 0;
+  const free = (r: number, a: number, b: number) => {
+    const c = claims[r]; if (!c) return true;
+    for (let k = 0; k < c.length; k += 2) if (a < c[k + 1] && b > c[k]) return false;
+    return true;
+  };
+  const claim = (r: number, a: number, b: number) => { (claims[r] || (claims[r] = [])).push(a, b); };
+  const waitingUnder = (self: number, a: number, b: number) => {
+    let lo = 0, hi = n, cnt = 0;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (items[byX[m]].xp < a) lo = m + 1; else hi = m; }
+    for (let k = lo; k < n && items[byX[k]].xp <= b; k++) if (byX[k] !== self && !placed[byX[k]]) cnt++;
+    return cnt;
+  };
+  // the three anchors, in order of preference (see the note above)
+  const cx: number[] = [0, 0, 0];
+  const cs: EvPackSlot['side'][] = ['above', 'above', 'above'];
+  /** `polite`: only a position that lies over no tick still waiting for its
+   *  name. Otherwise the free position at the lowest tier that covers FEWEST. */
+  const fit = (i: number, f: string, polite: boolean) => {
+    const it = items[i];
+    ctx.font = f;
+    const w = textW(ctx, it.name, f);
+    let nc = 0;
+    const add = (x: number, side: EvPackSlot['side']) => {
+      if (x >= G + 2 && x + w <= right) { cx[nc] = x; cs[nc] = side; nc++; }
+    };
+    add(it.xp - w / 2, 'above');
+    add(it.xp - TICK_IN, 'above');
+    add(it.xp + TICK_IN - w, 'above');
+    if (!nc) {                                   // only at the plot's very edges
+      if (it.xp - TICK_IN < G + 2) add(it.xp + TICK_SIDE, 'right');
+      else add(it.xp - TICK_SIDE - w, 'left');
+    }
+    for (let r = 0; r < maxTiers; r++) {
+      // the leader rule: once a lower tier has a name over this tick, no tier
+      // above it can be reached either
+      if (r > 0 && !free(r - 1, it.xp - EV_LEAD_PAD, it.xp + EV_LEAD_PAD)) return false;
+      let best = -1, bestN = Infinity;
+      for (let c = 0; c < nc; c++) {
+        const x = cx[c];
+        if (!free(r, x - EV_LAB_PAD, x + w + EV_LAB_PAD)) continue;
+        const cnt = waitingUnder(i, x - 2, x + w + 2);
+        if (cnt < bestN) { best = c; bestN = cnt; if (!cnt) break; }
+      }
+      if (best < 0 || (polite && bestN > 0)) continue;
+      const x = cx[best];
+      claim(r, x, x + w);
+      for (let k = 0; k < r; k++) claim(k, it.xp - 1, it.xp + 1);   // the leader's column
+      slots[i] = { row: r, side: cs[best], x, w, text: it.name, font: f, drop: false };
+      if (r + 1 > tiers) tiers = r + 1;
+      return true;
+    }
+    return false;
+  };
+  // rank first; within a rank RIGHT TO LEFT, which is what makes the staircase
+  const order = byX.slice().reverse();
+  order.sort((p, q) => items[p].lvl - items[q].lvl || items[q].xp - items[p].xp);
+  for (const i of order) {
+    const it = items[i], nd = it.lvl <= ND_LVL;
+    let ok = fit(i, font, true) || fit(i, font, false);
+    if (!ok && nd) ok = fit(i, fontS, true) || fit(i, fontS, false);
+    if (!ok) {
+      let same = false;
+      for (const t of ticks) if (Math.abs(t - it.xp) < TICK_SAME) { same = true; break; }
+      slots[i] = same ? EV_DROP : { row: 0, side: 'none', x: it.xp, w: 0, text: '', font, drop: false };
+    }
+    placed[i] = 1;
+    if (!slots[i].drop) ticks.push(it.xp);
+  }
+  return { slots, tiers };
+}
+
+/** The tick: TICK_W wide, `h` tall, standing on `base` at `x`. Sets globalAlpha. */
+export function paintEvTick(ctx: CanvasRenderingContext2D, x: number, base: number, h: number,
+  color: string, a: number) {
+  ctx.globalAlpha = a; ctx.fillStyle = color;
+  ctx.beginPath(); ctx.roundRect(x - TICK_W / 2, base - h, TICK_W, h, TICK_W / 2); ctx.fill();
+}
+/** The hairline leader from a stepped-up name down to its tick's top. */
+export function paintEvLeader(ctx: CanvasRenderingContext2D, x: number, yTop: number, yBot: number,
+  color: string, a: number) {
+  if (yBot - yTop < 1) return;
+  const px = Math.round(x) + 0.5;
+  ctx.globalAlpha = a; ctx.strokeStyle = color; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(px, yTop); ctx.lineTo(px, yBot); ctx.stroke();
+}
+/** The name, left-aligned at `x` on baseline `y`. */
+export function paintEvLabel(ctx: CanvasRenderingContext2D, text: string, font: string,
+  x: number, y: number, ink: string, a: number) {
+  ctx.globalAlpha = a; ctx.font = font; ctx.fillStyle = ink; ctx.fillText(text, x, y);
+}
+/** The tick's height at a drawn pitch and a row growth `g` (0..1). */
+export const evTickH = (pD: number, g: number) => TICK_H * Math.min(pD, 1.3) * g;
+/** The baseline of a name in the tier that starts `tierOff` px above the strip's
+ *  baseline `base`, over ticks `tickH` tall. */
+export const evNameY = (base: number, tierOff: number, tickH: number) => base - tierOff - tickH - TICK_LIFT;
 
 export const TL = {
   cv: null as unknown as HTMLCanvasElement, d0: -3000, d1: 2026,
@@ -1457,95 +1639,43 @@ export const TL = {
           xp: this.xLatch(tv(ev[0]), G, Wp),        // LATCHED — everything the packing decides
         });
       }
-      /* ── THE PACKING, AND WHY NOTHING FALLS OUT OF IT ANY MORE ────────────
-         The table used to be a FIXED number of rows — the rung's `ev` — and a dot
-         that found no free row in it was dropped into "+N more". That is the same
-         disappearance the row budget used to cause, arriving by a different door,
-         and it is the one the ladder makes WORSE the further in you go: a label's
-         width is a function of the rung's font, so at a fixed window the same dots
-         claim more and more x as the reader zooms in, and one by one they stop
-         fitting. Measured on the corpus, that alone deleted 44 dots on the way in.
+      /* ── THE PACKING: TICKS ON ONE BASELINE, NAMES IN TIERS (§5) ─────────
+         The table used to be rows of DOTS, each name trailing to the right of its
+         dot, packed greedily left to right and then re-planned by rank. A row is
+         now a LABEL TIER over a baseline every tick shares, and packEventTiers
+         places names by rank first — see the §5 note above it for the rules it
+         keeps (importance order, level 1–2 never silent, a name is spent before a
+         mark, "+N more" only for two ticks on one pixel column).
 
-         So the table GROWS. Three placements, tried in order, and only the third
-         can fail:
-           1. a row whose last committed label ends left of this dot,
-           2. failing that, A NEW ROW — the stratum is one row taller and the sheet
-              scrolls, which is the founder's "adding the space as needed",
-           3. failing that (the table is at EV_BOUND), a row whose last DOT is
-              clear, placed WITHOUT its label. The mark survives; the word is what
-              is spent. That is the right thing to lose, and it is reversible —
-              zoom on and the window widens the gaps back out.
-         Only when the DOTS themselves collide is one dropped, which is an honest
-         statement that two marks are at the same pixel.
-
-         AND IT IS PACKED IN LATCHED COORDINATES. The stratum's height is read off
-         the packing now, so the packing may not be a per-frame number: xp comes
-         from the latched window, which moves on a pan and on a rung crossing and
-         at no other time. Between rungs the event rows are therefore bit-frozen,
+         AND IT IS STILL PACKED IN LATCHED COORDINATES. The stratum's height is
+         read off the tier count, so the packing may not be a per-frame number: xp
+         comes from the latched window, which moves on a pan and on a rung
+         crossing and at no other time. Between rungs the tiers are bit-frozen,
          exactly as the spread rows have always been. */
-      const laneEnd: number[] = [];               // rightmost committed x per row (label included)
-      const dotEnd: number[] = [];                // …and the same counting DOTS only
+      const packIn: EvPackItem[] = new Array(qual.length);
+      for (let i = 0; i < qual.length; i++) {
+        packIn[i] = { xp: qual[i].xp, lvl: qual[i].ev[4] || 3, name: qual[i].title };
+      }
+      const pk = packEventTiers(ctx, packIn, G, cw - 4, uiF, this._fUiS, EV_BOUND);
       const evSpare: boolean[] = [];
       const events: LEvent[] = [];
       let more = 0;
-      for (const Q of qual) {
-        const { ev, id, title, x0, xp, a: lodA, isMatch } = Q;
-        const labelW = textW(ctx, title, uiF);
-        let mode: 'right' | 'left' | 'none' = 'right';
-        let lane = laneEnd.findIndex(le => le < xp - 4);
-        if (lane < 0 && laneEnd.length < EV_BOUND) {
-          lane = laneEnd.length; laneEnd.push(-1e18); dotEnd.push(-1e18); evSpare.push(false);
-        }
-        if (lane < 0) {
-          lane = dotEnd.findIndex(de => de < xp - 4);
-          if (lane < 0) { more++; continue; }
-          mode = 'none';
-        }
-        const prevEnd = laneEnd[lane];
-        if (mode === 'right' && xp + 7 + labelW >= cw - 4) mode = (xp - 9 - labelW > Math.max(G, prevEnd + 4)) ? 'left' : 'none';
-        laneEnd[lane] = Math.max(prevEnd, xp + 8 + (mode === 'right' ? labelW : 0));
-        dotEnd[lane] = Math.max(dotEnd[lane], xp + 8);
-        if (isMatch || id === sel) evSpare[lane] = true;
-        events.push({ ev, id, x0, xp, row: lane, lodA, mode, labelW, text: title, font: uiF, dx: xp + 7, isMatch });
+      for (let i = 0; i < qual.length; i++) {
+        const Q = qual[i], S = pk.slots[i];
+        if (S.drop) { more++; continue; }
+        while (evSpare.length <= S.row) evSpare.push(false);
+        if (Q.isMatch || Q.id === sel) evSpare[S.row] = true;
+        events.push({
+          ev: Q.ev, id: Q.id, x0: Q.x0, xp: Q.xp, row: S.row, lodA: Q.a,
+          mode: S.side, labelW: S.w, text: S.text, font: S.font || uiF, dx: S.x, isMatch: Q.isMatch,
+        });
       }
-      /* ── THE DOTS ARE PACKED. THE NAMES ARE PLANNED SEPARATELY. ───────────
-         Everything above this line is LAYOUT: laneEnd and dotEnd decide which
-         row a dot lands on and therefore how many rows the stratum has, so not
-         one number in it may move. What it also did, as a side effect, was
-         decide the labels — greedily, left to right, with no left-edge test at
-         all (`xp + 7 + labelW >= cw - 4` guards the right edge and nothing
-         guards the other one, which is how "Writing invented (Sumer)" came to
-         be painted as "g invented (Sumer)" against the gutter), and with the
-         earliest dot in the row taking the space whatever its importance. That
-         is what left 1848 and 1871 as anonymous dots beside labelled ones.
-
-         So the labels are re-decided here, by rank, AFTER the packing is final
-         and against exactly the same latched coordinates the packing used. The
-         row set, the row count, every dot's row and every dot's x are the ones
-         the packer chose — this pass reads them and writes back only `mode`,
-         `text`, `font`, `labelW` and `dx`. Nothing it can do moves a mark, so
-         the stratum's height is the same number it was a line ago. */
-      for (let r = 0; r < laneEnd.length; r++) {
-        const inRow = events.filter(e => e.row === r);
-        if (!inRow.length) continue;
-        const lp = this.planLabels(ctx, inRow.map(e => ({
-          // a dot is a point; ±4 is the clearance the packer itself uses, and
-          // iw = 0 says "no inside label" — there is no bar to write on
-          a: e.xp - 4, b: e.xp + 4, rx: e.xp + 7, lx: e.xp - 9,
-          ix: 0, iw: 0, lvl: e.ev[4] || 3, name: e.ev[2],
-        })), G, cw - 4, uiF, uiF, this._fUiS, this._fUiS);
-        for (let i = 0; i < inRow.length; i++) {
-          const P = lp[i], E = inRow[i];
-          E.mode = P.mode === 'in' ? 'none' : P.mode;
-          E.text = P.text; E.font = P.font || uiF; E.labelW = P.w; E.dx = P.x;
-        }
-      }
-      ctx.font = uiF;                       // the planner measured in other faces
+      ctx.font = uiF;                       // the packer measured in other faces
       // THE STRATUM'S HEIGHT is the rung's allowance or the packing's demand,
       // whichever is larger. The rung's floor is what keeps an empty-ish stratum
       // from collapsing as the reader wheels; the packing's demand is what keeps
-      // every dot it placed on a row that has height to stand in.
-      const evRows = Math.max(Math.min(eventCap, nOn), laneEnd.length);
+      // every name it placed on a tier that has height to stand in.
+      const evRows = Math.max(Math.min(eventCap, nOn), pk.tiers, events.length ? 1 : 0);
       const evRaw = new Array<number>(evRows).fill(1);
       while (evSpare.length < evRows) evSpare.push(false);
       if (foldedMatch.size) for (const v of vis) if (foldedMatch.has(v.it.id)) v.isMatch = true;
@@ -2780,53 +2910,79 @@ export const TL = {
       }
 
       // ---- EVENT STRATUM: strictly below the spread block (decision 4) ----
-      // Same treatment: an event row is EV_PITCH × the max alpha of its dots, and the
-      // dot keeps its share of the slot, so a stratum opens and closes as smoothly as
-      // the spreads above it.
+      // §5: every tick stands on the strip's BASELINE — its bottom edge — and the
+      // names sit in tiers above it, tier 0 nearest. A tier is one of the follower's
+      // rows, so it opens and closes as smoothly as the spreads above it; tiers are
+      // just counted UP from the baseline instead of down from the top. Two passes:
+      // ticks and leaders first, names second, so no leader is painted over a name.
       ctx.font = uiF;
       const evTop = L.top + L.evTop;
-      for (const E of L.events) {
+      let evSum = 0;
+      for (let r = 0; r < L.evH.length; r++) evSum += L.evH[r];
+      const evBase = evTop + evSum;
+      const g0 = clamp((L.evH[0] || 0) / EPd, 0, 1);
+      for (let pass = 0; pass < 2; pass++) for (const E of L.events) {
         const slot = L.evH[E.row] || 0;
         if (slot <= 0.05) continue;
         const g = clamp(slot / EPd, 0, 1);
         const fade = clamp(g / Math.max(L.evG[E.row] || g, 1e-3), 0, 1);
         const searchDim = q ? (E.isMatch ? 1 : 0.12) : 1;
-        if (q && E.isMatch) hitCount++;
         const a = clamp(E.lodA * dimAlpha(E.id, sel, rels, DIM_FLOOR) * searchDim * fade, 0, 1);
-        const yy = evTop + L.evY[E.row] + slot / 2;
-        ctx.globalAlpha = a; ctx.fillStyle = catColor(E.ev[6], T);
-        ctx.beginPath(); ctx.arc(E.x0, yy, 3.2 * pD * g, 0, 7); ctx.fill();
-        if (E.id === sel) {
-          ctx.globalAlpha = 1; ctx.strokeStyle = T.ink; ctx.lineWidth = 1.6;
-          ctx.beginPath(); ctx.arc(E.x0, yy, 7 * pD * g, 0, 7); ctx.stroke();
-        } else if (E.isMatch) {
-          ctx.globalAlpha = 1; ctx.strokeStyle = T.accent2; ctx.lineWidth = 1.6;
-          ctx.beginPath(); ctx.arc(E.x0, yy, 7 * pD * g, 0, 7); ctx.stroke();
-        }
-        ctx.fillStyle = T.ink;
+        const tk = evTickH(pD, Math.max(g0, g));
+        const yLab = evNameY(evBase, L.evY[E.row] || 0, tk);          // the name's baseline
         const textA = clamp((a - 0.10) / 0.15, 0, 1) * clamp((g - LAB_G0) / (LAB_G1 - LAB_G0), 0, 1);
-        // THE LABEL RIDES ITS DOT. The plan is in latched space; the dot is drawn
+        // THE NAME RIDES ITS TICK. The plan is in latched space; the tick is drawn
         // at the live x; the offset between them is the whole of the difference.
         const lx = E.dx + (E.x0 - E.xp);
-        if (textA > 0.02 && E.mode !== 'none'
+        const named = textA > 0.02 && E.mode !== 'none'
           // …AND IT IS NEVER PAINTED HALF. The plan put it inside the plot when
           // it was made, but a wheel moves the live x while the latch stands
           // still, so the frame is re-tested here — a name sliced by the gutter
           // is worse than a name that waits for the next rung. (map.ts calls the
           // same rule "a half-label is a collision with the frame".)
-          && lx >= G && lx + E.labelW <= cw - 2) {
-          ctx.globalAlpha = textA; ctx.font = E.font;
-          ctx.fillText(E.text, lx, yy + 4);
+          && lx >= G && lx + E.labelW <= cw - 2;
+        if (pass === 0) {
+          if (q && E.isMatch) hitCount++;
+          const col = catColor(E.ev[6], T);
+          paintEvTick(ctx, E.x0, evBase, tk, col, a);
+          // a stepped-up name hangs from a hairline; one beside its tick (at an
+          // edge) is met at its middle, one above it just under its descenders
+          if (named && E.row > 0) {
+            paintEvLeader(ctx, E.x0, E.mode === 'above' ? yLab + 4 : yLab - 4, evBase - tk - 1.5, col, textA * 0.6);
+          }
+          if (E.id === sel || E.isMatch) {
+            ctx.globalAlpha = 1; ctx.strokeStyle = E.id === sel ? T.ink : T.accent2; ctx.lineWidth = 1.6;
+            ctx.beginPath(); ctx.roundRect(E.x0 - 4.5, evBase - tk - 4, 9, tk + 6, 4.5); ctx.stroke();
+          }
+          continue;
         }
+        if (named) paintEvLabel(ctx, E.text, E.font, lx, yLab, T.ink, textA);
         ctx.globalAlpha = 1;
         if (g >= HIT_FLOOR && E.lodA >= HIT_FLOOR) {
-          // the dot, and whatever of its name was actually placed beside it
-          const bx0 = E.mode === 'left' ? Math.min(E.x0 - 8, lx - 2) : E.x0 - 8;
-          const bx1 = E.mode === 'right' ? Math.max(E.x0 + 12, lx + E.labelW + 2) : E.x0 + 12;
-          this.boxes.push({
-            x: bx0, y: yy - slot / 2, w: bx1 - bx0, h: slot, kind: 'ev', id: E.id, ev: E.ev,
-            band: L.label, isMatch: E.isMatch,
-          });
+          // THE BOX IS WHAT IS PAINTED: the tick, and its name if one was placed.
+          // A tier-0 name sits right on its tick, so the two are one rectangle; a
+          // stepped-up name is a second box, so the tiers between them stay free
+          // for the names that are actually painted there.
+          const ty = evBase - tk - 4, th = tk + 6;
+          const ny = yLab - slot + 5;
+          if (named && E.row === 0) {
+            const bx0 = Math.min(E.x0 - 6, lx - 2), bx1 = Math.max(E.x0 + 6, lx + E.labelW + 2);
+            this.boxes.push({
+              x: bx0, y: ny, w: bx1 - bx0, h: evBase + 2 - ny, kind: 'ev', id: E.id, ev: E.ev,
+              band: L.label, isMatch: E.isMatch,
+            });
+          } else {
+            if (named) {
+              this.boxes.push({
+                x: lx - 2, y: ny, w: E.labelW + 4, h: slot, kind: 'ev', id: E.id, ev: E.ev,
+                band: L.label, isMatch: E.isMatch,
+              });
+            }
+            this.boxes.push({
+              x: E.x0 - 6, y: ty, w: 12, h: th, kind: 'ev', id: E.id, ev: E.ev,
+              band: L.label, isMatch: E.isMatch,
+            });
+          }
         }
       }
 
