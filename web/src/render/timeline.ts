@@ -619,18 +619,22 @@ const NO_LAB: LabPlan = { mode: 'none', text: '', font: '', x: 0, w: 0 };
        the right edge or when the right is taken). A cluster then stairs up —
        the rightmost tick's name lowest, each name to its left one tier higher —
        and every leader passes to the LEFT of the names below it, never through
-       one. That is why names are placed right to left within a rank. A centred
+       one. That is why names are placed right to left within a rank — and,
+       where flags must hang left (the right edge), left to right: both orders
+       are packed and the one naming more, rank by rank, is kept. A centred
        name over its leader stays the last resort above tier 0.
      · On tier 0 a flag needs no leader — the tick is right under its first (or
        last) letter and no other tick is under the word — so a name that cannot
        be centred there may hang off its own tick before it climbs.
-     · AT MOST EV_TIERS (3) TIERS of names per strip; a fourth tier made the
-       strip a wall of text. What does not fit keeps its tick (hover and click
-       still work) and is counted into "+N more"; opening the lane by hand lifts
-       the cap to EV_BOUND.
+     · AT MOST EV_TIERS (3) TIERS of names per strip; more made the strip a
+       wall of text. What does not fit keeps its tick (hover and click still
+       work) and is counted into "+N more"; opening the lane by hand lifts the
+       cap to EV_BOUND. Level 1–2 alone may open ONE more tier (packEventTiers'
+       ndTiers): the whole-history cluster 1453/1492/1517 + 1989 needs four, and
+       production names them.
 
    WHAT IS KEPT FROM THE OLD STRIP, rule for rule:
-     · IMPORTANCE ORDER — names are placed by level first (then right to left), so
+     · IMPORTANCE ORDER — names are placed by level first (then along x), so
        level 1–2 claim the low tiers before anything else is considered.
      · LEVEL 1–2 NEVER GO SILENT (ND_LVL) — one that finds no tier tries again one
        size down; because names are placed by rank, what can still block it is
@@ -680,15 +684,36 @@ const EV_DROP: EvPackSlot = { row: 0, side: 'none', x: 0, w: 0, text: '', font: 
  * Returns one slot per item, in input order, and how many tiers hold a name.
  */
 export function packEventTiers(ctx: CanvasRenderingContext2D, items: EvPackItem[],
-  G: number, right: number, font: string, fontS: string, maxTiers: number): { slots: EvPackSlot[]; tiers: number } {
+  G: number, right: number, font: string, fontS: string, maxTiers: number,
+  ndTiers = maxTiers): { slots: EvPackSlot[]; tiers: number } {
+  // every tick in x order, for "does this span lie over another tick?"
+  const byX: number[] = [];
+  for (let i = 0; i < items.length; i++) byX.push(i);
+  byX.sort((p, q) => items[p].xp - items[q].xp);
+  // A STAIR CLIMBS ONE WAY. Right-hanging flags stair up leftwards and want the
+  // names placed right to left; at the right edge every flag hangs left and the
+  // stair wants left to right. Both are packed and the one that names more —
+  // counted rank by rank, level 1 first — wins (fewer tiers on a tie).
+  const a = packEvOnce(ctx, items, byX, G, right, font, fontS, maxTiers, ndTiers, -1);
+  const b = packEvOnce(ctx, items, byX, G, right, font, fontS, maxTiers, ndTiers, 1);
+  for (let lv = 1; lv <= 6; lv++) {
+    let na = 0, nb = 0;
+    for (let i = 0; i < items.length; i++) {
+      if (Math.min(items[i].lvl, 6) !== lv) continue;
+      if (a.slots[i].side !== 'none') na++;
+      if (b.slots[i].side !== 'none') nb++;
+    }
+    if (na !== nb) return na > nb ? a : b;
+  }
+  return b.tiers < a.tiers ? b : a;
+}
+function packEvOnce(ctx: CanvasRenderingContext2D, items: EvPackItem[], byX: number[],
+  G: number, right: number, font: string, fontS: string, maxTiers: number, ndTiers: number,
+  dir: 1 | -1): { slots: EvPackSlot[]; tiers: number } {
   const n = items.length;
   const slots: EvPackSlot[] = new Array(n);
   const claims: number[][] = [];                 // per tier: flat [a0, b0, owner0, a1, b1, owner1, …]
   const ticks: number[] = [];
-  // every tick in x order, for "does this span lie over another tick?"
-  const byX: number[] = [];
-  for (let i = 0; i < n; i++) byX.push(i);
-  byX.sort((p, q) => items[p].xp - items[q].xp);
   let tiers = 0;
   /** Is [a, b] clear in tier r? Names and leader columns both count. */
   const free = (r: number, a: number, b: number) => {
@@ -721,7 +746,8 @@ export function packEventTiers(ctx: CanvasRenderingContext2D, items: EvPackItem[
     // the two flags: the text just right (left) of the tick's column
     const fr = xp + EV_FLAG, fl = xp - EV_FLAG - w;
     const frOk = fr + w <= right, flOk = fl >= G + 2;
-    for (let r = 0; r < maxTiers; r++) {
+    const lim = it.lvl <= ND_LVL ? Math.max(maxTiers, ndTiers) : maxTiers;
+    for (let r = 0; r < lim; r++) {
       // the leader's way down: every tier below must be clear at the tick
       if (r > 0 && !free(r - 1, xp - EV_LEAD_PAD, xp + EV_LEAD_PAD)) return false;
       // tier 0: centred first, then a flag; above it: flags first (THE STAIR), centred last
@@ -745,10 +771,10 @@ export function packEventTiers(ctx: CanvasRenderingContext2D, items: EvPackItem[
     }
     return false;
   };
-  // by rank, and RIGHT TO LEFT within a rank: the rightmost name of a cluster
-  // takes the lowest tier, so every leader to its left passes beside it
+  // by rank, and along x within a rank (dir -1: right to left, so the rightmost
+  // name of a cluster takes the lowest tier and every leader passes beside it)
   const order = byX.slice();
-  order.sort((p, q) => items[p].lvl - items[q].lvl || items[q].xp - items[p].xp);
+  order.sort((p, q) => items[p].lvl - items[q].lvl || dir * (items[p].xp - items[q].xp));
   for (const i of order) {
     const it = items[i];
     const ok = fit(i, font) || (it.lvl <= ND_LVL && fit(i, fontS));
@@ -1762,7 +1788,7 @@ export const TL = {
         ce = {
           G, right: evRight, f: uiF, fs: this._fUiS, mt: maxT,
           xs: qual.map(Q => Q.xp), ids: qual.map(Q => Q.id),
-          pk: packEventTiers(ctx, packIn, G, evRight, uiF, this._fUiS, maxT),
+          pk: packEventTiers(ctx, packIn, G, evRight, uiF, this._fUiS, maxT, isExp ? maxT : maxT + 1),
         };
         this._evPk.set(laneId, ce);
       }
@@ -3242,10 +3268,20 @@ export const TL = {
       if ((L.more > 0 || L.exp) && hs > 0.5) {
         ctx.font = fontMono(10); ctx.fillStyle = T.ink3; ctx.textAlign = 'right';
         const txt = L.exp ? '− less' : `+${L.more} more`;
-        ctx.fillText(txt, cw - 12, L.top + L.h - 6);
         const tw = ctx.measureText(txt).width;
+        // IT SITS ON THE TICK BASELINE, so it steps left into the first gap between
+        // ticks: over a tick it struck the mark through and, its box being pushed
+        // last, it stole the tick's click (Berlin Wall, 1989, at the right edge).
+        let xr = cw - 12;
+        for (let moved = true, n = 0; moved && n < 64 && xr - tw > G + 8; n++) {
+          moved = false;
+          for (const E of L.events) {
+            if (E.x0 > xr - tw - 7 && E.x0 < xr + 11) { xr = E.x0 - 11; moved = true; }
+          }
+        }
+        ctx.fillText(txt, xr, L.top + L.h - 6);
         this.boxes.push({
-          x: cw - 14 - tw, y: L.top + L.h - 17, w: tw + 8, h: 15,
+          x: xr - 2 - tw, y: L.top + L.h - 17, w: tw + 8, h: 15,
           kind: 'more', lane: L.key, band: L.label, exp: L.exp, more: L.more,
         });
         ctx.textAlign = 'left';
