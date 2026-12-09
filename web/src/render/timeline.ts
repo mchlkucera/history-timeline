@@ -748,6 +748,9 @@ export function paintEvLabel(ctx: CanvasRenderingContext2D, text: string, font: 
 }
 /** The tick's height at a drawn pitch and a row growth `g` (0..1). */
 export const evTickH = (pD: number, g: number) => TICK_H * Math.min(pD, 1.3) * g;
+/** The baseline of a name in the tier that starts `tierOff` px above the strip's
+ *  baseline `base`, over ticks `tickH` tall. */
+export const evNameY = (base: number, tierOff: number, tickH: number) => base - tierOff - tickH - TICK_LIFT;
 
 export const TL = {
   cv: null as unknown as HTMLCanvasElement, d0: -3000, d1: 2026,
@@ -2827,7 +2830,7 @@ export const TL = {
         const searchDim = q ? (E.isMatch ? 1 : 0.12) : 1;
         const a = clamp(E.lodA * dimAlpha(E.id, sel, rels, DIM_FLOOR) * searchDim * fade, 0, 1);
         const tk = evTickH(pD, Math.max(g0, g));
-        const yLab = evBase - (L.evY[E.row] || 0) - tk - TICK_LIFT;   // the name's baseline
+        const yLab = evNameY(evBase, L.evY[E.row] || 0, tk);          // the name's baseline
         const textA = clamp((a - 0.10) / 0.15, 0, 1) * clamp((g - LAB_G0) / (LAB_G1 - LAB_G0), 0, 1);
         // THE NAME RIDES ITS TICK. The plan is in latched space; the tick is drawn
         // at the live x; the offset between them is the whole of the difference.
