@@ -904,6 +904,10 @@ let noticeN = 0;
    other route into Layers lands there instead. Cleared the instant reveal()
    returns, so a plan that only raised a dial cannot swallow the next real add. */
 let laneClaimed: string | null = null;
+/** Which landing is current — centreMark's loop stands down when a newer one
+ *  starts. Module-level like laneClaimed: a ref read in a callback the render
+ *  passes down trips the compiler's refs-during-render rule. */
+let landingGen = 0;
 
 /** WHAT TO CALL A VIEW ON THE ONE BUTTON THAT GOES THERE. The rail's own word
  *  for it — except the horizontal timeline, where the rail says "Horizontal"
@@ -2238,7 +2242,6 @@ export default function Lab() {
    * scroll: vertical.ts fits its canvas to the stage every frame, so everything
    * it draws is on screen by construction and there is nothing for this to do.
    */
-  const landingGen = useRef(0);
   const centreMark = useCallback((id: string) => {
     /* THE READER'S HAND ENDS IT, and only the reader's hand. This used to tell
        its own scroll from the reader's by remembering the offset it last wrote,
@@ -2252,7 +2255,7 @@ export default function Lab() {
        that arms the dock). Anything after this landing began stands it down.
        A NEWER LANDING ENDS IT TOO: two loops centring two marks on one
        scroller would take turns undoing each other. */
-    const gen = ++landingGen.current;
+    const gen = ++landingGen;
     const began = performance.now();
     let done = false;
     const bring = () => {
@@ -2263,7 +2266,7 @@ export default function Lab() {
       // back inside it gets the landing they asked for.
       const sc = TL.scroller();
       if (!sc || !sc.clientHeight) return;
-      if (gen !== landingGen.current || TL._userAt > began) { done = true; return; }
+      if (gen !== landingGen || TL._userAt > began) { done = true; return; }
       const r = TL.anchorOf(id);
       if (!r) return;                                   // not drawn yet — ask again
       const port = sc.getBoundingClientRect();
