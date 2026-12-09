@@ -29,7 +29,7 @@ import '../styles/onboarding.css';
 // only where hue IS the meaning (domain colours), or for the index, which is
 // the accent's one job.
 type GlyphId =
-  | 'bar' | 'dot' | 'domains' | 'pan' | 'click' | 'views' | 'search' | 'help'
+  | 'bar' | 'dot' | 'tick' | 'domains' | 'pan' | 'click' | 'views' | 'search' | 'help'
   | 'down' | 'drag' | 'region' | 'rail' | 'cells' | 'rings' | 'pin' | 'play'
   | 'ribbon' | 'fork' | 'merge' | 'hover' | 'orbit' | 'stack' | 'slice' | 'lanes';
 
@@ -39,6 +39,8 @@ const CURSOR = 'M0 0v9.2l2.4-2.2 1.7 3.8 1.6-.7-1.7-3.7 3.3-.2z';
 const GLYPHS: Record<GlyphId, ReactNode> = {
   bar: <><path d="M3 15.5h26" {...S} opacity=".35" /><rect x="6" y="8" width="20" height="4.5" rx="1.2" fill="currentColor" /></>,
   dot: <><path d="M3 15.5h26" {...S} opacity=".35" /><circle cx="16" cy="10" r="3" fill="currentColor" /></>,
+  // the timeline's moment (§5): a tick standing on the axis, its name above it
+  tick: <><path d="M3 15.5h26" {...S} opacity=".35" /><rect x="14.75" y="9" width="2.5" height="6.5" rx="1.25" fill="currentColor" /><path d="M10 5.5h12" {...S} opacity=".6" /></>,
   domains: <>
     <circle cx="7" cy="10" r="3" fill="var(--tl-cat-power)" />
     <circle cx="13" cy="10" r="3" fill="var(--tl-cat-war)" />
@@ -149,7 +151,7 @@ const HOVER_LINEAGE: [GlyphId, ReactNode] = ['hover', <><strong>Hover one</stron
 export const VIEW_NOTES: Record<string, ViewNote> = {
   zoom: {
     gist: 'A map of time. Zoom in and smaller things fade in.',
-    keys: [['bar', 'A bar lasted'], ['dot', 'A dot is a moment'], ['domains', 'Colour is the domain: power, war, belief, science…']],
+    keys: [['bar', 'A bar lasted'], ['tick', 'A tick is a moment, its name above it'], ['domains', 'Colour is the domain: power, war, belief, science…']],
     act: ['click', <><strong>Click anything</strong>: what is related stays lit.</>],
   },
   vertical: {
