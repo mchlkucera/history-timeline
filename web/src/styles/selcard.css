@@ -405,6 +405,10 @@
   row-gap: var(--tl-space-3);
 }
 .tl-selcard__go > .tl-selcard__lanes { grid-column: 1 / -1; }
+/* One destination: a compact cell at the start of the row, not a lone bar
+   stretched across the card (V11a). */
+.tl-selcard__dests[data-n="1"] { width: auto; justify-self: start; }
+.tl-selcard__dests[data-n="1"] .tl-selcard__dest { padding: 0 var(--tl-space-5); }
 
 .tl-selcard__lead {
   font-size: var(--tl-text-xs);

@@ -775,10 +775,19 @@ export const SelCard = {
     // A bare border feature has no destination at all now that Core is gone, so
     // the whole block stands down rather than printing a lead over an empty row.
     const dests = this.dests(s);
-    if (dests.length) {
+    // V11a — NOTHING ELSE TO SHOW IT IN, NO ROW. A strip whose only cell is the
+    // view you are already on is one big button that goes nowhere new (Beethoven
+    // on the Timeline: "Show this in [Timeline]"). The row stands down; the
+    // Timeline's lane list below it still shows. One cell that DOES go somewhere
+    // stays, but compact (data-n="1", selcard.css §06) rather than full width.
+    const lone = dests.length === 1 && !!dests[0].current;
+    if (lone) {
+      const lanes = this.laneList(s, dests);
+      if (lanes) html += `<div class="tl-selcard__go">${lanes}</div>`;
+    } else if (dests.length) {
       html += `<div class="tl-selcard__go">` +
         `<span class="tl-selcard__lead" id="tlSelcardShowIn">Show this in</span>` +
-        `<div class="tl-selcard__dests" role="group" aria-labelledby="tlSelcardShowIn">`;
+        `<div class="tl-selcard__dests" role="group" aria-labelledby="tlSelcardShowIn" data-n="${dests.length}">`;
       for (const d of dests) {
         const a = [
           `type="button"`,
