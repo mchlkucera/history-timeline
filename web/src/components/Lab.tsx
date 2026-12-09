@@ -2238,13 +2238,22 @@ export default function Lab() {
    * scroll: vertical.ts fits its canvas to the stage every frame, so everything
    * it draws is on screen by construction and there is nothing for this to do.
    */
+  const landingGen = useRef(0);
   const centreMark = useCallback((id: string) => {
-    /* WHAT THIS LANDING HAS WRITTEN, so it can tell its own scroll from the
-       reader's. Every write is remembered; an offset that is not the one we left
-       came from a hand on the wheel, and the landing stands down at once — the
-       same "the reader is driving" rule TL.scrollBy encodes when it nulls the
-       zoom anchor. */
-    let mine = -1;
+    /* THE READER'S HAND ENDS IT, and only the reader's hand. This used to tell
+       its own scroll from the reader's by remembering the offset it last wrote,
+       and that was wrong twice (review round 2, #2): nothing was remembered
+       until the landing first moved, so a mark already in the band let the
+       reader scroll away and the next tick pulled them back; and an offset that
+       moved without us is not proof of a hand — the browser's scroll anchoring
+       moves it too when lanes above grow, which is exactly when this is needed.
+       So it asks the one clock that only a hand can set: TL._userAt, stamped
+       on a wheel, press, touch or key anywhere on the board (the same clock
+       that arms the dock). Anything after this landing began stands it down.
+       A NEWER LANDING ENDS IT TOO: two loops centring two marks on one
+       scroller would take turns undoing each other. */
+    const gen = ++landingGen.current;
+    const began = performance.now();
     let done = false;
     const bring = () => {
       // NO "AM I STILL ON ZOOM" TEST, because the geometry already is one: an
@@ -2254,7 +2263,7 @@ export default function Lab() {
       // back inside it gets the landing they asked for.
       const sc = TL.scroller();
       if (!sc || !sc.clientHeight) return;
-      if (mine >= 0 && Math.abs(sc.scrollTop - mine) > 1) { done = true; return; }
+      if (gen !== landingGen.current || TL._userAt > began) { done = true; return; }
       const r = TL.anchorOf(id);
       if (!r) return;                                   // not drawn yet — ask again
       const port = sc.getBoundingClientRect();
@@ -2266,7 +2275,6 @@ export default function Lab() {
       const dy = (r.top + r.height / 2) - (port.top + port.height / 2);
       if (Math.abs(dy) < 1) return;
       TL.scrollBy(dy);                                  // browser clamps at both ends
-      mine = sc.scrollTop;
     };
     /* IT RUNS FOR THE WHOLE SETTLE, NOT ONCE — the same reason applyYAnchor
        does, and it was measured the hard way. Two one-shot passes (820ms and
