@@ -1057,7 +1057,7 @@ function buildRegionRow() {
     b.innerHTML = `<span class="dot" style="background:hsl(${hue} 45% 52%)"></span>${REGIONNAMES[rg] || rg}` +
       `<span class="only" aria-hidden="true" style="padding-left:7px;` +
       `border-left:1px solid var(--line);font-size:var(--tl-text-2xs,10px);` +
-      `letter-spacing:var(--tl-track-caps,.06em);text-transform:uppercase;` +
+      `color:var(--tl-ink-3);` +                                    // sentence case, as everywhere else
       `opacity:${OFF}">only</span>`;
     b.addEventListener('click', e => {
       const t = e.target as HTMLElement | null;

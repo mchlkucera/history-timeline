@@ -234,8 +234,10 @@ function eraYear(y: number): string {
 const VIEW_ICON: Record<string, string> = {
   persp: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h7M5 8h8.5M3.5 11.5h6"/></svg>',
   map: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M2 8h12"/><ellipse cx="8" cy="8" rx="2.7" ry="6"/></svg>',
-  flow: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 5c3 0 4 3 6 3s3-3 6-3M2 11c3 0 4-3 6-3s3 3 6 3"/></svg>',
-  braid: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 5c3 0 4 3 6 3s3-3 6-3M2 11c3 0 4-3 6-3s3 3 6 3"/></svg>',
+  // ONE FLOW ICON, shared with Lab.tsx's mode control: three streams. The old
+  // "><" read as close / shuffle (owner, 10. 12. 2026). Beliefs keeps the braid.
+  flow: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M1.5 4.5c3.2 0 3.8-2 6.5-2s3.3 2 6.5 2M1.5 8.5c3.2 0 3.8-2 6.5-2s3.3 2 6.5 2M1.5 12.5c3.2 0 3.8-2 6.5-2s3.3 2 6.5 2"/></svg>',
+  braid: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M1.5 4.5c4.5 0 8.5 7 13 7M1.5 11.5c4.5 0 8.5-7 13-7"/></svg>',
 };
 
 export interface CardWiring {
@@ -804,32 +806,42 @@ export const SelCard = {
       // THE SUBJECT'S DATES, and only the subject's — never TimeStore.year.
       `<div class="tl-selcard__ends" data-kind="${s.end === s.start ? 'moment' : 'span'}">` +
       `${esc(dates)}${len ? ` · ${esc(len)}` : ''}</div>` +
+      // ROUND 3 · CARD — the context line is identity: same column as the name
+      // and the dates, tight under them. Everything below the identity row
+      // (body, actions, related) shares the picture's left edge.
+      // ── context: domain dot, domain, then where it lives — the lane part
+      //    is a link that lands on it and lights the lane ──
+      `<div class="tl-selcard__ctx"${dot}>` +
+      // With a place on the board, the place is the line and the domain is the
+      // dot (named in its tooltip and to a screen reader): "● Europe · States
+      // & empires" fits the identity column where "Power & states · Europe ·
+      // States & empires" wrapped mid-phrase. No place: the domain is the line.
+      `<span class="tl-selcard__dot" aria-hidden="true"${where ? ` title="${attr(catLabel(s))}"` : ''}></span>` +
+      `<span class="tl-selcard__cat${where ? ' tl-sr' : ''}" title="${attr(typeLabel(s))}">${esc(catLabel(s))}${where ? ',' : ''}</span>` +
+      (where
+        ? (lane
+          ? `<button type="button" class="tl-selcard__lanelink" data-act="lane" title="Show its lane on the Timeline">${esc(where)}</button>`
+          : `<span>${esc(where)}</span>`)
+        : '') +
+      `</div>` +
       `</div>` +                                        // /idtext
       `<button type="button" class="tl-selcard__x" data-act="close" aria-label="Close" title="Close  Esc">` +
       `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">` +
       `<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button>` +
       `</div>` +                                        // /id
-      // ── under the meta: the one quiet "as …" / "shown at …" line ──
+      `</div>`;                                         // /head
+
+    // ── the note: four lines, then "More" ──
+    // THE BODY: the quiet "as …" / "shown at …" / "Part of …" lines, then the
+    // note — one group, so the spacing between groups can do the grouping.
+    const lines =
       (shownAs ? `<div class="tl-selcard__present" data-as="">${esc(shownAs.line)}</div>` : '') +
       // A COLONY'S RULER, never its dates: "Part of the Portuguese Empire", the
       // ruler's name a link that selects it.
       (s.partOf && s.partOf.name ? `<div class="tl-selcard__present" data-part="">${esc(s.partOf.rel)} ${theFor(s.partOf.name)}` +
         (s.partOf.id ? `<a href="#" data-goid="${attr(s.partOf.id)}">${esc(s.partOf.name)}</a>` : esc(s.partOf.name)) + `</div>` : '') +
-      (present ? `<div class="tl-selcard__present">${esc(present)}</div>` : '') +
-      // ── context: domain dot, domain, then where it lives — the lane part
-      //    is a link that lands on it and lights the lane ──
-      `<div class="tl-selcard__ctx"${dot}>` +
-      `<span class="tl-selcard__dot" aria-hidden="true"></span>` +
-      `<span class="tl-selcard__cat" title="${attr(typeLabel(s))}">${esc(catLabel(s))}</span>` +
-      (where
-        ? (lane
-          ? ` · <button type="button" class="tl-selcard__lanelink" data-act="lane" title="Show its lane on the Timeline">${esc(where)}</button>`
-          : ` · <span>${esc(where)}</span>`)
-        : '') +
-      `</div>` +
-      `</div>`;                                         // /head
-
-    // ── the note: four lines, then "More" ──
+      (present ? `<div class="tl-selcard__present">${esc(present)}</div>` : '');
+    if (lines || s.note) html += `<div class="tl-selcard__body">` + lines;
     if (s.note) {
       const long = s.note.length > 170;
       html += `<div class="tl-selcard__notebox"${long && !this._noteOpen ? ' data-clamp' : ''}>` +
@@ -837,6 +849,7 @@ export const SelCard = {
         (long ? `<button type="button" class="tl-selcard__more" data-act="more">${this._noteOpen ? 'Less' : 'More'}</button>` : '') +
         `</div>`;
     }
+    if (lines || s.note) html += `</div>`;                // /body
     // A founding or dissolution event fold.ts swallowed into this spread.
     if (folded.length) {
       html += `<div class="tl-selcard__folds">`;
@@ -856,8 +869,8 @@ export const SelCard = {
     if (open.length) {
       html += `<div class="tl-selcard__go tl-selcard__acts">`;      // __go: keepH() measures it
       for (const d of open) {
-        html += `<button type="button" class="tl-selcard__open" data-act="${d.act}" title="${attr(d.title)}">` +
-          `${VIEW_ICON[d.act] ?? ''}<span>Open in ${esc(d.label)}</span></button>`;
+        html += `<button type="button" class="tl-selcard__open" data-act="${d.act}" title="${attr(d.title)}"` +
+          ` aria-label="Open in ${attr(d.label)}">${VIEW_ICON[d.act] ?? ''}<span>${esc(d.label)}</span></button>`;
       }
       html += `</div>`;
     }

@@ -995,3 +995,66 @@
 @media (max-width: 759px) {
   .tl-selcard__open { height: 36px; }
 }
+
+/* =============================================================================
+   ROUND 3 · CARD — THREE GROUPS, AND THE SPACING DOES THE GROUPING
+   "lets make these buttons full width? idk now its weird. flow has weird icon"
+   and "the visual hierarchy/spacing/grouping visual UI of this could be
+   improved" (owner, 10. 12. 2026).
+   · Identity: picture | name, dates, context — one row, the picture centred on
+     the text block; 2–4px inside it.
+   · Body: the quiet "as …" lines and the note, on the picture's left edge.
+   · Actions: one row of equal buttons across the content width.
+   12px between groups, 16px inner padding on every side.
+   ============================================================================= */
+.tl-selcard { gap: 12px; }
+@media (min-width: 760px) { .tl-selcard { padding: 2px 16px 16px; } }
+.tl-selcard__id {
+  position: relative;
+  grid-template-columns: 44px minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: center;
+}
+.tl-selcard__media { width: 44px; height: 44px; border-radius: 8px; }
+/* the close sits in the corner, not in a column of its own, so the dates and
+   the context line get the identity column's whole width */
+.tl-selcard__x { position: absolute; top: -2px; right: -6px; margin: 0; }
+.tl-selcard__idtext { gap: 2px; }
+.tl-selcard__name { line-height: 1.2; padding-right: 26px; }
+.tl-selcard__ctx { margin-top: 2px; }
+
+.tl-selcard__body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+
+.tl-selcard__go.tl-selcard__acts {
+  display: grid;
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 0;
+}
+.tl-selcard__open {
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: var(--tl-hairline);
+  border-radius: var(--tl-radius-control);
+  background: var(--tl-surface);
+  font-size: var(--tl-text-body);
+  font-weight: var(--tl-w-medium);
+  color: var(--tl-ink);
+}
+.tl-selcard__open span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-selcard__open svg { width: 16px; height: 16px; color: var(--tl-ink-2); }
+.tl-selcard__open:hover { background: var(--tl-surface-2); border-color: var(--tl-rule-strong); color: var(--tl-ink); }
+.tl-selcard__open:hover svg { color: var(--tl-ink); }
+.tl-selcard__open:active { background: var(--tl-press, var(--tl-surface-3)); }
+
+.tl-selcard__rels { padding-top: 12px; }
+
+@media (max-width: 759px) {
+  .tl-selcard { padding-left: 16px; padding-right: 16px; }
+  .tl-selcard__open { height: 36px; }
+}
