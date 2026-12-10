@@ -943,6 +943,55 @@ export const TL = {
    *  landing (the card's showOnTimeline) — search passes its own, which says
    *  where the landing came from. */
   _pkWant: null as null | { id: string; at: number },
+  /** the block under the mouse (a 'spread' or its 'chev'), for the affordance */
+  _hovId: null as string | null,
+  /* ── THE EXPAND AFFORDANCE (the owner, 10. 12. 2026: "when expansion is
+     possible it shoudl be possible when i highlight it then i see the option
+     to expand it") ────────────────────────────────────────────────────────
+     A quiet chevron and the count — "⌄ 23" — at the bar's right inner edge,
+     12px, in the ink that reads on the bar's own colour; beside the bar (after
+     its name) when the bar is too short or too narrow. Only on the hovered or
+     selected block. A 20px-tall hit box ('chev') that toggles the pocket, the
+     same verb as the card's Inside row; the chevron points up when open. */
+  paintExpand(ctx: CanvasRenderingContext2D, T: any, it: any, n: number, head: boolean,
+    x0: number, x1: number, yC: number, h: number, col: string, fillA: number,
+    P: LabPlan | null, G: number, cw: number, band: string, row: number) {
+    const f = fontUI(12, 500);
+    ctx.save();
+    ctx.font = f;
+    const txt = String(n);
+    const aw = 8 + 4 + ctx.measureText(txt).width;          // chevron, air, count
+    const vx0 = Math.max(x0, G), vx1 = Math.min(x1, cw - 6);
+    const labEnd = P && P.mode === 'in' ? P.x + P.w : vx0 + 2;
+    const inside = (head || h >= 13) && vx1 - 8 - aw >= labEnd + 10;
+    const open = this.pocket === it.id;
+    let ax = inside ? vx1 - 8 - aw
+      : P && P.mode === 'right' ? P.x + P.w + 8 : x1 + 8;
+    if (ax + aw > cw - 6) ax = cw - 6 - aw;
+    // never under the open card: step left of it, or leave the card's own
+    // Inside row to do the job
+    const card = SelCard.el;
+    if (card && !card.hidden && this.cv) {
+      const cr = card.getBoundingClientRect(), vr = this.cv.getBoundingClientRect();
+      const cl = cr.left - vr.left, ct = cr.top - vr.top, cb = cr.bottom - vr.top;
+      if (yC + 10 > ct && yC - 10 < cb && ax + aw + 4 > cl && ax - 4 < cr.right - vr.left) ax = cl - 8 - aw;
+    }
+    if (ax < G + 2 || (inside && ax < labEnd + 10)) { ctx.restore(); return; }
+    // on the bar: the ink that reads on its colour; on the open header (no
+    // fill) or beside the bar: the quiet second ink
+    const ink = inside && !head ? inkFor(col, T.panel, fillA, fillA, T.ink, T.panel) : T.ink2;
+    if (!inside) {                                           // a quiet backing, over neighbours
+      ctx.globalAlpha = 0.92; ctx.fillStyle = T.panel;
+      ctx.beginPath(); ctx.roundRect(ax - 4, yC - 9, aw + 8, 18, 5); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = ink; ctx.lineWidth = 1.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const cx = ax + 4, cy = yC + 0.5, d = open ? -1 : 1;
+    ctx.beginPath(); ctx.moveTo(cx - 3.5, cy - 1.75 * d); ctx.lineTo(cx, cy + 1.75 * d); ctx.lineTo(cx + 3.5, cy - 1.75 * d); ctx.stroke();
+    ctx.fillStyle = ink; ctx.textAlign = 'left'; ctx.fillText(txt, ax + 12, yC + 4.5);
+    ctx.restore();
+    this.boxes.push({ x: ax - 4, y: yC - 10, w: Math.max(20, aw + 8), h: 20, kind: 'chev', id: it.id, it, band, isMatch: true, row });
+  },
   _thumbsOff: null as null | (() => void),
   /* ── SPEC-2 E · A REGION GROUP FOLDS ─────────────────────────────────────
      "Fold or unfold a group with one click". A region group is not a node of
@@ -3297,6 +3346,9 @@ export const TL = {
     const pD = this._pDraw;
     const SPd = this.spOf(pD), EPd = this.epOf(pD);
     const uiF = this._fUi, inF = this._fIn;
+    // the expand affordances paint AFTER every lane, so a neighbour drawn later
+    // never covers one, and their hit boxes are the last pushed (they win)
+    const expQ: (() => void)[] = [];
 
     for (const L of lanes) {
       // BAND FURNITURE, WITH THE NAME TAKEN OUT OF IT.
@@ -3595,6 +3647,12 @@ export const TL = {
               ctx.globalAlpha = 1;
             }
           }
+          // THE EXPAND AFFORDANCE — only on the bar under the pointer or the
+          // selected one, so the board stays calm
+          if (!POCKET_GLYPH && (it.id === sel || it.id === this._hovId) && fillA > 0.2 && textGate > 0.5) {
+            const K = kidsOf(it.id);
+            if (K) { const n = K.kids.length, x0 = s.x0, x1 = s.x1, band = L.label; expQ.push(() => this.paintExpand(ctx, T, it, n, false, x0, x1, yC, h, col, fillA, P, G, cw, band, r)); }
+          }
         }
       }
 
@@ -3663,6 +3721,17 @@ export const TL = {
           x: x0 - 2, y: yT - 2, w: x1 - x0 + 4, h: hBar + 4,
           kind: 'spread', id: it.id, it, band: L.label, isMatch: v.isMatch, row: v.row,
         });
+        // the open object folds from the same place it opened: "⌃ 23" at the
+        // header's right inner edge, while selected or under the pointer
+        if (!POCKET_GLYPH && (it.id === sel || it.id === this._hovId) && kt > 0.5 && a > 0.2) {
+          const K = kidsOf(it.id);
+          if (K) {
+            ctx.font = fontUI(13, 600);
+            const head: LabPlan = { mode: 'in', text: '', font: '', x: xl + 11, w: Math.min(ctx.measureText(it.name).width, xr - xl - 11) };
+            const n = K.kids.length, x1h = Math.max(x0 + 2, x1), band = L.label, row = v.row;
+            expQ.push(() => this.paintExpand(ctx, T, it, n, true, x0, x1h, yC, hBar, col, a, head, G, cw, band, row));
+          }
+        }
         if (POCKET_GLYPH) {
           const cx = Math.min(x1, cw - 16) - 10;
           if (cx > G + 6) {
@@ -3781,6 +3850,12 @@ export const TL = {
         ctx.textAlign = 'left';
       }
       ctx.restore();                                   // …end of the plot clip
+    }
+    if (expQ.length) {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(G, AXIS_TOP, cw - G, H - AXIS_TOP - 26); ctx.clip();
+      for (const f of expQ) f();
+      ctx.restore();
     }
 
     const baseL = this.tierOf(1, false);
@@ -4249,6 +4324,7 @@ export const TL = {
       // THE DOCK FLOATS OVER EVERYTHING, a folded group's row included — so it is
       // asked first, or a docked mark over a folded row reads "click to open".
       const b = this.hitAt(mx, my);
+      this._hovId = b && (b.kind === 'spread' || b.kind === 'chev') ? b.id : null;
       const fg = b && b.kind === 'dock' ? null : this.foldAt(my);
       if (fg) {
         this.render();
@@ -4339,7 +4415,18 @@ export const TL = {
       hideTip();
       SelCard.select(b ? b.id : null, b ? this.rectOf(b) : null);
     });
-    cv.addEventListener('pointerleave', () => { hideTip(); this.hoverX = null; this.render(); });
+    cv.addEventListener('pointerleave', () => { hideTip(); this.hoverX = null; this._hovId = null; this.render(); });
+    // THE KEYBOARD HALF: with a block selected, Enter or Space opens or folds
+    // its contents — unless focus is on something that answers those keys itself
+    addEventListener('keydown', e => {
+      if ((e.key !== 'Enter' && e.key !== ' ') || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && t !== document.body && t !== cv && t.closest('button, a, input, textarea, select, [contenteditable], [role=button], [role=menu], [role=dialog]')) return;
+      const id = SelStore.id;
+      if (!id || !cv.clientWidth || !kidsOf(id) || !this.markBox(id)) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      this.togglePocket(id);
+    }, true);
   },
   /* ── THE LANE CHIPS AND THE DOMAIN CHIPS ARE GONE ───────────────────────────
 
