@@ -448,7 +448,11 @@ const PEOPLES = /hunter|gatherer|forag|fisher|ficher|farmer|pastoral|nomad|herde
 // THE ATLAS'S OWN SPELLING, cleaned for display — keep in step with subject.ts
 // atlasName(). "Tanzania, United Republic of" is an index entry, not a name;
 // "Egyption" and "Neterlands" are typos in the border data.
-const TYPOS = [[/\bEgyption\b/g, 'Egyptian'], [/\bNeterlands\b/g, 'Netherlands'], [/\bKingfom\b/g, 'Kingdom']];
+// AUDIT D17: one spelling of an office, and a name starts with a capital —
+// "Vice-Royalty of Peru" reads as Viceroyalty everywhere else, and the
+// atlas's "central Asian khanates" is a label, not a sentence fragment.
+const TYPOS = [[/\bEgyption\b/g, 'Egyptian'], [/\bNeterlands\b/g, 'Netherlands'], [/\bKingfom\b/g, 'Kingdom'],
+  [/\bVice-Royalty\b/g, 'Viceroyalty'], [/^central Asian khanates$/, 'Central Asian khanates']];
 const readable = (s0) => {
   let s = s0; for (const [re, to] of TYPOS) s = s.replace(re, to);
   const m = /^(.+?),\s*(.+\bof|The)$/.exec(s); return m ? `${m[2]} ${m[1]}` : s;

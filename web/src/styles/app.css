@@ -132,18 +132,15 @@
   white-space: nowrap; overflow: hidden;
 }
 .tl-lgrp:hover, .tl-lgrp:focus-visible { background: var(--tl-surface-2); }
-.tl-lgrp.is-stuck { background: var(--tl-surface); box-shadow: 0 1px 0 var(--tl-rule-soft); }
+.tl-lgrp.is-stuck { background: var(--tl-surface); }   /* D19: no underline — it read as an input */
 .tl-lgrp.is-stuck:hover { background: var(--tl-surface-2); }
 .tl-lgrp__c { flex: none; font: 400 12px/20px var(--tl-font-ui); color: var(--tl-ink-3); font-variant-numeric: tabular-nums; }
 .tl-lgrp__c:empty { display: none; }
-.tl-lgrp__dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tl-ink-3); }
+.tl-lgrp { gap: 4px; padding-left: 0; }
+.tl-lgrp__chev { display: inline-block; text-align: center; }
 .tl-lgrp__n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* where the selection is: a small accent tick after the group's name */
-.tl-lgrp.is-sel .tl-lgrp__n::after,
-.tl-lrow--solo.is-selgrp .tl-lname::after {
-  content: ""; display: inline-block; flex: none; width: 5px; height: 5px; margin-left: 6px;
-  border-radius: 50%; background: var(--tl-accent); vertical-align: middle;
-}
+/* AUDIT D19: the unexplained red dot after the selection's group ("Europe •")
+   is gone — the card already says where the selection is, in words. */
 /* ── "WHICH ONE IS LITERATURE?" ───────────────────────────────────────────────
    A lane row taken from the search either arrived just now (added) or was
    already here (located), and in both cases the reader's eyes are on the field
@@ -233,7 +230,7 @@
   appearance: none; margin: 0; border: 0; background: none; text-align: left;
   box-sizing: border-box; width: 100%;
   align-items: center; cursor: pointer;
-  font: italic var(--tl-text-xs, 11px)/20px var(--tl-font-ui);
+  font: 400 12px/20px var(--tl-font-ui);   /* D19: no italics */
   color: var(--tl-ink-3);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -302,13 +299,11 @@
 /* ── A TEMPORARY LANE: a landing opened it because its home was not drawn.
    Hatched like its band on the canvas, its name in quiet italic, and its two
    answers — Keep, ✕ — on the SAME line as the name: no second line, no tag. */
-.tl-lrow--temp {
-  background: repeating-linear-gradient(135deg, transparent 0 7px, var(--tl-hover) 7px 8px);
-}
+/* AUDIT D19: a tint, not stripes — a second fill pattern for one idea */
+.tl-lrow--temp { background: var(--tl-hover); }
 .tl-lrow--temp { flex-wrap: wrap; column-gap: 6px; row-gap: 0; align-content: flex-start; }
 .tl-lrow--temp .tl-lname { flex: 0 1 auto; max-width: calc(100% - 20px); }
 .tl-ltempbar { flex: 1 0 auto; display: flex; align-items: center; gap: 6px; height: 20px; }
-.tl-lfor { flex: 1 0 auto; font: 400 12px/20px var(--tl-font-ui); color: var(--tl-ink-3); white-space: nowrap; }
 /* …AND ITS "HERE IT IS" FLASH IS NEUTRAL. The found flash is the accent, and
    the accent is minium red: on a lane that is only here for now, a red wash in
    a red frame read as an error (review round 2, #8). Provisional, not wrong:
@@ -321,15 +316,16 @@
 .tl-lrow--temp.is-found { animation-name: tl-found-temp; }
 @media (prefers-reduced-motion: reduce) {
   .tl-lrow--temp.is-found {
-    background: repeating-linear-gradient(135deg, transparent 0 7px, var(--tl-hover) 7px 8px) var(--tl-hover);
+    background: var(--tl-hover);
   }
 }
+/* …and its answer is a pill: "Keep", then the × */
 .tl-ltemp {
   appearance: none; flex: none;
-  font: 500 12px/20px var(--tl-font-ui);
-  color: var(--tl-ink-2);
-  background: none; border: 0; border-radius: 6px;
-  height: 20px; padding: 0 6px; margin-right: -8px;
+  font: 500 12px/18px var(--tl-font-ui);
+  color: var(--tl-ink);
+  background: var(--tl-surface); border: var(--tl-border) solid var(--tl-rule-strong); border-radius: 6px;
+  height: 20px; padding: 0 8px; margin-left: auto;
   cursor: pointer;
 }
 .tl-ltemp:hover, .tl-ltemp:focus-visible { background: var(--tl-surface-2); color: var(--tl-ink); }
@@ -658,6 +654,28 @@
   font-variant-numeric: tabular-nums; color: var(--tl-ink-3);
 }
 .tl-lempty { padding: var(--tl-space-3) var(--tl-space-4); font-size: var(--tl-text-xs); color: var(--tl-ink-3); }
+/* AUDIT D20 · THE LIBRARY: a heading with no gap under it, a filter, then
+   the lanes in three quiet sections — Regions, Topics, People. */
+.tl-lpop h4 { margin: 0; }
+.tl-lpop[data-kind="lib"] { width: 272px; }
+.tl-lfilter {
+  display: block; box-sizing: border-box; width: 100%; height: 28px; margin: 0 0 var(--tl-space-2);
+  padding: 0 var(--tl-space-4);
+  font: 400 13px/1 var(--tl-font-ui); color: var(--tl-ink);
+  background: var(--tl-surface-2); border: var(--tl-border) solid var(--tl-rule); border-radius: 6px;
+  outline: none;
+}
+.tl-lfilter:focus-visible { border-color: var(--tl-ink-3); }
+.tl-lfilter::placeholder { color: var(--tl-ink-3); }
+.tl-lsec {
+  padding: var(--tl-space-4) var(--tl-space-3) var(--tl-space-2);
+  font: 600 12px/16px var(--tl-font-ui); color: var(--tl-ink-3);
+}
+.tl-lsec[hidden], .tl-litem[hidden], .tl-lempty[hidden] { display: none; }
+@media (pointer: coarse) {
+  .tl-lfilter { height: var(--tl-tap); font-size: 16px; }   /* 16px: iOS zooms into anything smaller */
+  .tl-litem { min-height: var(--tl-tap); }
+}
 .tl-lghost {
   position: fixed;
   z-index: var(--tl-z-pop, 950);
