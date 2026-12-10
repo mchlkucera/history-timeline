@@ -1082,7 +1082,11 @@ let settleChrome: (() => void) | null = null;
  * publication the observer would have made a frame later — which is the same
  * thing the URL-restore path at mount already does for the same reason.
  */
-function frameSettled(a: number, b: number) {
+/* A LANDING SETS THE MOMENT TO WHERE THE THING BEGINS (audit D2, 10. 12. 2026),
+   not to the middle of the frame round it: Mozart read 1774, Ukraine 1986. The
+   centre publisher below honours it until the reader's own hand moves the board. */
+let landYear: { y: number; at: number } | null = null;
+function frameSettled(a: number, b: number, at?: number) {
   const was0 = TL.d0, was1 = TL.d1;
   TL.frameTo(a, b);
   setTimeout(() => {
@@ -1092,7 +1096,7 @@ function frameSettled(a: number, b: number) {
     TL._relatch = true;
     TL.paint();
     SelCard.reanchor();
-    const c = Math.round((ca + cb) / 2);
+    const c = at !== undefined && Number.isFinite(at) ? Math.round(at) : Math.round((ca + cb) / 2);
     if (Number.isFinite(c)) TimeStore.set(c, 'tl');
     // the rail and the URL ride the same dead loop — push them by hand too
     settleChrome?.();
@@ -2123,7 +2127,9 @@ export default function Lab() {
         if (!Number.isFinite(st.y)) { if (Number.isFinite(c)) { st.y = c; st.t = now; } }
         else if (c !== st.y && now - st.t >= CENTRE_MS && Number.isFinite(c)) {
           st.t = now; st.y = c;
-          TimeStore.set(c, 'tl');
+          // a landing's start year holds while its framing glides in, until a hand moves the board
+          if (landYear && (TL._userAt > landYear.at || now - landYear.at > 4000)) landYear = null;
+          TimeStore.set(landYear ? landYear.y : c, 'tl');
         }
         tlSeenYear = TimeStore.year;
       } else {
@@ -2506,12 +2512,22 @@ export default function Lab() {
       const r = TL.anchorOf(id);
       if (!r) return;                                   // not drawn yet — ask again
       const port = sc.getBoundingClientRect();
+      // THE VISIBLE BAND, not the scroller (audit N1): under the pinned year
+      // masthead, and above the card when it is a bottom sheet (a phone)
+      const pTop = port.top + TL.mastH;
+      let pBot = port.bottom;
+      const card = document.querySelector('.tl-selcard:not([hidden])') as HTMLElement | null;
+      if (card) {
+        const c = card.getBoundingClientRect();
+        if (c.left <= port.left + 8 && c.top > pTop + (pBot - pTop) * 0.4) pBot = Math.min(pBot, c.top - 8);
+      }
+      const ph = pBot - pTop;
       // COMFORTABLE, NOT MERELY VISIBLE. A mark 8px off the bottom edge is on
       // screen and unreadable; the band is inset by 15% of the window, capped so
       // a tall screen does not demand half of itself.
-      const pad = Math.min(96, port.height * 0.15);
-      if (r.top >= port.top + pad && r.bottom <= port.bottom - pad) return;
-      const dy = (r.top + r.height / 2) - (port.top + port.height / 2);
+      const pad = Math.min(96, ph * 0.15);
+      if (r.top >= pTop + pad && r.bottom <= pBot - pad) return;
+      const dy = (r.top + r.height / 2) - (pTop + ph / 2);
       if (Math.abs(dy) < 1) return;
       TL.scrollBy(dy);                                  // browser clamps at both ends
     };
@@ -2610,7 +2626,9 @@ export default function Lab() {
     // was not looking. It also keeps the card out of the notice explaining it.
     SelCard.select(id, null, null, moved ? 'search' : from);
     const [a, b] = perspectiveSpan(sub);
-    frameSettled(a, b);
+    landYear = Number.isFinite(sub.start) ? { y: Math.round(sub.start), at: performance.now() } : null;
+    frameSettled(a, b, landYear ? landYear.y : undefined);
+    if (landYear) TimeStore.set(landYear.y, 'tl');
     go(to);
     // …AND ON Y. The frame above is the window in TIME; this is the window on
     // the SHEET, which is four viewports tall at the deep end. Both routes into

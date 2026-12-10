@@ -8,8 +8,8 @@
 // old spreadsheets, live. One piecewise C1 scale (shared.ts tv/ty) runs the wheel from
 // a decade to the Big Bang with no mode switch; the old log toggle is dead.
 import {
-  $, BELIEFS, EVENTS, POLITIES, CATBY, catColor, clamp, fitCanvas, fmtBig, fmtSpan, fmtY, fontMono, fontUI,
-  hideTip, reduceMotion, repaintOnFonts, showTip, tokens, yearPill,
+  $, BELIEFS, EVENTS, POLITIES, CATBY, catColor, clamp, fitCanvas, fmtBig, fmtSpan, fmtY, fontUI,
+  hideTip, reduceMotion, repaintOnFonts, showTip, tokens,
   tv, ty, VFULL, timeTicks, withA, hexHsl, varyColor, inkFor, clampV, clampDomain,
   TimeStore, SelStore, evId, LANES, sharpnessOf,
   textW, ellipsize, clearTextCache,
@@ -3106,6 +3106,13 @@ export const TL = {
       const cr = ctl.getBoundingClientRect();
       if (cr.left <= sr.left + 8 && cr.top < sr.bottom) edge = Math.min(edge, cr.top);
     }
+    // THE CARD AS A BOTTOM SHEET (a phone) covers the sheet's last rows: they
+    // get the same room to scroll up above it (audit N1)
+    const card = SelCard.el;
+    if (card && !card.hidden) {
+      const cr = card.getBoundingClientRect();
+      if (cr.left <= sr.left + 8 && cr.top > sr.top + sr.height * 0.4 && cr.top < sr.bottom) edge = Math.min(edge, cr.top - 8);
+    }
     const foot = Math.max(34, Math.round(sr.bottom - edge + 6));
     if (Math.abs(foot - this._foot) > 1) { this._foot = foot; requestAnimationFrame(() => this.render()); }
   },
@@ -3295,6 +3302,8 @@ export const TL = {
      beneath it. The gridlines stay on the sheet; only the labels and the
      rule ride along. */
   _mastTop: 0,
+  /** the masthead's height: what a landing must stay below (Lab's centreMark) */
+  mastH: AXIS_TOP,
   drawMast(ctx: CanvasRenderingContext2D, T: any, cw: number, G: number, Wp: number) {
     const sc = this.scroller();
     const top = sc && sc.clientHeight ? sc.scrollTop : 0;
@@ -4075,34 +4084,17 @@ export const TL = {
        fill for contrast, then the accent itself. */
     if (this.hoverX !== null && this.hoverX > G && this.hoverX < cw) {
       const hx = Math.round(this.hoverX) + .5;
-      const yr = this.ix(this.hoverX, G, Wp);
       // THE PILL RIDES THE WINDOW. The crosshair is the sheet's — full height,
       // scrolling with the marks it is measuring — but the pill under it is the
       // cursor's own readout, and a readout that has scrolled 400px off the
       // bottom of the window is not one. It sits on the last visible 26px of the
       // sheet, which is exactly where it always sat when the sheet fitted.
-      const pillY = sst.view ? Math.max(AXIS_TOP + 8, Math.min(H - 26, sst.top + sst.view - 26)) : H - 26;
       ctx.globalAlpha = .55; ctx.strokeStyle = T.panel; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(hx, AXIS_TOP); ctx.lineTo(hx, H - 30); ctx.stroke();
       ctx.globalAlpha = .9; ctx.strokeStyle = T.accent; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(hx, AXIS_TOP); ctx.lineTo(hx, H - 30); ctx.stroke();
       ctx.globalAlpha = 1;
-      // THE PILL NEVER SITS ON THE SELECTION'S NAME: when its 20px would cover
-      // the selected mark, it steps above the mark (or below, if above is the
-      // axis), and if neither fits it says nothing this frame
-      let py: number | null = pillY;
-      const sb = SelStore.id ? this.markBox(SelStore.id) : null;
-      if (sb) {
-        ctx.font = fontMono(12, 600);
-        const pw = ctx.measureText(fmtBig(yr)).width + 14;
-        const hit = (y: number) => this.hoverX! + pw / 2 > sb.x && this.hoverX! - pw / 2 < sb.x + sb.w
-          && y + 20 > sb.y && y < sb.y + sb.h;
-        if (hit(pillY)) {
-          const up = sb.y - 24, dn = sb.y + sb.h + 4;
-          py = up >= AXIS_TOP + 8 && !hit(up) ? up : dn + 20 <= H - 4 && !hit(dn) ? dn : null;
-        }
-      }
-      if (py !== null) yearPill(ctx, T, this.hoverX, py, fmtBig(yr));
+      // ONE YEAR FLAG, THE RAIL'S (audit D28): the board shows only the line
     }
     // THE GEOMETRY LOCK. The canvas layout is the ONLY source of lane geometry,
     // and the panel is positioned from the very same numbers, in the same frame,
@@ -4342,6 +4334,9 @@ export const TL = {
       this._storesBound = true;
       TimeStore.subscribe(() => this.paint());
       SelStore.subscribe(() => {
+        // A CLOSED CARD TAKES THE CURSOR WITH IT (audit D2): the line came back
+        // from a pointer that had not moved; the next move draws it again
+        if (!SelStore.id) { this.hoverX = null; this._hovId = null; hideTip(); }
         this.paint();
         renderRelatedPanel($('#tlRelPanel'), SelStore.id);
       });
