@@ -43,8 +43,8 @@
    padding change, no size change, no reflow — pointing at a row must never move
    anything, here or on the canvas beside it.                                  */
 
-.tl-app { --tl-layers-w: 280px; }
-@media (max-width: 1180px) { .tl-app { --tl-layers-w: 232px; } }
+.tl-app { --tl-layers-w: 200px; }   /* SPEC-2 E: the gutter is an outline, ≤200px */
+@media (max-width: 1180px) { .tl-app { --tl-layers-w: 184px; } }
 
 /* One surface: the panel is a flex ITEM of the view, so .tl-view's scroller is
    the only scroller either side has. Neither can move without the other. */
@@ -109,6 +109,32 @@
 .tl-lrow--layer.tl-lrow--in { box-shadow: inset 0 -1px 0 var(--tl-rule-soft), inset 10px 0 0 -9px var(--tl-rule); }
 .tl-lrow--in { padding-left: 18px; box-shadow: inset 10px 0 0 -9px var(--tl-rule); }
 .tl-lrow.is-dragging { background: var(--tl-accent-soft); box-shadow: inset 0 0 0 1px var(--tl-accent-line) !important; }
+/* ── SPEC-2 E · TWO LEVELS: GROUP, THEN LANE ("Make the vertical hierarchy
+   simple, and grouping clear"). layerpanel.ts bundle() reads the groups off
+   the board: a group's first lane carries the group's name on its own line
+   (13/600, ink, one dot); every lane in a group reads only its own part at
+   12/500 in ink-3, indented 12px, with no dot. Two lanes of one group are
+   parted by air, not a rule — the only line is the one between groups. */
+.tl-lrow--b { padding-left: calc(var(--tl-space-2) + 12px); }
+.tl-lrow--b .tl-ldot { display: none; }
+.tl-lrow--b .tl-lname { font: 500 12px/20px var(--tl-font-ui); color: var(--tl-ink-3); }
+.tl-lrow--b:hover .tl-lname { color: var(--tl-ink); }
+.tl-lrow--layer.is-cont { box-shadow: none; }
+.tl-lrow--solo .tl-lname { font: 600 13px/20px var(--tl-font-ui); color: var(--tl-ink); }
+.tl-lgrp {
+  position: absolute; left: var(--tl-space-2); right: var(--tl-space-3); top: var(--gtop, 3px);
+  display: flex; align-items: center; gap: 7px; height: 18px;
+  font: 600 13px/18px var(--tl-font-ui); color: var(--tl-ink);
+  white-space: nowrap; overflow: hidden; pointer-events: none;
+}
+.tl-lgrp__dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tl-ink-3); }
+.tl-lgrp__n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* where the selection is: a small accent tick after the group's name */
+.tl-lrow.is-selgrp .tl-lgrp::after,
+.tl-lrow--solo.is-selgrp .tl-lname::after {
+  content: ""; display: inline-block; flex: none; width: 5px; height: 5px; margin-left: 6px;
+  border-radius: 50%; background: var(--tl-accent); vertical-align: middle;
+}
 /* ── "WHICH ONE IS LITERATURE?" ───────────────────────────────────────────────
    A lane row taken from the search either arrived just now (added) or was
    already here (located), and in both cases the reader's eyes are on the field
@@ -117,15 +143,17 @@
    nothing. It is a POINTER, not a state — the accent means "where you are", and
    for these two seconds this is exactly where you are. Lab.tsx scrolls it into
    view first and removes the class when the animation is done. */
+/* SOFTER (SPEC-2, 10. 12. 2026): the critic saw "a strong pink flash fills
+   the label column" after a landing. Now a neutral wash, no ring, that eases
+   away — enough to find the row, not an alarm. */
 @keyframes tl-found {
-  0%   { background: var(--tl-accent-soft); box-shadow: inset 0 0 0 1px var(--tl-accent-line); }
-  70%  { background: var(--tl-accent-soft); box-shadow: inset 0 0 0 1px var(--tl-accent-line); }
-  100% { background: transparent; box-shadow: inset 0 -1px 0 var(--tl-rule-soft); }
+  0%, 55% { background-color: var(--tl-hover); }
+  100%    { background-color: transparent; }
 }
 .tl-lrow.is-found { animation: tl-found 1.6s var(--tl-ease) forwards; }
 @media (prefers-reduced-motion: reduce) {
   /* the flash is information, so it stays — it just does not fade */
-  .tl-lrow.is-found { animation: none; background: var(--tl-accent-soft); box-shadow: inset 0 0 0 1px var(--tl-accent-line); }
+  .tl-lrow.is-found { animation: none; background-color: var(--tl-hover); }
 }
 .tl-lrow.is-thin { line-height: 18px; }
 
@@ -139,16 +167,15 @@
   cursor: grab;
 }
 .tl-lname--group {
-  font-size: var(--tl-text-2xs);
+  /* sentence case, weight for hierarchy — no letter-spaced caps (round 2) */
+  font-size: var(--tl-text-sm);
   font-weight: var(--tl-w-semi);
-  letter-spacing: var(--tl-track-caps);
-  text-transform: uppercase;
-  color: var(--tl-ink-2);
+  color: var(--tl-ink);
 }
 .tl-lcnt {
   flex: none;
-  font-family: var(--tl-font-mono);          /* a count is a measurement */
-  font-size: var(--tl-text-2xs);
+  font-family: var(--tl-font-ui);            /* one family; the digits align by tabular-nums */
+  font-size: var(--tl-text-xs);
   font-variant-numeric: tabular-nums;
   color: var(--tl-ink-3);
 }
@@ -159,37 +186,24 @@
 }
 .tl-lchev:hover { color: var(--tl-ink); }
 
-/* The detail dial, worded. Quiet until pointed at — by opacity, never layout. */
-.tl-ldetail {
-  appearance: none;
-  flex: none;
-  font-family: var(--tl-font-ui);
-  font-size: var(--tl-text-2xs);
-  color: var(--tl-ink-3);
-  background: none;
-  border: var(--tl-border) solid transparent;
-  border-radius: var(--tl-radius-xs);
-  padding: 0 var(--tl-space-2);
-  height: 17px;
-  cursor: pointer;
-  opacity: 0;
-}
-.tl-lrow:hover .tl-ldetail, .tl-ldetail:focus-visible { opacity: 1; }
-.tl-ldetail:hover, .tl-ldetail.is-open {
-  opacity: 1;
-  border-color: var(--tl-rule-strong);
-  background: var(--tl-surface-2);
-  color: var(--tl-ink-2);
-}
-.tl-lx {
-  appearance: none; border: 0; background: none; padding: 0;
-  flex: none; width: 15px; height: 20px;
+/* THE LANE'S CONTROLS ARE QUIET ICONS (SPEC-2, 10. 12. 2026: the boxed
+   "detail" chip was "horrible design"). 24px, no border and no fill at rest,
+   shown on the row's hover or focus — by opacity, never layout; surface-2
+   under the pointer. The words are in their names and tooltips. */
+.tl-licon {
+  appearance: none; flex: none;
+  display: inline-grid; place-items: center;
+  width: 24px; height: 20px; padding: 0;
+  border: 0; border-radius: 6px; background: none;
   color: var(--tl-ink-3); cursor: pointer;
-  font-size: 14px; line-height: 18px; text-align: center;
   opacity: 0;
+  transition: opacity .12s var(--tl-ease), background-color .12s var(--tl-ease);
 }
-.tl-lrow:hover .tl-lx, .tl-lx:focus-visible { opacity: 1; }
-.tl-lx:hover { color: var(--tl-accent); }
+.tl-licon svg { display: block; }
+.tl-ldetail { margin-right: -10px; }
+.tl-lrow:hover .tl-licon, .tl-lrow:focus-within .tl-licon { opacity: 1; }
+.tl-licon:hover, .tl-licon:focus-visible, .tl-ldetail.is-open { opacity: 1; background: var(--tl-surface-2); color: var(--tl-ink); }
+@media (prefers-reduced-motion: reduce) { .tl-licon { transition: none; } }
 
 /* ── A FOLDED GROUP IS ONE ROW, AND THE WHOLE ROW OPENS IT ────────────────────
    Regions, then themes: Culture and Ideas start folded. The canvas reads the
@@ -215,26 +229,62 @@
 
 /* ── §6 · BESIDE AN OPEN POCKET: what it is, not how it is sorted ("no need for
    stages, events and we coudl give some info about it in the left menu").
-   Placed by layerpanel.ts at the pocket's own y and drawn height; the text
-   lines up with the lane's name, the stroke with its dot. Not interactive. */
+   Round 2: placed by layerpanel.ts at the OBJECT — its top is the header bar's
+   top, its height the header plus the pocket, so the stroke runs exactly as far
+   as the thing it names ("its coloured stroke runs far below its text" was the
+   complaint). The first line sits level with the header's title: "27 BCE – 395
+   · empire" in the sans at 12, then the one-line about. Not interactive. */
 .tl-lpocket {
   position: absolute; left: 0; right: 0; z-index: 1;
-  padding: 5px var(--tl-space-3) 0 calc(var(--tl-space-2) + 7px + var(--tl-space-3));
+  padding: 0 var(--tl-space-3) 0 calc(var(--tl-space-2) + 7px + var(--tl-space-3));
   overflow: hidden; pointer-events: none;
 }
 .tl-lpocket::before {
-  content: ""; position: absolute; left: calc(var(--tl-space-2) + 2.5px); top: 6px; bottom: 9px;
-  width: 2px; border-radius: 1px; background: var(--c, var(--tl-ink-3)); opacity: .75;
+  content: ""; position: absolute; left: calc(var(--tl-space-2) + 2.5px); top: 0; bottom: 0;
+  width: 2px; border-radius: 1px; background: var(--c, var(--tl-ink-3)); opacity: .8;
 }
 .tl-lpocket--in { padding-left: calc(18px + 7px + var(--tl-space-3)); }
 .tl-lpocket--in::before { left: calc(18px + 2.5px); }
 .tl-lpocket__k {
-  font: 500 9.5px/12px var(--tl-font-mono); letter-spacing: .03em; color: var(--tl-ink-3);
+  display: flex; align-items: center; height: var(--hh, 20px);
+  font: 500 12px/1.35 var(--tl-font-ui); font-variant-numeric: tabular-nums; color: var(--tl-ink);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .tl-lpocket__t {
-  margin-top: 3px; font: 400 11px/14px var(--tl-font-ui); color: var(--tl-ink-2);
+  margin-top: 4px; font: 400 12px/1.35 var(--tl-font-ui); color: var(--tl-ink-2);
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* ── §6 · THE CARD'S "INSIDE" ROW (inside.ts) — the expansion, in the window.
+   The owner: "I think expansion can be not on the timeline itself but maybe in
+   the window instead". SPEC-2 D.4: full width, NO BORDER AT REST, the surface-2
+   fill on hover is the affordance; "Inside" at 600 in ink, the counts in ink-3,
+   the chevron on the right, turned when the pocket is open. The row bleeds 8px
+   past the card's text column so its words line up with the description above
+   while the hover fill still has air round them. */
+.tl-selcard__inside {
+  appearance: none; display: flex; align-items: center; gap: 6px;
+  width: calc(100% + 16px); height: 28px; margin: 0 -8px; padding: 0 6px 0 8px;
+  font: 400 13px/1.35 var(--tl-font-ui); text-align: left; color: var(--tl-ink-3);
+  background: transparent; border: 0; border-radius: 6px;
+  cursor: pointer;
+  transition: background-color var(--tl-dur-fast, 120ms) var(--tl-ease, ease);
+}
+.tl-selcard__inside:hover { background: var(--tl-surface-2); }
+.tl-selcard__inside:focus-visible { outline: 2px solid var(--tl-ink-3); outline-offset: -2px; }
+.tl-selcard__inside-k { flex: none; font-weight: 600; color: var(--tl-ink); }
+.tl-selcard__inside-v {
+  flex: 1; min-width: 0; font-variant-numeric: tabular-nums;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tl-selcard__inside-i {
+  flex: none; width: 14px; height: 14px; color: var(--tl-ink-3);
+  transition: transform var(--tl-dur-fast, 120ms) var(--tl-ease, ease);
+}
+.tl-selcard__inside:hover .tl-selcard__inside-i { color: var(--tl-ink); }
+.tl-selcard__inside[aria-expanded="true"] .tl-selcard__inside-i { transform: rotate(180deg); color: var(--tl-ink-2); }
+@media (prefers-reduced-motion: reduce) {
+  .tl-selcard__inside, .tl-selcard__inside-i { transition: none; }
 }
 
 /* ── A TEMPORARY LANE: a landing opened it because its home was not drawn.
@@ -243,36 +293,35 @@
 .tl-lrow--temp {
   background: repeating-linear-gradient(135deg, transparent 0 7px, var(--tl-hover) 7px 8px);
 }
-.tl-lrow--temp .tl-lname { font-style: italic; color: var(--tl-ink-2); }
+.tl-lrow--temp { flex-wrap: wrap; column-gap: 6px; row-gap: 0; align-content: flex-start; }
+.tl-lrow--temp .tl-lname { flex: 0 1 auto; max-width: calc(100% - 20px); }
+.tl-ltempbar { flex: 1 0 auto; display: flex; align-items: center; gap: 6px; height: 20px; }
+.tl-lfor { flex: 1 0 auto; font: 400 12px/20px var(--tl-font-ui); color: var(--tl-ink-3); white-space: nowrap; }
 /* …AND ITS "HERE IT IS" FLASH IS NEUTRAL. The found flash is the accent, and
    the accent is minium red: on a lane that is only here for now, a red wash in
    a red frame read as an error (review round 2, #8). Provisional, not wrong:
    an ink wash and a strong rule, under the hatch rather than instead of it
    (background-color only, so the stripes stay). */
 @keyframes tl-found-temp {
-  0%, 70% { background-color: var(--tl-press); box-shadow: inset 0 0 0 1px var(--tl-rule-strong); }
-  100%    { background-color: transparent; box-shadow: inset 0 -1px 0 var(--tl-rule-soft); }
+  0%, 55% { background-color: var(--tl-hover); }
+  100%    { background-color: transparent; }
 }
 .tl-lrow--temp.is-found { animation-name: tl-found-temp; }
 @media (prefers-reduced-motion: reduce) {
   .tl-lrow--temp.is-found {
-    background: repeating-linear-gradient(135deg, transparent 0 7px, var(--tl-hover) 7px 8px) var(--tl-press);
-    box-shadow: inset 0 0 0 1px var(--tl-rule-strong);
+    background: repeating-linear-gradient(135deg, transparent 0 7px, var(--tl-hover) 7px 8px) var(--tl-hover);
   }
 }
 .tl-ltemp {
   appearance: none; flex: none;
-  font: var(--tl-w-medium, 500) var(--tl-text-2xs)/1 var(--tl-font-ui);
-  color: var(--tl-ink);
-  background: var(--tl-surface);
-  border: var(--tl-border) solid var(--tl-rule-strong);
-  border-radius: var(--tl-radius-xs);
-  height: 18px; margin-top: 1px; padding: 0 6px;
+  font: 500 12px/20px var(--tl-font-ui);
+  color: var(--tl-ink-2);
+  background: none; border: 0; border-radius: 6px;
+  height: 20px; padding: 0 6px; margin-right: -8px;
   cursor: pointer;
 }
-.tl-ltemp:hover { background: var(--tl-hover); }
-.tl-ltemp--x { padding: 0 5px; color: var(--tl-ink-2); }
-.tl-ltemp--x:hover { color: var(--tl-accent); }
+.tl-ltemp:hover, .tl-ltemp:focus-visible { background: var(--tl-surface-2); color: var(--tl-ink); }
+.tl-lrow--temp .tl-licon { opacity: 1; }   /* its answers stay in view */
 
 /* ── THE BAR. Two verbs and a count — the whole chrome budget of this
    instrument, and the ONE place in the panel that is allowed to look like a
@@ -320,7 +369,7 @@
   display: flex; align-items: center; gap: var(--tl-space-2);
   height: 24px;
   padding: 0 var(--tl-space-3);
-  font: italic var(--tl-text-xs)/1 var(--tl-font-ui);
+  font: 500 12px/1 var(--tl-font-ui);
   color: var(--tl-ink-2);
   background: var(--tl-surface);
   border: 0;
@@ -334,12 +383,11 @@
 .tl-layers__bar[hidden] + .tl-lthemes { display: none; }
 .tl-lthemes:hover { color: var(--tl-ink); background: var(--tl-surface-2); }
 .tl-lthemes__k {
-  font: 600 var(--tl-text-2xs)/1 var(--tl-font-ui);
+  font: 400 12px/1 var(--tl-font-ui);
   font-style: normal;
-  letter-spacing: .06em; text-transform: uppercase;
   color: var(--tl-ink-3);
 }
-.tl-lthemes__n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-lthemes__n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-lthemes__a { font-style: normal; color: var(--tl-ink-3); }
 .tl-layers__bar[data-open="false"] + .tl-lthemes {
   width: auto;
@@ -369,9 +417,9 @@
     border-color var(--tl-dur-fast) var(--tl-ease);
 }
 /* The + is the affordance and the word is the language, so they are not the
-   same ink: mono for the glyph, UI for the noun. */
+   same ink: a quieter + beside the noun, in the one family. */
 .tl-lbtn__plus {
-  font-family: var(--tl-font-mono);
+  font-family: var(--tl-font-ui);
   font-size: var(--tl-text-sm);
   line-height: 1;
   color: var(--tl-ink-3);
@@ -429,8 +477,8 @@
 .tl-lcount {
   margin-left: auto;
   min-width: 0;
-  font-family: var(--tl-font-mono);
-  font-size: var(--tl-text-2xs);
+  font-family: var(--tl-font-ui);
+  font-size: var(--tl-text-xs);
   font-variant-numeric: tabular-nums;
   color: var(--tl-ink-3);
   white-space: nowrap;
@@ -553,12 +601,10 @@
   box-shadow: var(--tl-shadow-pop, 0 8px 24px rgba(18, 24, 26, .16));
 }
 .tl-lpop h4 {
-  font-family: var(--tl-font-mono);
-  font-size: var(--tl-text-2xs);
-  font-weight: var(--tl-w-regular);
-  text-transform: uppercase;
-  letter-spacing: var(--tl-track-caps);
-  color: var(--tl-ink-3);
+  font-family: var(--tl-font-ui);
+  font-size: var(--tl-text-sm);
+  font-weight: var(--tl-w-semi);
+  color: var(--tl-ink-2);
   padding: var(--tl-space-2) var(--tl-space-3) var(--tl-space-3);
 }
 .tl-lopt {
@@ -586,7 +632,7 @@
 .tl-litem .tl-ldot { margin-top: 0; }
 .tl-lt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-ln {
-  font-family: var(--tl-font-mono); font-size: var(--tl-text-2xs);
+  font-family: var(--tl-font-ui); font-size: var(--tl-text-xs);
   font-variant-numeric: tabular-nums; color: var(--tl-ink-3);
 }
 .tl-lempty { padding: var(--tl-space-3) var(--tl-space-4); font-size: var(--tl-text-xs); color: var(--tl-ink-3); }
@@ -664,8 +710,9 @@ body.tl-dragging { cursor: grabbing; }
    Verify with: getComputedStyle(document.body).fontFamily                    */
 :root {
   --tl-font-ui:   var(--font-tl-sans), "Helvetica Neue", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --tl-font-mono: var(--font-tl-mono), ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
-  --tl-font-mark: var(--font-tl-mark), "Iowan Old Style", Charter, Georgia, serif;
+  /* one family: mono and the mark are the sans (tokens.css, round 2) */
+  --tl-font-mono: var(--tl-font-ui);
+  --tl-font-mark: var(--tl-font-ui);
 }
 
 /* ── The ten views ────────────────────────────────────────────────────────────
@@ -1053,7 +1100,6 @@ body.tl-dragging { cursor: grabbing; }
 .tl-scale[data-inert="true"] { cursor: default; }
 .tl-timerail__year[data-legend="true"] .tl-year {
   font-size: var(--tl-text-md);
-  letter-spacing: var(--tl-track-xs);
   color: var(--tl-ink-2);
 }
 
@@ -1078,25 +1124,30 @@ body.tl-dragging { cursor: grabbing; }
   -webkit-backdrop-filter: blur(14px) saturate(1.3);
   backdrop-filter: blur(14px) saturate(1.3);
   border: var(--tl-border) solid var(--tl-rule);
-  border-radius: var(--tl-radius-sm);
+  /* THE DESIGN SYSTEM (SPEC-2): a menu is a panel — radius 10, one hairline,
+     one shadow — and everything inside it is the search field's own type: the
+     sans, 13 for a name, 12 for the quiet facts, no caps, no mono. */
+  border-radius: 10px;
   box-shadow: var(--tl-shadow-panel);
-  padding: var(--tl-space-2);
-  gap: 1px;
+  padding: 4px;
+  gap: 0;
+  font-family: var(--tl-font-ui);
 }
 .tl-sugg__row {
   display: grid;
-  grid-template-columns: 7px 1fr auto;
+  grid-template-columns: 7px minmax(0, 1fr) auto auto;
   align-items: baseline;
   /* The gaps are named separately because a row grows a SECOND line when its
      layer is not on the board, and the column gap is far too big for the space
      between a name and the sentence under it. A row with no second line never
      creates row 2 at all, so it costs nothing. */
-  column-gap: var(--tl-space-3);
-  row-gap: 2px;
+  column-gap: 8px;
+  row-gap: 1px;
   width: 100%;
-  padding: var(--tl-space-3) var(--tl-space-3);
+  min-height: 28px;
+  padding: 5px 8px;
   border: 0;
-  border-radius: var(--tl-radius-xs);
+  border-radius: 6px;
   background: transparent;
   text-align: left;
   cursor: pointer;
@@ -1104,6 +1155,60 @@ body.tl-dragging { cursor: grabbing; }
   color: var(--tl-ink);
 }
 .tl-sugg__row[data-sel="true"] { background: var(--tl-hover); }
+/* While its places are open the row is their header: it keeps a fainter ground
+   so the highlighted place below is the one thing that reads as "here". */
+.tl-sugg__row[data-open="true"] { background: transparent; }
+
+/* ── "in Music ▾" — WHERE YOU WANT TO SEE IT ──────────────────────────────────
+   The owner: "i can select in which context i want him - which lane i want to
+   see him". A quiet trailing control on the selected row only: ink-3 words and
+   a 10px chevron, no box at rest, the hover fill when pointed at (the system's
+   subtle control). → or Tab opens the same list from the keyboard. */
+.tl-sugg__ctx {
+  grid-column: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  align-self: center;
+  margin: -3px -4px -3px 0;
+  padding: 2px 4px 2px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--tl-ink-3);
+  white-space: nowrap;
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tl-sugg__ctx:hover,
+.tl-sugg__ctx[data-open="true"] { color: var(--tl-ink); background: var(--tl-hover); }
+.tl-sugg__ctx svg { flex: none; transition: transform 120ms ease; }
+.tl-sugg__ctx[data-open="true"] svg { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .tl-sugg__ctx svg { transition: none; } }
+/* The places, inline under their row: indented to the name's column so they
+   read as the row's own choices, not as more results. */
+.tl-sugg__places {
+  display: flex;
+  flex-direction: column;
+  padding: 0 0 4px 23px;
+}
+.tl-sugg__place {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: var(--tl-ink-2);
+  cursor: pointer;
+}
+.tl-sugg__place[data-sel="true"] { background: var(--tl-hover); color: var(--tl-ink); }
 /* THE SELECTION STATE IS A GROUND, NOT A LINE. The field two pixels above is
    already wearing the one accent ring this gesture is allowed; a second accent
    on the highlighted row would be the double line again, one element down. */
@@ -1119,7 +1224,7 @@ body.tl-dragging { cursor: grabbing; }
 .tl-sugg__need {
   grid-column: 2 / -1;
   grid-row: 2;
-  font-size: var(--tl-text-2xs);
+  font-size: 12px;
   line-height: 1.3;
   color: var(--tl-ink-3);
   overflow: hidden;
@@ -1157,15 +1262,14 @@ body.tl-dragging { cursor: grabbing; }
    me to add it as a new lane." The dot is the lane's own swatch — the same
    colour the layer panel gives it — so the row you choose and the row that
    flashes in the panel are visibly the same thing. */
-.tl-sugg__row--lane .tl-sugg__meta { font-family: var(--tl-font-ui); }
 .tl-sugg__dot {
   width: 7px; height: 7px;
   border-radius: var(--tl-radius-full);
   align-self: center;
 }
 .tl-sugg__name {
-  font-size: var(--tl-text-xs);
-  line-height: 1.25;
+  font-size: 13px;
+  line-height: 1.35;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1173,18 +1277,20 @@ body.tl-dragging { cursor: grabbing; }
 /* The dates are the disambiguator — two "Alexandria"s are told apart by them —
    so they are quiet but never dropped. */
 .tl-sugg__meta {
-  font-family: var(--tl-font-mono);
-  font-size: var(--tl-text-2xs);
+  font-size: 12px;
+  max-width: 15em;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
   color: var(--tl-ink-3);
   white-space: nowrap;
 }
 .tl-sugg__more {
-  padding: var(--tl-space-3);
-  font-size: var(--tl-text-2xs);
+  padding: 6px 8px 4px;
+  font-size: 12px;
   color: var(--tl-ink-3);
   border-top: var(--tl-border) solid var(--tl-rule-soft);
-  margin-top: var(--tl-space-2);
+  margin-top: 4px;
 }
 /* NOTHING FOR THAT WORD. A search that finds nothing used to draw nothing at
    all — no list, no message, and a board dimmed to 12% by a query that matched
@@ -1192,8 +1298,8 @@ body.tl-dragging { cursor: grabbing; }
    overflow line's quiet ink WITHOUT its rule: there is nothing above it to be
    separated from. */
 .tl-sugg__miss {
-  padding: var(--tl-space-3);
-  font-size: var(--tl-text-2xs);
+  padding: 6px 8px;
+  font-size: 12px;
   color: var(--tl-ink-3);
 }
 
@@ -1201,15 +1307,14 @@ body.tl-dragging { cursor: grabbing; }
    is a label, not a control: it never takes the cursor and never takes a turn
    in the arrow-key order. */
 .tl-sugg__group {
-  padding: var(--tl-space-3) var(--tl-space-3) var(--tl-space-2);
-  font-family: var(--tl-font-mono);
-  font-size: var(--tl-text-2xs);
-  letter-spacing: var(--tl-track-caps);
-  text-transform: uppercase;
+  padding: 6px 8px 2px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
   color: var(--tl-ink-3);
 }
 .tl-sugg__group:not(:first-child) {
-  margin-top: var(--tl-space-2);
+  margin-top: 4px;
   border-top: var(--tl-border) solid var(--tl-rule-soft);
 }
 /* A view has no domain colour to carry — it is a place to stand, not a thing
@@ -1253,11 +1358,15 @@ body.tl-dragging { cursor: grabbing; }
    whole app already makes.
 */
 .tl-notice {
-  position: absolute;
-  left: calc(var(--tl-panel-w) + var(--tl-gutter) * 2);
-  right: calc(var(--tl-panel-w) + var(--tl-gutter) * 2);
-  bottom: var(--tl-gutter);
-  z-index: var(--tl-z-panel);
+  /* ROUND 2: a notice lives in the YEAR-RAIL strip, never over the board
+     ("This toast is uuugly and overlapping mozart"). Centred on the rail,
+     above it in z, 28px — the rail is chrome, the board is content. */
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: max(6px, calc((var(--tl-rail-time) - 28px) / 2));
+  z-index: var(--tl-z-pop);
+  min-height: 28px;
   /* As wide as its one line and no wider — but never wider than the strip it is
      inset into. The cap has to be spelled out: a percentage max-width resolves
      against the STAGE, not against the inset box, and `fit-content` cannot help
@@ -1265,20 +1374,18 @@ body.tl-dragging { cursor: grabbing; }
      whole width. So the cap subtracts the same two insets the box above sets,
      and the message (min-width: 0, ellipsis) is what gives way. */
   width: max-content;
-  max-width: calc(100% - (var(--tl-panel-w) + var(--tl-gutter) * 2) * 2);
+  max-width: min(560px, calc(100% - 24px));
   margin-inline: auto;
   display: flex;
   align-items: center;
   gap: var(--tl-space-4);
   padding: var(--tl-space-2) var(--tl-space-2) var(--tl-space-2) var(--tl-space-5);
-  background: var(--tl-surface-over);
-  -webkit-backdrop-filter: blur(14px) saturate(1.3);
-  backdrop-filter: blur(14px) saturate(1.3);
-  border: var(--tl-border) solid var(--tl-rule);
-  border-radius: var(--tl-radius-sm);
+  background: var(--tl-surface);
+  border: 0;
+  border-radius: var(--tl-radius-control);
   box-shadow: var(--tl-shadow-panel);
   font-family: var(--tl-font-ui);
-  font-size: var(--tl-text-sm);
+  font-size: var(--tl-text-meta);
   line-height: var(--tl-lh-ui);
   color: var(--tl-ink-2);
   animation: tl-notice-in var(--tl-dur-base) var(--tl-ease) both;
@@ -1384,13 +1491,13 @@ body.tl-dragging { cursor: grabbing; }
 /* --tl-chip-h is the chip height AS A NUMBER anything else can do arithmetic
    with. #cubeChain's well has to end on a row boundary, and it cannot if the
    only place the height exists is a literal inside a media query. */
-.tl-panel__bd { --tl-chip-h: var(--tl-ctl-sm); --tl-chip-gap: var(--tl-space-3); }
+.tl-panel__bd { --tl-chip-h: 24px; --tl-chip-gap: 4px; }
 
 @media (max-height: 820px) {
   .tl-panel__bd {
     gap: var(--tl-space-3);
     padding: var(--tl-space-4) var(--tl-space-5);
-    --tl-chip-h: 25px;
+    --tl-chip-h: 24px;
     --tl-chip-gap: var(--tl-space-2);
   }
   .tl-panel__bd .tl-field-group { gap: var(--tl-space-2); }
@@ -1522,7 +1629,7 @@ body.tl-dragging { cursor: grabbing; }
 }
 .tl-cube-readout[hidden] { display: none; }
 .tl-cube-readout__y {
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xl);
   font-weight: var(--tl-w-semi);
   letter-spacing: var(--tl-track-num);
@@ -1533,8 +1640,6 @@ body.tl-dragging { cursor: grabbing; }
 .tl-cube-readout__s {
   font-family: var(--tl-font-ui);
   font-size: var(--tl-text-2xs);
-  letter-spacing: var(--tl-track-caps);
-  text-transform: uppercase;
   color: var(--tl-ink-3);
 }
 
@@ -1560,7 +1665,7 @@ body.tl-dragging { cursor: grabbing; }
    because every one of them is a measurement. */
 .tl-label__v {
   float: right;
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xs);
   font-variant-numeric: tabular-nums;
   letter-spacing: var(--tl-track-0);
@@ -1634,7 +1739,7 @@ body.tl-dragging { cursor: grabbing; }
 /* The frame meter, flush right in the Reading panel's header. A measurement,
    so mono; tabular figures so the numbers do not jitter at 60 Hz. */
 .tl-cube-stats {
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xs);
   font-variant-numeric: tabular-nums;
   color: var(--tl-ink-3);
@@ -1772,8 +1877,8 @@ body.tl-dragging { cursor: grabbing; }
    the row reading as a name rather than as a toolbar. This is the general shape
    of the answer wherever hover carried information: on touch, show it. */
 @media (hover: none) {
-  .tl-ldetail, .tl-lx { opacity: .65; }
-  .tl-ldetail:active, .tl-lx:active { opacity: 1; }
+  .tl-licon { opacity: .55; }
+  .tl-licon:active { opacity: 1; }
 }
 
 /* ── 7. WHAT A FINGER CAN HIT IN THE PANEL ────────────────────────────────────
@@ -1785,9 +1890,8 @@ body.tl-dragging { cursor: grabbing; }
    which is the part of the target a thumb actually misses. The remaining
    shortfall in height is real, is reported upward, and is not solvable here. */
 @media (pointer: coarse) {
-  .tl-lx   { width: 26px; }
+  .tl-licon { width: 28px; }
   .tl-lchev { width: 22px; }
-  .tl-ldetail { padding: 0 var(--tl-space-3); }
 }
 
 /* ── 7b. THE PANEL CHEVRON IS A THUMB TARGET ──────────────────────────────────
@@ -1844,49 +1948,19 @@ body.tl-dragging { cursor: grabbing; }
    so width is moot there; and control HEIGHTS only shrink under a fine pointer
    — on a finger the tap floor tokens.css sets (36/32) still wins, because a
    22px chip is a smaller panel for a mouse and a missed press for a thumb. */
+/* ROUND 2: the panels keep the one system — 12/13px type, 28px controls, the
+   32px header — and get their compactness from width and rhythm instead of
+   from a private, smaller type scale (which is what made them read as a
+   second design language). */
 @media (min-width: 760px) {
-  :root { --tl-panel-w: 196px; }
-  .tl-col > .tl-panel {
-    --tl-text-2xs: 9px;
-    --tl-text-xs: 10px;
-    --tl-text-sm: 11px;
-    --tl-text-base: 12px;
-    --tl-text-prose: 12px;
-    --tl-group-pad: var(--tl-space-4);
-  }
-  .tl-col > .tl-panel .tl-panel__hd {
-    height: 24px;
-    gap: var(--tl-space-3);
-    padding: 0 var(--tl-space-1) 0 var(--tl-space-4);
-  }
-  .tl-col > .tl-panel .tl-panel__bd {
-    gap: var(--tl-space-4);
-    padding: var(--tl-space-4);
-  }
-  .tl-col > .tl-panel .caption { line-height: 1.4; }
-  .tl-col > .tl-panel :is(.chip, .tl-chip) { padding: 0 var(--tl-space-3); gap: var(--tl-space-2); }
+  :root { --tl-panel-w: 216px; }
+  .tl-col > .tl-panel { --tl-group-pad: 10px; }
+  .tl-col > .tl-panel .caption { line-height: var(--tl-lh-prose); }
   .tl-col > .tl-panel :is(.chip, .tl-chip) .dot { width: 6px; height: 6px; }
-  .tl-col > .tl-panel :is(.btn, .tl-btn) { padding: 0 var(--tl-space-4); gap: var(--tl-space-2); }
-  .tl-col > .tl-panel .tl-btn svg { width: 11px; height: 11px; }
-  /* flow.ts writes the region chips' "only" tag with an inline 7px inset; the
-     chip around it just lost 2px a side, so the tag gives up the same. */
-  .tl-col > .tl-panel .chip .only { padding-left: 5px !important; }
 }
 @media (min-width: 760px) and (max-width: 1023px) {
-  :root { --tl-panel-w: 172px; }
+  :root { --tl-panel-w: 192px; }
 }
-@media (min-width: 760px) and (pointer: fine) {
-  .tl-col > .tl-panel { --tl-ctl: 26px; --tl-ctl-sm: 22px; }
-}
-/* The short-viewport density step (§ Responsive, max-height 820) writes its chip
-   and button heights as LITERALS — 25px and 28px — which would now be taller
-   than the compact defaults above. Restated one notch below them, so a short
-   screen is never the one place the panels grow back. */
 @media (min-width: 760px) and (max-height: 820px) and (pointer: fine) {
-  .tl-col > .tl-panel .tl-panel__bd {
-    --tl-chip-h: 20px;
-    gap: var(--tl-space-3);
-    padding: var(--tl-space-3) var(--tl-space-4);
-  }
-  .tl-col > .tl-panel .tl-panel__bd :is(.btn, .tl-btn) { height: 22px; }
+  .tl-col > .tl-panel .tl-panel__bd { --tl-chip-h: 24px; gap: 8px; padding: 8px 10px; }
 }

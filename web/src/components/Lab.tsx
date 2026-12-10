@@ -21,15 +21,15 @@
    below therefore covers all ten ids.
    ============================================================================= */
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   catColor, clampDomain, fmtBig, fmtSpan, fmtY, initData, onAtlas, setGotoTab, setLanes, SelStore,
-  TimeStore, tokens, warmAtlas, YMAX, YMIN,
+  TimeStore, tokens, warmAtlas, YMAX, YMIN, YREF,
   type Datasets,
 } from '@/render/shared';
 import { buildRelIndex } from '@/render/relations';
 import { SelCard, type SelSource } from '@/render/selcard';
-import { WorldMap } from '@/render/map';
+import { WorldMap, MAP_STEPS, MAP_H0, deepParts, fmtMapYear } from '@/render/map';
 import { TL } from '@/render/timeline';
 import { LayerPanel } from '@/render/layerpanel';
 import { VT } from '@/render/vertical';
@@ -42,7 +42,8 @@ import { Pop, loadPopulation } from '@/render/population';
 import { buildGallery } from '@/render/gallery';
 import { Conn, initConn, loadRelations } from '@/render/connections';
 import { searchCorpus, searchLayers, queryMatch, yearOf, type Haystack, type Hit, type LayerHit } from '@/render/search';
-import { Layers, layerDef, planReveal, reveal, type RevealPlan } from '@/render/layers';
+import { Layers, layerDef, lanesOf, pickLane, planReveal, reveal, type RevealPlan } from '@/render/layers';
+import { kidsOf } from '@/render/pocket';
 import { describe, perspectiveSpan, setPolityAliases, type Subject } from '@/render/subject';
 import { railPos, railYear, railNum, railEraOf, SNAPSHOTS } from './rail';
 import { ViewNotes, Welcome, type WelcomeState } from './Onboarding';
@@ -150,8 +151,8 @@ interface ViewMeta { seg: string; name: string; gist: string; meta: string; rail
 const VIEWS: Record<ViewId, ViewMeta> = {
   map: {
     seg: 'Borders', name: 'World map + time dial', rail: 'live',
-    gist: 'Fix a moment, show me everywhere — drag the index to move the world.',
-    meta: '18 snapshots · 3000 BCE – 1994',
+    gist: 'Fix a moment, show me everywhere — scroll to move the world through time.',
+    meta: '18 snapshots · 3000 BCE – 1994 · continents back 1 billion years',
   },
   // HABITATION, NOT "PEOPLE". "People shuold be called something else, it seems
   // like it will show positions of people. instead it should be like people
@@ -390,6 +391,48 @@ function sizeRenderers() {
   Horizon.H = geoH; Pop.H = geoH;
 }
 
+/**
+ * ARRIVING ON THE TIMELINE ACROSS THE AGES. The map now steps back to 1 billion
+ * years, and ensureYearVisible() keeps the reader's span when it re-centres —
+ * so a 5,000-year window landed on 300 million years ago as a blank sliver of
+ * the Carboniferous, and the 360-million-year window that came back from it
+ * drew 1783 as a hairline against the present. So the window answers to the
+ * moment:
+ *   · deep (a million years or more ago): centred on it — panned when the
+ *     window is already the right order of size, otherwise the moment ±60% of
+ *     its age, so 300 Ma frames 480–120 Ma, Pangaea's whole life;
+ *   · history outside the window: centred on it at the reader's span (±2,500
+ *     years when that span is a deep one), narrowed near the present so the
+ *     future margin never shifts it off the moment.
+ * Centred in YEARS, because once the reader pans, the centre-year observer
+ * reads the window's linear middle back into TimeStore — so the timeline and
+ * the map agree on the moment, and returning to the map lands on the same
+ * snapshot. A moment already inside a window of its own order stays put: the
+ * observer no longer publishes the centre on arrival (see its seed below).
+ */
+function arriveAcrossAges(): boolean {
+  if (TL._holdYear) return false;                 // a deliberate framing outranks it
+  const y = TimeStore.year, a = YREF - y;
+  if (!Number.isFinite(y) || !(a > 0)) return false;
+  const span = TL.d1 - TL.d0, inside = y >= TL.d0 && y <= TL.d1;
+  // h never exceeds a / 0.72: the domain clamp keeps the present within 15%
+  // of the right edge, i.e. it SHIFTS any window reaching past y + 0.3·(2h)…
+  // and a shifted window has a different centre. Narrowed instead, the centre
+  // stays exactly on the moment — 1994 comes back as 1994, not 1991.
+  let h = 0;
+  if (a >= 1e6) {
+    if (inside && span >= a * 0.2 && span <= a * 4) return false;   // the reader's deep framing
+    h = a * 0.6;
+  } else if (!inside) {
+    h = Math.min(span > 1e5 ? 2500 : span / 2, a / 0.72);
+  } else if (span > 1e5) {
+    h = Math.min(2500, a / 0.72);                 // a deep window with history as a hairline in it
+  }
+  if (!(h > 0)) return false;
+  TL.frameTo(y - h, y + h);
+  return true;
+}
+
 function renderTab(v: ViewId) {
   sizeRenderers();
   switch (v) {
@@ -403,8 +446,8 @@ function renderTab(v: ViewId) {
     // so the store already agrees.
     case 'pop': Pop.syncToYear(TimeStore.year); Pop.render(); break;
     case 'horizon': Horizon.syncToYear(TimeStore.year); Horizon.render(); break;
-    case 'zoom': TL.ensureYearVisible(); TL.render(); break;
-    case 'vertical': TL.ensureYearVisible(); VT.render(); break;
+    case 'zoom': if (!arriveAcrossAges()) TL.ensureYearVisible(); TL.render(); break;
+    case 'vertical': if (!arriveAcrossAges()) TL.ensureYearVisible(); VT.render(); break;
     case 'flow': Flow.render(); break;
     case 'braid': Braids.religion.render(); break;
     case 'ideology': Braids.ideology.render(); break;
@@ -532,6 +575,21 @@ type SRow =
   | { k: 'c'; h: Hit; p: RevealPlan; to: ViewId | null }
   | { k: 'l'; l: LayerHit }
   | { k: 'v'; v: ViewId };
+
+/* ── WHERE DO YOU WANT TO SEE IT? ─────────────────────────────────────────────
+   The owner (10. 12. 2026): "only one result for mozart is shown - and i can
+   select in which context i want him - which lane i want to see him?"
+
+   So one row per thing (search.ts folds his life into him), and on the
+   SELECTED row a quiet trailing "in Music ▾" — also → or Tab — that opens the
+   places that row can land: today's landing first (the default, what Enter
+   does), then "on its own row" when the thing has curated contents, then the
+   other lanes on the board that hold it, then Map and Flow when they can show
+   it. Five at most. */
+interface Ctx { key: string; label: string; meta?: string; short: string; act: () => void }
+/** A lane's name, short enough to trail a row: the lane part when the region
+ *  makes it long ("MidEast & Africa · States & empires" → "States & empires"). */
+const laneShort = (name: string) => (name.length > 22 && name.includes(' · ') ? name.split(' · ').pop()! : name);
 
 /**
  * THE ROW'S SECOND LINE — ONE GRAMMAR: WHERE THIS THING IS.
@@ -915,15 +973,8 @@ let landingGen = 0;
  *  called that destination "Timeline" since it had destinations. */
 const destWord = (v: ViewId) => v === 'zoom' ? 'Timeline' : VIEWS[v].seg;
 
-/** WHAT THE REVEAL ACTUALLY TOOK, in the panel's own vocabulary. The
- *  two needs are two different events and they are spelled differently; the
- *  dial is named only when it actually moved (an `add` can carry one too). */
-function didLine(p: RevealPlan): string {
-  const at = p.detailWord ? ` at “${p.detailWord}”` : '';
-  if (p.need === 'add') return `Opened “${p.layerName}” for now${at} — Keep it or ✕ in its row`;
-  if (p.need === 'show') return `Opened “${p.layerName}” in its folded group${at} — Keep it or ✕ in its row`;
-  return `Raised “${p.layerName}” to “${p.detailWord}”`;
-}
+/* didLine() — the landing toast's sentence — is gone with the toast (round 2):
+   the temporary lane's own gutter row says "for now · Keep ✕". */
 
 /* A ROW THAT CANNOT ACT IS NOT IN THE ARROW ORDER. A content hit whose thing is
    not drawn on this timeline at all (a belief stream, a spread with no
@@ -1000,6 +1051,9 @@ function frameSettled(a: number, b: number) {
 
 interface UrlState { v: ViewId | null; y: number | null; s: number | null }
 
+const subNever = () => () => {};
+const readDebug = () => new URLSearchParams(location.search).has('debug');
+
 function readUrl(): UrlState {
   const none: UrlState = { v: null, y: null, s: null };
   if (typeof location === 'undefined') return none;
@@ -1030,6 +1084,8 @@ const I = {
   prev: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5" /></svg>,
   next: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" /></svg>,
   close: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>,
+  plus: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" /></svg>,
+  minus: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3.5 8h9" /></svg>,
   // The wordmark's one affordance. 1.5 rather than the 1.3 the mark's own glyph
   // uses, because it is drawn at 9px and a 1.3 stroke disappears there — and it
   // is painted --tl-ink-3 by shell.css, a step quieter than the word it follows,
@@ -1155,6 +1211,9 @@ export default function Lab() {
   // the server), and an effect clears it once localStorage has been consulted.
   const seen = useRef<Set<string>>(new Set());
   const narrow = useSyncExternalStore(subNarrow, () => matchMedia(NARROW).matches, () => false);
+  /* ?debug=1 shows the internal and experimental doors (round 2: "some look
+     like a demo features"). Read once; a URL flag never changes under a page. */
+  const debug = useSyncExternalStore(subNever, readDebug, () => false);
   const collapsed = collapsedBy ?? narrow;
   const readCollapsed = readCollapsedBy ?? narrow;
   const viewRef = useRef<ViewId>(view);
@@ -1165,6 +1224,7 @@ export default function Lab() {
   // wiring closure reads the ref, so it can never be holding a stale copy.
   const goToRef = useRef<((id: string) => void) | null>(null);
   const showTlRef = useRef<((id: string) => void) | null>(null);
+  const flashRef = useRef<((lane: string) => void) | null>(null);
 
   const meta = VIEWS[view];
   // A HIDDEN view (Concepts, and a deep link to Connections or the Cube) is
@@ -1390,7 +1450,23 @@ export default function Lab() {
         // the two agree from the start and nothing moves.
         const u0 = url0.current ?? readUrl();
         if (u0.y !== null) {
-          if (u0.s !== null) { TL.d0 = u0.y - u0.s / 2; TL.d1 = u0.y + u0.s / 2; }
+          // CLAMPED, like every other path that writes the window: a Map link
+          // at 1994 carrying a 5,000-year span would otherwise centre the
+          // timeline on 1994 and hand the reader 2,500 years of empty future.
+          //
+          // A LINK FROM ANY OTHER VIEW KEEPS ITS MOMENT AT THE CENTRE. The
+          // clamp SHIFTS a window, so `?v=map&y=1783&s=5026` became
+          // −2246…2780, whose centre is 267 — and the timeline then handed the
+          // map back 400 CE. Off the timeline the span was never the reader's
+          // choice, so it is narrowed near the present (h ≤ ago/0.72, the
+          // arrival rule) and, in deep time, sized to the moment: a few
+          // thousand years centred on 300 Ma is an empty sliver. A timeline
+          // link's window IS the reader's framing, and is only clamped.
+          if (u0.s !== null) {
+            const ago = YREF - u0.y, onTl = u0.v === 'zoom' || u0.v === 'vertical';
+            const h = onTl || !(ago > 0) ? u0.s / 2 : ago >= 1e6 ? ago * 0.6 : Math.min(u0.s / 2, ago / 0.72);
+            const [a, b] = clampDomain(u0.y - h, u0.y + h); TL.d0 = a; TL.d1 = b;
+          }
           WorldMap.syncToYear(u0.y);
           TimeStore.set(u0.y, 'ui');
         }
@@ -1408,6 +1484,8 @@ export default function Lab() {
           // observer below turns the new window into the new moment, once, in
           // one place.
           showOnTimeline: (id) => { showTlRef.current?.(id); },
+          // the card's context line: land on the subject, then light its lane
+          showLane: (id, lane) => { showTlRef.current?.(id); flashRef.current?.(lane); },
           goTo: (id) => { goToRef.current?.(id); },
           // AT THE CURRENT GLOBAL YEAR — syncToYear moves the map to the nearest
           // snapshot without writing TimeStore back, so the rail keeps reading
@@ -1635,17 +1713,17 @@ export default function Lab() {
         // atlas year only earns a mention when it is NOT the year you are at,
         // which happens exactly when a card sent you here off-snapshot.
         year = TimeStore.year;
-        const shot = (WorldMap as any).year();
-        era = shot === year
-          ? `${railEraOf(year)} · ${WorldMap.ix + 1}/18`
-          // fmtY, not railNum: railNum drops the era, so the 1 BCE snapshot
-          // came out as a bare "ATLAS 1" — indistinguishable from 1 CE, which
-          // is the one place on this line where the era actually decides the
-          // meaning.
-          : `${railEraOf(year)} · ATLAS ${fmtY(shot)} · ${WorldMap.ix + 1}/18`;
+        const shot = WorldMap.year();
+        // BEFORE HISTORY the numeral is millions of years and the caption says
+        // so: "300" over "million years ago". The snapshot only earns a mention
+        // when it is not the moment — fmtY/fmtMapYear, not railNum, because
+        // the era decides the meaning there ("1 BCE" is not "1").
+        const dp = deepParts(year);
+        const eraWord = dp ? dp[1] : railEraOf(year);
+        era = shot === year ? eraWord : `${eraWord} · map of ${fmtMapYear(shot)}`;
       } else if (v === 'pop') {
         year = Pop.year();
-        era = `${railEraOf(year)} · slice ${Math.round(Pop.ix) + 1}/${Math.max(1, Pop.slices().length)}`;
+        era = railEraOf(year);
       } else {
         year = Horizon.year;
         era = `${railEraOf(year)} · standing still`;
@@ -1653,10 +1731,13 @@ export default function Lab() {
       const pct = railPos(year);
       setIndex(pct);
       const flag = document.getElementById('railFlag');
-      if (flag) flag.textContent = railNum(year);
+      // the engraved ruler starts at 3000 BCE, so a deep moment pins the index
+      // to its left edge and the flag names how far past it you are
+      const deepHere = v === 'map' && !!deepParts(year);
+      if (flag) flag.textContent = deepHere ? fmtBig(year) : railNum(year);
       if (v !== 'map' && v !== 'pop') { txt('railYear', railNum(year)); txt('railEra', era); }
       else { txt(v === 'map' ? 'mapEra' : 'popEra', era); }
-      stops.forEach(s => { s.dataset.here = String(Math.abs(railPos(+s.dataset.year!) - pct) < 0.35); });
+      stops.forEach(s => { s.dataset.here = String(!deepHere && Math.abs(railPos(+s.dataset.year!) - pct) < 0.35); });
       if (v === 'horizon' && generic && document.activeElement !== generic) generic.value = String(Math.round(pct * 10));
       return;
     }
@@ -1740,7 +1821,9 @@ export default function Lab() {
     // would tween against a stale window. The two timeline projections are not
     // in it: TL.ensureYearVisible() inside renderTab is their version of this,
     // with its own _holdYear, and calling both would be two courtesies arguing.
-    if (ready) { renderTab(view); arriveAtMoment(view, spanHome.current[view]); syncRail(); SelCard.setView(view); }
+    // Arriving on a map that stands in deep time closes a polity's card the
+    // same way stepping into it does (WorldMap.dropMapSelection).
+    if (ready) { renderTab(view); arriveAtMoment(view, spanHome.current[view]); syncRail(); if (view === 'map' && WorldMap.deep()) WorldMap.dropMapSelection(); SelCard.setView(view); }
   }, [view, ready, syncRail, writeUrl]);
 
   // Selecting something else closes the full list again — the dock is a place
@@ -1791,6 +1874,23 @@ export default function Lab() {
      one-member group has no seg at all), with the font, and with the viewport,
      so a media query could not know this. */
   const midRef = useRef<HTMLDivElement | null>(null);
+  /* THE SWITCHER'S THUMB (round 2 · D). One raised plate that slides under the
+     active word. Written straight to the DOM — it is geometry, not state — and
+     re-measured when the group changes, on resize and once the face lands. */
+  const switchRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const nav = switchRef.current; if (!nav) return;
+    const place = () => {
+      const on = nav.querySelector<HTMLElement>('.tl-switch__item[aria-selected="true"]');
+      nav.style.setProperty('--tl-thumb-x', on ? on.offsetLeft + 'px' : '0px');
+      nav.style.setProperty('--tl-thumb-w', on ? on.offsetWidth + 'px' : '0px');
+      nav.dataset.thumb = on ? 'on' : 'off';
+    };
+    place();
+    addEventListener('resize', place);
+    document.fonts?.ready.then(place).catch(() => {});
+    return () => removeEventListener('resize', place);
+  }, [group]);
   const [ovf, setOvf] = useState('');
   const readOvf = useCallback(() => {
     const el = midRef.current;
@@ -1888,7 +1988,13 @@ export default function Lab() {
         const c = Math.round((TL.d0 + TL.d1) / 2);
         const st = centreRef.current;
         const now = performance.now();
-        if (c !== st.y && now - st.t >= CENTRE_MS && Number.isFinite(c)) {
+        // ARRIVAL SEEDS, IT DOES NOT PUBLISH. The first frame on the timeline
+        // records the centre as already known; only a centre that then MOVES
+        // (the reader pans or zooms, or an arrival framing slides onto the
+        // moment) becomes the moment. Publishing it on arrival turned a map
+        // at 1783 into 267 — or 323 BCE — on a round trip nobody panned.
+        if (!Number.isFinite(st.y)) { if (Number.isFinite(c)) { st.y = c; st.t = now; } }
+        else if (c !== st.y && now - st.t >= CENTRE_MS && Number.isFinite(c)) {
           st.t = now; st.y = c;
           TimeStore.set(c, 'tl');
         }
@@ -1966,10 +2072,7 @@ export default function Lab() {
    */
   const scrubTo = (y: number, live: boolean) => {
     const v = viewRef.current;
-    if (v === 'map') {
-      WorldMap.stop(); WorldMap.syncToYear(y); WorldMap.render();
-      TimeStore.set((WorldMap as any).year(), 'map'); return;
-    }
+    if (v === 'map') { WorldMap.stop(); WorldMap.go(WorldMap.nearest(y)); return; }   // store, then paint
     if (v === 'pop') {
       if (!Pop.slices().length) return;
       Pop.stop(); Pop.syncToYear(y); Pop.render();
@@ -2038,7 +2141,10 @@ export default function Lab() {
   const sOpen = (sRows.length > 0 || sQ.length >= 2) && !!sBox;
   const sRowsRef = useRef<SRow[]>([]);
   const sSelRef = useRef(0);
-  useEffect(() => { sRowsRef.current = sRows; sSelRef.current = sSel; });
+  /** The selected row's context menu: -1 shut, else the highlighted place. */
+  const [sCtx, setSCtx] = useState(-1);
+  const sCtxRef = useRef(-1);
+  useEffect(() => { sRowsRef.current = sRows; sSelRef.current = sSel; sCtxRef.current = sCtx; });
 
   const placeSearch = useCallback(() => {
     const box = document.getElementById('cmdk');
@@ -2053,11 +2159,13 @@ export default function Lab() {
     // than that — hanging it off the field's left edge would push it off the
     // right of the screen. Clamp it into the window, the way the tooltip and
     // the layer popovers already do.
-    const w = Math.max(fr.width, 320);
+    // 380, not 320: one row now carries a name, its years and its place ("in
+    // Music ▾"), and at 320 the name was the thing that gave way.
+    const w = Math.min(Math.max(fr.width, 380), innerWidth - 16);
     setSBox({ left: Math.max(8, Math.min(fr.left, innerWidth - w - 8)), top: fr.bottom + 4, width: w });
   }, []);
 
-  const closeSearch = useCallback(() => { setSRows([]); setSTotal(0); setSSel(0); setSQ(''); }, [setSRows, setSTotal, setSSel, setSQ]);
+  const closeSearch = useCallback(() => { setSRows([]); setSTotal(0); setSSel(0); setSQ(''); setSCtx(-1); }, [setSRows, setSTotal, setSSel, setSQ]);
 
   /* ── EMPTYING THE FIELD IS ONE ACT, AND IT IS THIS ONE ─────────────────────
      "Search bar is missing X to remove contents of search."
@@ -2188,13 +2296,11 @@ export default function Lab() {
       // A PERMANENT ADD IS NOT "FOR NOW". The library, the card's "Add new
       // lane" and a restore put a lane on the board for good; only a landing's
       // temporary lane (Layers.tempOf) is the one with Keep / ✕ in its row.
+      // ROUND 2: no toast for a landing's temporary lane — its own gutter row
+      // carries "for now · Keep ✕" (canvas builder). A permanent add still says
+      // so, in the year-rail strip (app.css §Notice), never over the board.
       const name = layerDef(id)?.name ?? id;
-      setNotice({
-        text: Layers.tempOf(id)
-          ? didLine({ need: 'add', layer: id, layerName: name, detail: null, detailWord: null, why: null })
-          : `Added “${name}”`,
-        n: ++noticeN,
-      });
+      if (!Layers.tempOf(id)) setNotice({ text: `Added “${name}”`, n: ++noticeN });
       // The panel with the row in it only exists on the horizontal timeline —
       // flashLayer's own precondition, and the reason the search's lane row has
       // always navigated before locating.
@@ -2394,8 +2500,10 @@ export default function Lab() {
       // wherever the glide did (a temporary Europe · Wars lane, 900px down,
       // never reached the window).
       flashLayer(plan.layer, to !== 'zoom');
-      setNotice({ text: didLine(plan), n: ++noticeN });
-    } else setNotice(null);                            // nothing changed, nothing to say
+    }
+    // ROUND 2 — NO LANDING TOAST. "This toast is uuugly and overlapping mozart"
+    // (Michal, 10. 12. 2026). The lane it opened says so in its own row.
+    setNotice(null);
   }, [go, flashLayer, centreMark]);
   useEffect(() => { showTlRef.current = (id: string) => goToSubject(id, 'zoom', 'point'); }, [goToSubject]);
 
@@ -2575,6 +2683,7 @@ export default function Lab() {
     });
   }, [landingFor]);
   useEffect(() => { goToRef.current = goHere; }, [goHere]);
+  useEffect(() => { flashRef.current = (lane: string) => flashLayer(lane, false); }, [flashLayer]);
 
   /* ── "ALL N →" IS THE SAME LIST, SO IT IS THE SAME GESTURE ─────────────────
      The card shows the top four connections; "All 23 →" opens the docked
@@ -2625,7 +2734,7 @@ export default function Lab() {
   const buildRows = useCallback((raw: string): { rows: SRow[]; total: number } => {
     const q = raw.trim().toLowerCase();
     if (q.length < 2) return { rows: [], total: 0 };
-    const { hits, total } = searchCorpus(raw, SEARCH_CAP);
+    const { hits, total } = searchCorpus(raw, SEARCH_CAP, id => (kidsOf(id)?.kids || []).map(k => k.id));
     const layers = searchLayers(raw, LAYER_CAP);
     /* CONCEPTS IS NOT AN ANSWER TO A WORD. It is the founder's own design deck
        — ten rated sketches of ways to see history — and he ordered it hidden
@@ -2699,8 +2808,7 @@ export default function Lab() {
    * Nothing between 3 and 4 can fail: reveal() has already made Layers.has and
    * passesDetail both true for the layer that draws it.
    */
-  const takeRow = useCallback((r: SRow) => {
-    if (r.k === 'c' && r.to === null) return;            // the door is bolted here too
+  const leaveField = useCallback(() => {
     closeSearch();
     const box = document.getElementById('cmdk') as HTMLInputElement | null;
     if (box) { box.value = ''; box.blur(); }
@@ -2719,6 +2827,10 @@ export default function Lab() {
     // gone and would sit at 12% on a view the reader had not even reached yet.
     TL.clearSearch();
     Conn.setQuery('');
+  }, [closeSearch]);
+  const takeRow = useCallback((r: SRow) => {
+    if (r.k === 'c' && r.to === null) return;            // the door is bolted here too
+    leaveField();
 
     if (r.k === 'v') { go(r.v); return; }
 
@@ -2743,7 +2855,72 @@ export default function Lab() {
     const land = sub ? landingFor(view, sub, planReveal(r.h.id)) : null;
     if (!land) return;                                   // drawable nowhere — do nothing
     land.act();
-  }, [closeSearch, landingFor, view, go, flashLayer]);
+  }, [leaveField, landingFor, view, go, flashLayer]);
+
+  /** THE PLACES THE SELECTED ROW CAN LAND (see Ctx). Empty for anything but a
+   *  takeable content row; one entry means there is no choice to offer. */
+  const ctxOf = useCallback((r: SRow | undefined): Ctx[] => {
+    if (!r || r.k !== 'c' || r.to === null) return [];
+    const id = r.h.id;
+    const sub = describe(id);
+    if (!sub) return [];
+    const plan = planReveal(id);
+    const onTl = plan.need !== 'never';
+    const tlTo: ViewId = view === 'vertical' ? 'vertical' : 'zoom';
+    const out: Ctx[] = [];
+    // 1. TODAY'S LANDING — the default, and exactly what Enter does.
+    if (r.to === 'zoom' || r.to === 'vertical') {
+      const name = (plan.layer && layerDef(plan.layer)?.name) || r.h.lane || 'Timeline';
+      out.push({ key: 'home', label: `In ${name}`, short: `in ${laneShort(name)}`, act: () => takeRow(r) });
+    } else {
+      out.push({ key: 'here', label: `On ${destWord(r.to)}`, short: `on ${destWord(r.to)}`, act: () => takeRow(r) });
+    }
+    // 2. ON ITS OWN ROW, its contents open under it (the expand-in-place pocket).
+    const K = onTl ? kidsOf(id) : null;
+    if (K) {
+      out.push({
+        key: 'row', label: sub.type === 'life' ? 'Life on its own row' : 'On its own row', short: 'on its own row',
+        meta: `${K.kids.length} inside`,
+        act: () => {
+          goToSubject(id, tlTo, 'search');
+          // MERGE HOOK (canvas builder): switch to their "land with the pocket open" API here.
+          requestAnimationFrame(() => { if (TL.pocket !== id) TL.togglePocket(id); });
+        },
+      });
+    }
+    // 3. ANY OTHER LANE ON THE BOARD THAT HOLDS IT — the card's own lane pick.
+    if (onTl) for (const l of lanesOf(id)) {
+      if (l.id === plan.layer || !Layers.has(l.id)) continue;
+      out.push({
+        key: 'lane:' + l.id, label: `In ${l.name}`, short: `in ${laneShort(l.name)}`,
+        act: () => { pickLane(id, l.id); goToSubject(id, tlTo, 'search'); },
+      });
+    }
+    // 4. THE OTHER VIEWS, when they can draw it — the card's own verdicts and acts.
+    if (r.to !== 'map' && destOpen(sub, 'map')) {
+      out.push({ key: 'map', label: 'On the map', short: 'on the map',
+        act: () => { SelCard.select(id, null, null, 'search'); SelCard.act('map'); } });
+    }
+    if (r.to !== 'flow' && sub.polity && destOpen(sub, 'flow')) {
+      out.push({ key: 'flow', label: 'In Flow', short: 'in Flow',
+        act: () => { SelCard.select(id, null, null, 'search'); SelCard.act('flow'); } });
+    }
+    return out.slice(0, 5);
+  }, [view, takeRow, goToSubject]);
+  const takeCtx = useCallback((c: Ctx) => { leaveField(); c.act(); }, [leaveField]);
+  /** The selected row's places, once per render of the open list. */
+  const selCtx = useMemo(() => (sRows.length ? ctxOf(sRows[sSel]) : []), [sRows, sSel, ctxOf]);
+
+  /* THE FIELD SAYS WHICH OPTION IS ACTIVE. The cursor never leaves the input,
+     so a screen reader learns the highlighted row — or the highlighted place in
+     the open context menu — through aria-activedescendant, set here on the
+     field the top bar renders (one attribute, no markup of theirs touched). */
+  useEffect(() => {
+    const box = document.getElementById('cmdk');
+    if (!box) return;
+    const act = !sRows.length ? '' : sCtx >= 0 ? `searchCtx-${sCtx}` : `searchRow-${sSel}`;
+    if (act) box.setAttribute('aria-activedescendant', act); else box.removeAttribute('aria-activedescendant');
+  }, [sRows, sSel, sCtx]);
 
   // The box is markup this file owns but timeline.ts wires; these listeners are
   // additional, never replacements, so nothing about the dimming changes.
@@ -2756,7 +2933,7 @@ export default function Lab() {
       const q = box.value.trim();
       setHasQ(!!box.value);
       const { rows, total } = buildRows(box.value);
-      setSRows(rows); setSTotal(total); setSSel(firstSel(rows));
+      setSRows(rows); setSTotal(total); setSSel(firstSel(rows)); setSCtx(-1);
       setSQ(q);
       // Two characters is where a query begins — under that there is nothing to
       // answer and nothing to say about it, which is why the list stays shut
@@ -2778,6 +2955,22 @@ export default function Lab() {
       const k = ev.key;
       if ((k === 'k' || k === 'K') && (ev.metaKey || ev.ctrlKey)) return;   // ⌘K refocuses
       const rows = sRowsRef.current;
+      /* THE CONTEXT MENU, when it is open, has the keys first: ↑ ↓ (and Tab)
+         move through the places, Enter lands there, ← and Esc fold it back
+         into the row. Anything else — typing — falls through and re-searches,
+         which shuts it. */
+      const ci = sCtxRef.current;
+      const opts = rows.length ? ctxOf(rows[sSelRef.current]) : [];
+      if (ci >= 0 && opts.length > 1) {
+        const n = opts.length;
+        if (k === 'Escape' || k === 'ArrowLeft') { ev.preventDefault(); ev.stopPropagation(); setSCtx(-1); return; }
+        if (k === 'ArrowDown' || (k === 'Tab' && !ev.shiftKey)) { ev.preventDefault(); setSCtx((ci + 1) % n); return; }
+        if (k === 'ArrowUp' || (k === 'Tab' && ev.shiftKey)) { ev.preventDefault(); setSCtx((ci - 1 + n) % n); return; }
+        if (k === 'Enter') { ev.preventDefault(); const c = opts[ci]; if (c) takeCtx(c); return; }
+      } else if (opts.length > 1 && ((k === 'Tab' && !ev.shiftKey)
+        || (k === 'ArrowRight' && box.selectionStart === box.value.length && box.selectionEnd === box.value.length))) {
+        ev.preventDefault(); setSCtx(0); return;
+      }
       if (k === 'Escape') {
         // Escape in the field closes the LIST first and gives the field up
         // second — two meanings, in the order a person expects them. The
@@ -2793,8 +2986,8 @@ export default function Lab() {
         return;
       }
       if (!rows.length) return;
-      if (k === 'ArrowDown') { ev.preventDefault(); setSSel(i => stepSel(rows, i, 1)); }
-      else if (k === 'ArrowUp') { ev.preventDefault(); setSSel(i => stepSel(rows, i, -1)); }
+      if (k === 'ArrowDown') { ev.preventDefault(); setSCtx(-1); setSSel(i => stepSel(rows, i, 1)); }
+      else if (k === 'ArrowUp') { ev.preventDefault(); setSCtx(-1); setSSel(i => stepSel(rows, i, -1)); }
       else if (k === 'Enter') {
         ev.preventDefault();
         const pick = rows[sSelRef.current] || rows[firstSel(rows)];
@@ -2819,7 +3012,7 @@ export default function Lab() {
       box.removeEventListener('focus', onFocus);
       box.removeEventListener('blur', onBlurOut);
     };
-  }, [ready, placeSearch, closeSearch, takeRow, buildRows, clearField]);
+  }, [ready, placeSearch, closeSearch, takeRow, buildRows, clearField, ctxOf, takeCtx]);
 
   // The list hangs off a rect, so anything that moves the rect moves it too.
   useEffect(() => {
@@ -2891,7 +3084,7 @@ export default function Lab() {
 
   const step = (d: number) => {
     const v = viewRef.current;
-    if (v === 'map') { WorldMap.stop(); WorldMap.ix = Math.max(0, Math.min(17, WorldMap.ix + d)); WorldMap.render(); TimeStore.set((WorldMap as any).year(), 'map'); }
+    if (v === 'map') { WorldMap.stop(); WorldMap.go(WorldMap.ix + d); }
     else if (v === 'pop') {
       const n = Pop.slices().length;
       if (!n) return;
@@ -2992,7 +3185,7 @@ export default function Lab() {
          back to whatever was pressed to open it, in both cases. */
       if (e.key === 'Escape') {
         if (welcome === 'in') { closeWelcome(); return; }
-        if (openGroup) { const id = openGroup; setOpenGroup(null); document.getElementById(`tab-btn-${id}`)?.focus(); }
+        if (openGroup) { setOpenGroup(null); document.getElementById('subBtn')?.focus(); }
         else if (markOpen) { setMarkOpen(false); document.getElementById('markBtn')?.focus(); }
         else if (notesOpen) { setNotesOpen(false); document.getElementById('notesBtn')?.focus(); }
         return;
@@ -3045,7 +3238,7 @@ export default function Lab() {
     if (!openGroup) return;
     const away = (ev: PointerEvent) => {
       const t = ev.target as HTMLElement | null;
-      if (!t?.closest?.('.tl-menu, .tl-switch__item')) setOpenGroup(null);
+      if (!t?.closest?.('.tl-menu, .tl-subview')) setOpenGroup(null);
     };
     addEventListener('pointerdown', away);
     return () => removeEventListener('pointerdown', away);
@@ -3060,7 +3253,7 @@ export default function Lab() {
      listener without a reader behind it" rule the dismissal effect above
      follows. */
   const placeGroupMenu = useCallback((id: string) => {
-    const btn = document.getElementById(`tab-btn-${id}`);
+    const btn = document.getElementById('subBtn') ?? document.getElementById(`tab-btn-${id}`);
     if (!btn) return;
     const r = btn.getBoundingClientRect();
     const w = 168;                                     // .tl-menu's min-width
@@ -3156,7 +3349,7 @@ export default function Lab() {
     return (
       <div className="tl-menu tl-menu--at" id={`menu-${g.id}`} role="menu"
         style={{ left: gBox.left, top: gBox.top }}
-        aria-labelledby={`tab-btn-${g.id}`}>
+        aria-labelledby="subBtn">
         {g.members.map(m => (
           <button key={m} type="button" role="menuitem" className="tl-menu__item"
             aria-current={m === view || undefined}
@@ -3204,7 +3397,7 @@ export default function Lab() {
      every view. Collapsed, .tl-panel keeps its glass, its rule and its shadow
      and shrinks to that header, which is the same "the thing is here, folded
      into a chip" shape the layers switch takes when its column is away. */
-  const hd = (title: string, extra?: React.ReactNode) => {
+  const hd = (title: string, extra?: React.ReactNode, help?: string) => {
     const reading = title === 'Reading';
     const off = reading ? readCollapsed : collapsed;
     const set = reading ? setReadCollapsedBy : setCollapsedBy;
@@ -3212,7 +3405,13 @@ export default function Lab() {
       <div className="tl-panel__hd">
         <span className="tl-panel__title">{title}</span>
         {extra}
-        <button className="tl-iconbtn" style={{ width: 20, height: 20 }}
+        {/* The help sentence that used to sit under the controls, repeating
+            them, is a "?" with a tooltip now (round 2). */}
+        {help && (
+          <span className="tl-iconbtn tl-panel__help" role="img" tabIndex={0}
+            aria-label={help} title={help}>{I.help}</span>
+        )}
+        <button className="tl-iconbtn"
           aria-label={`${off ? 'Show' : 'Hide'} ${title.toLowerCase()}`} aria-expanded={!off}
           onClick={() => set(!off)}>
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"
@@ -3269,10 +3468,12 @@ export default function Lab() {
     what?: React.ReactNode;
     /** the one-line "scroll to zoom" register, always last */
     note?: React.ReactNode;
+    /** how to drive the view — a "?" tooltip in the header, not a sentence */
+    help?: string;
   }) => (
     <aside {...panel('br', views, 'Controls')}>
       <div className="tl-panel__grip" aria-hidden="true" />
-      {hd('Controls')}
+      {hd('Controls', undefined, g.help)}
       <div className="tl-panel__bd">
         {g.where && <div className="tl-group" data-g="where">{g.where}</div>}
         {g.how && <div className="tl-group" data-g="how">{g.how}</div>}
@@ -3305,28 +3506,33 @@ export default function Lab() {
               (see shell.css, which was at pains to demote it and stays that
               way). The chevron is the only new pixel, and it is drawn a step
               quieter than the word. */}
+          {/* ROUND 2 · D: the mark is the glyph alone — the first tab already says
+              "Timeline", and the same word twice in one bar was the old bug. */}
           <span className="tl-mark">
-            <span className="tl-mark__glyph" aria-hidden="true">{I.mark}</span>
-            <button type="button" id="markBtn" className="tl-mark__word"
+            <button type="button" id="markBtn" className="tl-iconbtn tl-mark__btn"
               aria-haspopup="menu" aria-expanded={markOpen} aria-controls="markMenu"
+              aria-label="Timeline — a visual atlas of history" title="Timeline — a visual atlas of history"
               onClick={() => { setOpenGroup(null); setMarkOpen(o => !o); }}>
-              Timeline
-              <span className="tl-mark__chev" aria-hidden="true">{I.chev}</span>
+              {I.mark}
             </button>
             <div className="tl-menu" id="markMenu" role="menu"
               aria-labelledby="markBtn" hidden={!markOpen}>
-              <button type="button" role="menuitem" className="tl-menu__item"
-                aria-current={view === 'concepts' || undefined}
-                onClick={() => { setMarkOpen(false); leaveSearch('concepts'); }}>
-                Concepts, rated
-              </button>
+              {debug && (
+                <>
+                  <button type="button" role="menuitem" className="tl-menu__item"
+                    aria-current={view === 'concepts' || undefined}
+                    onClick={() => { setMarkOpen(false); leaveSearch('concepts'); }}>
+                    Concepts, rated
+                  </button>
+                  <div className="tl-menu__sep" role="separator" />
+                </>
+              )}
               {/* THE THEME, MOVED HERE FROM THE RAIL. "Make light/dark mode
                   selection more hidden somehow." A three-way row rather than a
                   cycling item, because a menu you opened on purpose can show
                   all three answers at once and say which one is on; picking one
                   leaves the menu open so the page can be judged under it. The
                   T key still cycles for anyone who never opens this. */}
-              <div className="tl-menu__sep" role="separator" />
               <div className="tl-menu__theme" role="group" aria-label="Theme" title="Theme — T cycles">
                 <span className="tl-menu__label" aria-hidden="true">Theme</span>
                 <span className="tl-seg">
@@ -3342,66 +3548,46 @@ export default function Lab() {
           </span>
 
           <div className="tl-rail__mid" ref={midRef} data-ovf={ovf || undefined}>
-            <nav className="tl-switch" role="tablist" aria-label="View">
+            {/* ROUND 2 · D — THREE WORDS AND A THUMB. The tabs are the groups and
+                nothing else: no chevrons. A press always takes you in, to the
+                member you were on last. The active one wears a raised thumb that
+                slides in a sunken track (placed by the effect on [group]). The
+                group's members are ONE quiet dropdown after the switcher (below),
+                not a popover per tab. */}
+            <nav className="tl-switch" role="tablist" aria-label="View" ref={switchRef}>
+              <span className="tl-switch__thumb" aria-hidden="true" />
               {GROUPS.map(g => {
-                const many = g.members.length > 1;
                 const here = g.id === group;
                 return (
                   <button key={g.id} id={`tab-btn-${g.id}`} className="tl-switch__item" role="tab"
-                      aria-selected={here}
-                      aria-controls={many && openGroup === g.id ? `menu-${g.id}` : `tab-${GROUP_DEFAULT[g.id]}`}
-                      aria-haspopup={many ? 'menu' : undefined}
-                      aria-expanded={many ? openGroup === g.id : undefined}
-                      title={many
-                        ? (here ? `${g.label} — choose a view` : `${g.label} · ${g.members.map(m => VIEWS[m].seg).join(' · ')}`)
-                        : undefined}
-                      onClick={e => {
-                        /* THE WHOLE RULE, IN ONE BRANCH, ON ONE CONTROL.
-                           The chevron is a SPAN inside this button rather than a
-                           second button beside it, and the difference is not
-                           laziness: the active tab's plate and its 2px underline
-                           are drawn on .tl-switch__item, so a chevron outside it
-                           would sit outside the mark that says you are here, and
-                           a second <button> would put a second focus stop in a
-                           row that already scrolls on a phone. Which half was
-                           pressed is a question the event can answer.
-
-                             · ON THE CHEVRON — the list, from anywhere. This is
-                               the founder's "a dropdown right where the tab is":
-                               standing on Flow, Map's members are one press away.
-                             · ON THE WORD, outside the group — a tab, unchanged:
-                               it takes you in, to whichever member you were on
-                               last.
-                             · ON THE WORD, inside the group — the list. Going to
-                               the view you are already on is a no-op, so the
-                               press spends itself on the only other thing the tab
-                               has to offer, and the target is the whole tab
-                               rather than 9px of glyph, which is what makes this
-                               work under a thumb.
-
-                           A KEYBOARD gets the word's behaviour (Enter targets
-                           the button itself): Tab to MAP, Enter to enter it,
-                           Enter again for the list. Two presses instead of one,
-                           no gesture to discover, everything reachable.
-
-                           A group with one member never reaches any of it — five
-                           tabs behave exactly as they did. */
-                        const onChev = !!(e.target as HTMLElement | null)?.closest?.('.tl-switch__disc');
-                        if (many && (onChev || here)) {
-                          setMarkOpen(false);
-                          placeGroupMenu(g.id);        // measure before the list exists
-                          setOpenGroup(o => o === g.id ? null : g.id);
-                          return;
-                        }
-                        setOpenGroup(null);
-                        leaveSearch(g.members.includes(view) ? view : lastMember.current[g.id]);
+                    aria-selected={here} aria-controls={`tab-${here ? view : GROUP_DEFAULT[g.id]}`}
+                    onClick={() => {
+                      setOpenGroup(null);
+                      leaveSearch(g.members.includes(view) ? view : lastMember.current[g.id]);
                     }}>
                     {g.label}
-                    {many && <span className="tl-switch__disc" aria-hidden="true">{I.chev}</span>}
                   </button>
                 );
               })}
             </nav>
+            {(() => {
+              const g = GROUPS.find(x => x.id === group);
+              if (!g || g.members.length < 2) return null;
+              const cur = view;                  // the active group always holds the view
+              return (
+                <button type="button" id="subBtn" className="tl-subview"
+                  aria-haspopup="menu" aria-expanded={openGroup === g.id} aria-controls={`menu-${g.id}`}
+                  title={`${g.label}: choose a view`}
+                  onClick={() => {
+                    setMarkOpen(false);
+                    placeGroupMenu(g.id);        // measure before the list exists
+                    setOpenGroup(o => o === g.id ? null : g.id);
+                  }}>
+                  {VIEWS[cur].seg}
+                  <span className="tl-subview__chev" aria-hidden="true">{I.chev}</span>
+                </button>
+              );
+            })()}
 
             {/* THE SECOND LEVEL IS BACK IN HERE — BEHIND THE TABS, NOT BESIDE
                 THEM. It was a row of three or four segs sitting next to the six
@@ -3723,7 +3909,7 @@ export default function Lab() {
                  the masthead, and its contents are the layer board — a whole
                  instrument in its own column, which a duplicate filter row in
                  this panel could only disagree with. */
-              note: <p className="note">Scroll to zoom · drag to pan · click anything to select it.</p>,
+              help: 'Scroll to zoom · drag to pan · click anything to select it',
             })}
             {/* map */}
             {ctrlPanel(['map'], {
@@ -3735,12 +3921,16 @@ export default function Lab() {
                 <>
                   <div className="tl-cluster">
                     <ResetBtn id="btnReset" title="Frame the whole world again" />
+                    {/* THE WHEEL MOVES TIME NOW, so zoom needs a home of its own:
+                        pinch, double-click, or these two. */}
+                    <button type="button" className="tl-iconbtn" id="mapZoomOut" aria-label="Zoom out" title="Zoom out">{I.minus}</button>
+                    <button type="button" className="tl-iconbtn" id="mapZoomIn" aria-label="Zoom in" title="Zoom in">{I.plus}</button>
                   </div>
                   <Transport prevId="railPrev" playId="btnPlay" nextId="railNext" unit="snapshot"
                     onPrev={() => step(-1)} onNext={() => step(1)} />
                 </>
               ),
-              note: <p className="note">Scroll to zoom · drag to pan · click any territory to select it.</p>,
+              help: 'Scroll to move through time · pinch or ⌘-scroll to zoom · drag to pan · click a territory to select it',
             })}
             {/* pop */}
             {/* HABITATION'S THREE SETTINGS CAME IN OFF THE STREET.
@@ -4292,7 +4482,7 @@ export default function Lab() {
             data-range={String(meta.rail === 'span')}>
             <div data-railcell="year-map" data-on={String(yearCell === 'map')}>
               <span className="tl-year" id="yearLabel">1783</span>
-              <span className="tl-year__era" id="mapEra">CE · 12/18</span>
+              <span className="tl-year__era" id="mapEra">CE</span>
             </div>
             <div data-railcell="year-pop" data-on={String(yearCell === 'pop')}>
               <span className="tl-year" id="popYear">1700</span>
@@ -4352,7 +4542,7 @@ export default function Lab() {
             <div className="tl-scale__sel" id="railSel" aria-hidden="true" hidden />
             <div className="tl-index" id="railIndex" aria-hidden="true"><span className="tl-index__flag" id="railFlag" /></div>
 
-            <input className="tl-range" type="range" id="yearSlider" min="0" max="17" step="1" defaultValue="11"
+            <input className="tl-range" type="range" id="yearSlider" min="0" max={MAP_STEPS.length - 1} step="1" defaultValue={MAP_H0 + 11}
               aria-label="Year" data-railcell="scale-map" data-on={String(scaleCell === 'yearSlider')} />
             <input className="tl-range" type="range" id="popSlider" min="0" max="15" step="1" defaultValue="10"
               aria-label="Year" data-railcell="scale-pop" data-on={String(scaleCell === 'popSlider')} />
@@ -4428,9 +4618,20 @@ export default function Lab() {
                   // the word) and says why, but it cannot be clicked, cannot
                   // be arrowed onto and cannot frame anything.
                   const dead = r.to === null;
-                  const note = needLine(r, view);
-                  return (
-                    <button className="tl-sugg__row" role="option" aria-selected={sel} data-sel={String(sel)}
+                  // THE SELECTED ROW NAMES ITS PLACE AS A CONTROL ("in Music ▾")
+                  // when there is more than one place to choose; then the
+                  // second line and the lane after the years would only say it
+                  // twice, so they step aside.
+                  const ctx = sel && selCtx.length > 1 ? selCtx : null;
+                  const open = !!ctx && sCtx >= 0;
+                  const note = ctx ? null : needLine(r, view);
+                  const yrs = r.h.end > r.h.start ? `${fmtBig(r.h.start)}–${fmtY(r.h.end)}` : fmtBig(r.h.start);
+                  return (<>
+                    <button id={`searchRow-${i}`} className="tl-sugg__row" role="option" aria-selected={sel} data-sel={String(sel)}
+                      /* An option cannot carry aria-expanded, so the row SAYS it:
+                         its place, and that → opens the others. */
+                      aria-label={ctx ? `${r.h.name}, ${yrs}, ${ctx[0].label.toLowerCase()}. Right arrow for ${ctx.length - 1} more ${ctx.length > 2 ? 'places' : 'place'}.` : undefined}
+                      data-open={ctx ? String(open) : undefined}
                       /* THE STYLING FOLLOWS THE LANDING, NOT THE TIMELINE'S
                          PLAN. `p.need === 'never'` only ever meant "no layer on
                          the timeline draws this", and on the Beliefs view — the
@@ -4444,24 +4645,49 @@ export default function Lab() {
                       disabled={dead} aria-disabled={dead || undefined}
                       title={needTitle(r, r.h.name, view) || undefined}
                       onMouseDown={e => e.preventDefault()}
-                      onMouseEnter={() => { if (!dead) setSSel(i); }}
+                      onMouseEnter={() => { if (!dead && i !== sSel) { setSCtx(-1); setSSel(i); } }}
                       onClick={() => takeRow(r)}>
                       <i className="tl-sugg__dot" style={{ background: catColor(r.h.cat, tokens()) }} aria-hidden="true" />
                       <span className="tl-sugg__name">{r.h.name}</span>
                       <span className="tl-sugg__meta">
-                        {r.h.end > r.h.start ? `${fmtBig(r.h.start)} – ${fmtY(r.h.end)}` : fmtBig(r.h.start)}
-                        {r.h.lane ? ` · ${r.h.lane}` : ''}
+                        {yrs}{!ctx && r.h.lane ? ` · ${r.h.lane}` : ''}
                       </span>
+                      {ctx && (
+                        /* A span, not a nested button (a button may not hold
+                           one): the pointer gets it here, the keyboard gets the
+                           same menu with → or Tab, and a screen reader hears it
+                           as the option's aria-expanded popup. */
+                        <span className="tl-sugg__ctx" data-open={String(open)} aria-hidden="true"
+                          title="Where to see it (→)"
+                          onClick={e => { e.stopPropagation(); setSCtx(open ? -1 : 0); }}>
+                          {ctx[0].short}
+                          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4l2.5 2.5L7.5 4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                        </span>
+                      )}
                       {note && <span className="tl-sugg__need">{note}</span>}
                     </button>
-                  );
+                    {open && ctx && (
+                      <div className="tl-sugg__places" role="group" aria-label={`Where to see ${r.h.name}`}>
+                        {ctx.map((c, j) => (
+                          <button key={c.key} id={`searchCtx-${j}`} type="button" tabIndex={-1}
+                            className="tl-sugg__place" role="option" aria-selected={j === sCtx} data-sel={String(j === sCtx)}
+                            onMouseDown={e => e.preventDefault()}
+                            onMouseEnter={() => setSCtx(j)}
+                            onClick={() => takeCtx(c)}>
+                            <span className="tl-sugg__name">{c.label}</span>
+                            <span className="tl-sugg__meta">{j === 0 ? 'default' : c.meta || ''}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>);
                 })() : r.k === 'l' ? (
-                  <button className="tl-sugg__row tl-sugg__row--lane" role="option" aria-selected={sel} data-sel={String(sel)}
+                  <button id={`searchRow-${i}`} className="tl-sugg__row tl-sugg__row--lane" role="option" aria-selected={sel} data-sel={String(sel)}
                     title={r.l.on
-                      ? `“${r.l.name}” is already a lane — find it in the panel.`
-                      : `Add “${r.l.name}” as a lane: ${r.l.n} marks.`}
+                      ? `“${r.l.name}” is on the board — find it in the panel.`
+                      : `Shows the “${r.l.name}” lane: ${r.l.n} things.`}
                     onMouseDown={e => e.preventDefault()}
-                    onMouseEnter={() => setSSel(i)}
+                    onMouseEnter={() => { setSCtx(-1); setSSel(i); }}
                     onClick={() => takeRow(r)}>
                     <i className="tl-sugg__dot" aria-hidden="true"
                       style={{ background: r.l.si === null ? 'var(--tl-ink-3)' : `var(--s${r.l.si + 1})` }} />
@@ -4470,13 +4696,13 @@ export default function Lab() {
                       {/* `r.l.hidden` is gone from this line, not from search.ts's
                           tuple: a lane on the board is drawn, so the third
                           state it named cannot happen any more. */}
-                      {r.l.on ? 'on the board' : `add as a lane · ${r.l.n}`}
+                      {r.l.on ? 'on the board' : `lane · ${r.l.n}`}
                     </span>
                   </button>
                 ) : (
-                  <button className="tl-sugg__row tl-sugg__row--view" role="option" aria-selected={sel} data-sel={String(sel)}
+                  <button id={`searchRow-${i}`} className="tl-sugg__row tl-sugg__row--view" role="option" aria-selected={sel} data-sel={String(sel)}
                     onMouseDown={e => e.preventDefault()}
-                    onMouseEnter={() => setSSel(i)}
+                    onMouseEnter={() => { setSCtx(-1); setSSel(i); }}
                     onClick={() => takeRow(r)}>
                     <i className="tl-sugg__dot tl-sugg__dot--view" aria-hidden="true" />
                     <span className="tl-sugg__name">{VIEWS[r.v].name}</span>

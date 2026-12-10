@@ -326,10 +326,9 @@
    reporting on itself, the least important line on the card, and at ink-2 it
    competed with the description for second place. */
 .tl-selcard__present {
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xs);
   font-variant-numeric: tabular-nums;
-  letter-spacing: var(--tl-track-xs);
   line-height: var(--tl-lh-tight);
   color: var(--tl-ink-3);
 }
@@ -364,7 +363,7 @@
 }
 .tl-selcard__fold b { font-weight: var(--tl-w-semi); color: var(--tl-ink); }
 .tl-selcard__fold time {
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-variant-numeric: tabular-nums;
   color: var(--tl-ink-3);
 }
@@ -411,7 +410,6 @@
 
 .tl-selcard__lead {
   font-size: var(--tl-text-xs);
-  letter-spacing: var(--tl-track-xs);
   color: var(--tl-ink-3);
   white-space: nowrap;
 }
@@ -564,7 +562,7 @@
   width: 18px; height: 18px;
   border: var(--tl-border) solid var(--tl-rule);
   border-radius: var(--tl-radius-xs);
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-xs);
   line-height: 1;
   color: var(--tl-ink-3);
@@ -624,7 +622,6 @@
 .tl-selcard__section {
   font-size: var(--tl-text-xs);
   font-weight: var(--tl-w-medium);
-  letter-spacing: var(--tl-track-xs);
   color: var(--tl-ink-3);
 }
 .tl-selcard__all {
@@ -634,11 +631,9 @@
   padding: 2px var(--tl-space-2);
   margin-right: calc(var(--tl-space-2) * -1);
   border-radius: var(--tl-radius-xs);
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xs);
   font-variant-numeric: tabular-nums;
-  letter-spacing: var(--tl-track-caps);
-  text-transform: uppercase;
   color: var(--tl-ink-2);
   transition: background var(--tl-dur-fast) var(--tl-ease), color var(--tl-dur-fast) var(--tl-ease);
 }
@@ -674,7 +669,7 @@
 .tl-selcard__rel:hover .tl-selcard__rel-n { color: var(--tl-ink); }
 .tl-selcard__rel-k {
   flex: none;
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xs);
   color: var(--tl-ink-3);
 }
@@ -792,4 +787,211 @@
   /* "All N →" is 18.5px tall at rest — the same fingertip problem, and the same
      fix: the label is unchanged, the box around it reaches the floor. */
   .tl-selcard__all { min-height: var(--tl-tap); padding-inline: var(--tl-space-3); }
+}
+
+
+/* =============================================================================
+   ROUND 2 — the card on the one system (shell.css "ONE SYSTEM")
+   Radius 14 for the card, 6 for everything inside it; "Show this in" is the
+   segmented control; the lane list is a plain list in the field's well; the
+   category is the system chip; Related is names and dates, quiet.
+   ============================================================================= */
+.tl-selcard { font-size: var(--tl-text-body); }
+@media (min-width: 760px) {
+  .tl-selcard {
+    width: 300px;
+    gap: 10px;
+    padding: 2px 14px 14px;
+    border: var(--tl-hairline);
+    border-radius: var(--tl-radius-card);
+  }
+}
+@media (max-width: 759px) {
+  .tl-selcard { gap: 10px; }
+  .tl-selcard__dests { height: 36px; }
+}
+.tl-selcard__head { gap: 8px; }
+.tl-selcard__media { border-radius: var(--tl-radius-control); }
+.tl-selcard__name { font-size: var(--tl-text-title); font-weight: var(--tl-w-semi); }
+.tl-selcard__ends { font-size: var(--tl-text-meta); font-variant-numeric: tabular-nums; }
+.tl-selcard__x { border-radius: var(--tl-radius-control); color: var(--tl-ink-3); }
+.tl-selcard__present { font-size: var(--tl-text-meta); }
+.tl-selcard__note { font-size: var(--tl-text-body); line-height: var(--tl-lh-prose); }
+.tl-selcard__fold { font-size: var(--tl-text-meta); }
+
+/* the chip — the system's one chip, quoting the domain hue in its dot */
+.tl-selcard__meta { gap: 8px; }
+.tl-selcard__chip {
+  height: 24px;
+  padding: 0 8px;
+  gap: 6px;
+  border: var(--tl-hairline);
+  border-radius: var(--tl-radius-control);
+  background: transparent;
+  font-size: var(--tl-text-meta);
+  font-weight: var(--tl-w-medium);
+  color: var(--tl-ink-2);
+}
+.tl-selcard__path { font-size: var(--tl-text-meta); color: var(--tl-ink-3); }
+
+/* "Show this in" — the segmented control */
+.tl-selcard__go { gap: 8px; }
+.tl-selcard__lead { font-size: var(--tl-text-meta); font-weight: var(--tl-w-regular); color: var(--tl-ink-3); }
+.tl-selcard__dests {
+  height: var(--tl-ctl);
+  gap: 2px;
+  padding: 2px;
+  border: var(--tl-hairline);
+  border-radius: var(--tl-radius-control);
+  background: var(--tl-surface-2);
+}
+.tl-selcard__dest {
+  height: auto;
+  border: 0;
+  border-radius: calc(var(--tl-radius-control) - 2px);
+  font-size: var(--tl-text-meta);
+  font-weight: var(--tl-w-medium);
+  color: var(--tl-ink-2);
+}
+.tl-selcard__dest:hover { background: var(--tl-hover); border-color: transparent; color: var(--tl-ink); }
+.tl-selcard__dest[aria-current="true"],
+.tl-selcard__dest[aria-current="true"]:hover {
+  background: var(--tl-surface);
+  border-color: transparent;
+  color: var(--tl-ink);
+  font-weight: var(--tl-w-semi);
+  box-shadow: 0 0 0 var(--tl-border) var(--tl-rule), 0 1px 2px rgba(18, 24, 26, .06);
+}
+
+/* the lane list — rows in the field's well, the current one on the pressed fill */
+.tl-selcard__lanes {
+  padding: 2px;
+  border: var(--tl-hairline);
+  border-radius: var(--tl-radius-control);
+}
+.tl-selcard__lane {
+  min-height: 26px;
+  padding: 0 8px;
+  border-radius: calc(var(--tl-radius-control) - 2px);
+  font-size: var(--tl-text-body);
+}
+.tl-selcard__lane[aria-current="true"] {
+  background: var(--tl-surface);
+  box-shadow: 0 0 0 var(--tl-border) var(--tl-rule);
+}
+.tl-selcard__lane[aria-current="true"]::before { content: none; }
+.tl-selcard__laneshd { font-size: var(--tl-text-meta); padding: 6px 8px 2px; }
+.tl-selcard__lane-plus { border-radius: 4px; font-size: var(--tl-text-meta); }
+
+/* Related — names and when */
+.tl-selcard__rels { gap: 2px; padding-top: 10px; }
+.tl-selcard__section { font-size: var(--tl-text-meta); font-weight: var(--tl-w-medium); color: var(--tl-ink-3); }
+.tl-selcard__rellist { margin: 0 -6px; }
+.tl-selcard__rel { min-height: 26px; padding: 0 6px; gap: 12px; border-radius: var(--tl-radius-control); }
+.tl-selcard__rel-n { font-size: var(--tl-text-body); color: var(--tl-ink); }
+.tl-selcard__rel-k { font-size: var(--tl-text-meta); color: var(--tl-ink-3); font-variant-numeric: tabular-nums; }
+
+
+/* =============================================================================
+   ROUND 2 · D — one level each, no boxes. Header 17/600 · meta 12 ink-3 ·
+   context line 12 ink-3 with the lane as a link · note 13/1.45 ink-2 (four
+   lines, then More) · Inside (canvas) · "Open in …" subtle buttons · Related.
+   14px padding, 10px between groups, one shadow, no inner borders.
+   ============================================================================= */
+.tl-selcard { gap: 10px; }
+@media (min-width: 760px) { .tl-selcard { padding: 2px 14px 12px; border-color: var(--tl-rule-soft); } }
+.tl-selcard__head { gap: 6px; }
+.tl-selcard__id { gap: 10px; }
+.tl-selcard__media { width: 40px; height: 40px; border-radius: 8px; }
+.tl-selcard__name { font-size: 17px; font-weight: var(--tl-w-semi); line-height: 1.2; color: var(--tl-ink); }
+.tl-selcard__ends { font-size: var(--tl-text-meta); color: var(--tl-ink-3); font-variant-numeric: tabular-nums; }
+.tl-selcard__present { font-size: var(--tl-text-meta); color: var(--tl-ink-3); line-height: var(--tl-lh-ui); }
+
+.tl-selcard__ctx {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 4px;
+  font-size: var(--tl-text-meta);
+  line-height: var(--tl-lh-ui);
+  color: var(--tl-ink-3);
+}
+.tl-selcard__ctx .tl-selcard__dot {
+  width: 6px; height: 6px;
+  margin-right: 2px;
+  border-radius: var(--tl-radius-full);
+  background: var(--tl-dot, currentColor);
+  opacity: 1;
+}
+.tl-selcard__cat { color: var(--tl-ink-2); }
+.tl-selcard__lanelink {
+  appearance: none;
+  padding: 0; margin: 0;
+  border: 0; background: none;
+  font: inherit; color: inherit;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 2px;
+  transition: color var(--tl-dur-fast) var(--tl-ease), text-decoration-color var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-selcard__lanelink:hover { color: var(--tl-ink); text-decoration-color: var(--tl-rule-strong); }
+
+.tl-selcard__notebox { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.tl-selcard__note { margin: 0; font-size: var(--tl-text-body); line-height: var(--tl-lh-prose); color: var(--tl-ink-2); }
+.tl-selcard__notebox[data-clamp] .tl-selcard__note {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+}
+.tl-selcard__more {
+  appearance: none; border: 0; background: none; padding: 0;
+  font: var(--tl-w-medium) var(--tl-text-meta)/1.4 var(--tl-font-ui);
+  color: var(--tl-ink-3); cursor: pointer;
+}
+.tl-selcard__more:hover { color: var(--tl-ink); }
+
+.tl-selcard__go.tl-selcard__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 0 -8px;
+}
+.tl-selcard__open {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--tl-ctl);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--tl-radius-control);
+  background: transparent;
+  font: var(--tl-w-medium) var(--tl-text-body)/1 var(--tl-font-ui);
+  color: var(--tl-ink-2);
+  cursor: pointer;
+  transition: background var(--tl-dur-fast) var(--tl-ease), color var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-selcard__open svg { width: 14px; height: 14px; flex: none; color: var(--tl-ink-3); }
+.tl-selcard__open:hover { background: var(--tl-hover); color: var(--tl-ink); }
+.tl-selcard__open:hover svg { color: var(--tl-ink-2); }
+
+.tl-selcard__rels { gap: 2px; padding-top: 10px; border-top: var(--tl-border) solid var(--tl-rule-soft); }
+.tl-selcard__section { font-size: var(--tl-text-meta); font-weight: var(--tl-w-medium); color: var(--tl-ink-3); }
+.tl-selcard__rel-n { color: var(--tl-ink); }
+.tl-selcard__all {
+  align-self: flex-start;
+  margin: 2px 0 0;
+  padding: 0;
+  border: 0; background: none;
+  font: var(--tl-w-medium) var(--tl-text-meta)/1.4 var(--tl-font-ui);
+  color: var(--tl-ink-3);
+  cursor: pointer;
+}
+.tl-selcard__all:hover { background: none; color: var(--tl-ink); }
+@media (max-width: 759px) {
+  .tl-selcard__open { height: 36px; }
 }
