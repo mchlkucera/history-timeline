@@ -2880,11 +2880,9 @@ export default function Lab() {
       out.push({
         key: 'row', label: sub.type === 'life' ? 'Life on its own row' : 'On its own row', short: 'on its own row',
         meta: `${K.kids.length} inside`,
-        act: () => {
-          goToSubject(id, tlTo, 'search');
-          // MERGE HOOK (canvas builder): switch to their "land with the pocket open" API here.
-          requestAnimationFrame(() => { if (TL.pocket !== id) TL.togglePocket(id); });
-        },
+        // the canvas's own "land with the pocket open": the pocket opens the
+        // moment the block is drawn, however long the lane takes to arrive
+        act: () => { TL.landWithPocket(id, () => goToSubject(id, tlTo, 'search')); },
       });
     }
     // 3. ANY OTHER LANE ON THE BOARD THAT HOLDS IT — the card's own lane pick.
