@@ -1559,6 +1559,7 @@ export default function Lab() {
             // say where they are — without this the card opened there but had
             // nowhere to point, and fell back to its parked corner.
             if (v === 'conn') return Conn.anchorOf(id);
+            if (v === 'map') return (WorldMap as any).anchorOf(id);   // the territory's interior point
             return null;
           },
         });

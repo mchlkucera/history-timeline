@@ -712,6 +712,26 @@ export const WorldMap = {
     }
     ctx.globalAlpha = 1;
   },
+  /**
+   * WHERE THE SELECTION IS ON SCREEN, for the card to dodge (selcard place()):
+   * a small box at the interior point of the selection's biggest highlighted
+   * patch, or null when it is off-screen or not on this snapshot. Without it a
+   * card held over from another view could sit on the very territory it names.
+   */
+  anchorOf(id: string): DOMRect | null {
+    if (!this.cv || id !== SelStore.id) return null;
+    let f = this.soloFeature();
+    const hi = f ? null : this.highlight();
+    if (!f && hi) for (const g of (GEO[this.year()] || [])) if ((hi.has(g.sov) || hi.has(g.name)) && (!f || g.area > f.area)) f = g;
+    const lp = f ? (f._lp === undefined ? (f._lp = interiorPoint(f)) : f._lp) : null;
+    const dim = this.size();
+    if (!lp || !dim) return null;
+    const r = this.cv.getBoundingClientRect();
+    const x = r.left + this.tx + this.k * dim.s0 * this.px(lp[0]);
+    const y = r.top + this.ty + this.k * dim.s0 * this.py(lp[1]);
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
+    return new DOMRect(x - 16, y - 10, 32, 20);
+  },
   screenToLonLat(sx: number, sy: number) {
     const dim = this.size()!; const s0 = dim.s0;
     const mx = (sx - this.tx) / (this.k * s0), my = (sy - this.ty) / (this.k * s0);
@@ -904,7 +924,7 @@ export const WorldMap = {
         if (f) {
           const nm = featureLabel(f, this.year());
           const of = nm.named && f.sov !== f.name && f.sov && f.sov !== '?' ? `<div class=m>part of <b>${f.sov}</b></div>` : '';
-          showTip(e.clientX, e.clientY, `<div class=t>${nm.title}</div>${of}<div class=m>${fmtY(this.year())} · click to select</div>`);
+          showTip(e.clientX, e.clientY, `<div class=t>${nm.title}</div>${of}<div class=m>${fmtY(this.year())}${nm.named ? ' · click to select' : ''}</div>`);
         } else hideTip();
       }
     });
@@ -962,6 +982,10 @@ export const WorldMap = {
       if (!f) { SelCard.select(null, null); return; }
       const y = this.year();
       const nm = featureLabel(f, y);
+      // NAMELESS GROUND IS NOT A POLITY (visual review, 10. 12. 2026): it gets
+      // the hover line "Unclaimed or unnamed in the 1715 atlas" and no card —
+      // a click there clears, like open ocean.
+      if (!nm.named) { SelCard.select(null, null); return; }
       // The PLACE label is a place ("this point" where the atlas has no name),
       // never the subject's sentence — Core.drill prints it as "Drilling at …".
       const pt = { lon, lat, label: nm.where };

@@ -225,7 +225,7 @@ export function featureLabel(f: any, snapshotYear: number): FeatureNaming {
   // No name, but somebody's ground: lead with whose. It is the more useful of
   // the two facts anyway, and it is joinable, so the highlight still works.
   if (sov) return { title: sov, where: sov, sovs: [s0], named: true };
-  return { title: `Unnamed in the ${fmtY(snapshotYear)} atlas`, where: 'this point', sovs: [], named: false };
+  return { title: `Unclaimed or unnamed in the ${fmtY(snapshotYear)} atlas`, where: 'this point', sovs: [], named: false };
 }
 
 // ---------- the subject ----------
