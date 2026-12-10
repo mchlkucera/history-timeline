@@ -32,12 +32,13 @@ import { FOLD, roleWord } from './fold';
    boolean, because the canvas dims, it does not rank. */
 import { queryMatch } from './search';
 import { SelCard } from './selcard';
+import { registerInside, syncInside } from './inside';
 import {
   Layers, layerDef, layerDefs, layerIdFor, layerIdOfEvent, passesDetail, polityLvl, shortName,
   type Detail, type GNode,
 } from './layers';
 import {
-  kidsOf, isKidOf, ensureKidSubject, layoutPocket, paintPocket, paintChevron, loadChildren, pocketYears, clearPocketPlans,
+  kidsOf, isKidOf, ensureKidSubject, layoutPocket, paintPocket, paintPocketShell, paintGlyph, loadChildren, pocketYears, clearPocketPlans,
   type PocketGeom, type Kid,
 } from './pocket';
 
@@ -66,7 +67,12 @@ interface SpreadItem {
   // every frame and there is no reason to keep paying tv() for it.
   v0: number; v1: number;
 }
-interface LSpread { it: SpreadItem; row: number; x0: number; x1: number; lodA: number; isMatch: boolean }
+interface LSpread {
+  it: SpreadItem; row: number; x0: number; x1: number; lodA: number; isMatch: boolean;
+  /** §6 round 2: lifted onto a HEADER ROW of its own (its pocket's) — drawn by
+   *  the pocket painter as the object's head, never by the row loop. */
+  head?: boolean;
+}
 /* `x0` is LIVE (where the dot is drawn this frame); `xp` is the LATCHED x the
    packer and the label plan were both decided against. A label is stored as the
    plan left it — text, font, and `dx`, its left edge IN LATCHED SPACE — and rides
@@ -103,11 +109,16 @@ interface LaneLayout {
   // §6 X: the pockets hanging under this band's blocks — the open one, and one
   // still folding away. `y` is below the block's row, relative to top + headH.
   pockets: LPocket[];
+  // §6 round 2: the blocks standing on a header row of their own (see _hd)
+  heads: LSpread[];
 }
 /** A pocket as the panel and the painter see it: drawn height `h`, target `hT`. */
 export interface LPocket {
   id: string; row: number; y: number; h: number; hT: number; geom: PocketGeom;
   cat: string; start: number; end: number; kind: string; about: string; name: string;
+  /** the whole object's top — its header bar's top edge — on the same axis as
+   *  `y` — and the header bar's height */
+  yHead: number; hHead: number;
 }
 interface Layout {
   lanes: LaneLayout[]; H: number; G: number; Wp: number;
@@ -570,10 +581,19 @@ const TIER_H: Record<number, number> = { 1: 20, 2: 17, 3: 14, 4: 12, 5: 10 };
    never-drop mark still ends with nothing, everything blocking it outranks it —
    which is the one arrangement the reader is not misled by. */
 const ND_LVL = 2;
-// One step down the type ladder, and the floor it may not go under: 9.5px is the
-// smallest face anywhere in this app (the axis's own mono is 11), so it is the
-// smallest thing this file is willing to ask anyone to read.
-const LAB_SMALL = 0.84, LAB_SMALL_MIN = 9.5;
+// One step down the type ladder is now a fixed 12 (fonts(), below): the label
+// sizes are constants, so there is no ratio and no floor left to keep.
+/** A bar under this drawn height names itself at 12/600 rather than 13/600. */
+const BAR_TALL = 15;
+/** THE THUMBNAIL SLOT (next round: a flag, an emblem or a portrait at the bar's
+ *  left, before its name). An 18px square, radius 3, then 6px of air — only on
+ *  a bar at least THUMB_MIN_H tall, and only when the mark HAS a thumbnail, so
+ *  today (no thumbnails yet) it costs nothing. The inside label's start and
+ *  room already go through it. */
+const THUMB = 18, THUMB_GAP = 6, THUMB_MIN_H = 20;
+const hasThumb = (id: string) => THUMBS_ON && !!id;   // thumbs.ts answers here next round
+const THUMBS_ON = false;
+const thumbRoom = (h: number, id: string) => (h >= THUMB_MIN_H && hasThumb(id) ? THUMB + THUMB_GAP : 0);
 
 /** A mark as the label planner sees it: a footprint, three anchors, a rank. */
 interface LabMark {
@@ -581,6 +601,7 @@ interface LabMark {
   rx: number; lx: number;      // where a label to the RIGHT starts / one to the LEFT ends
   ix: number; iw: number;      // where an INSIDE label starts, and its room (≤0 ⇒ no inside)
   lvl: number; name: string;
+  fi?: string; fo?: string;    // this mark's own fonts (a SHORT bar's 12), else the row's
 }
 /** …and what the planner decided. `x` is the left of the text, `w` its width. */
 interface LabPlan { mode: 'in' | 'right' | 'left' | 'none'; text: string; font: string; x: number; w: number }
@@ -652,6 +673,12 @@ const NO_LAB: LabPlan = { mode: 'none', text: '', font: '', x: 0, w: 0 };
 // bar that still carries it inside (below that it sits just past the bar's end)
 const CHEV_W = 18;
 const CHEV_MIN = 40;
+/* §6 ROUND 2 · WHERE THE EXPANSION LIVES. The owner: "I think expansion can be
+   not on the timeline itself but maybe in the window instead? not sure." So it
+   lives in the card ("Inside", inside.ts) and the canvas keeps only a hairline
+   stacked edge under a block that has contents. `true` brings back the
+   on-canvas glyph, refined: no box, faint at rest, a 20px target. */
+const POCKET_GLYPH = false;
 const TICK_W = 2.5;         // the tick's width at pitch 1
 const TICK_H = 10;          // …and its height
 const TICK_LIFT = 3;        // tick top → the tier-0 name's baseline
@@ -860,13 +887,37 @@ export const TL = {
   _pk: new Map<string, number>(),
   /** Where each pocket's block was last seen on screen: its band, and the row. */
   _pkAt: new Map<string, { lane: string; v: LSpread }>(),
-  /** The chevron's verb: open this block's pocket, or fold it if it is open. */
+  /* §6 ROUND 2 · THE BLOCK MOVES ONE ROW. The owner: "expansion could move it
+     one row and keep the title on left". An open pocket's block is lifted onto
+     a HEADER ROW of its own, inserted right under the row it packed into, so
+     nothing shares it and it heads its pocket. id → the lane and the block's
+     PERMANENT row. The entry outlives the pocket by the settle back: the row
+     closes as the block's own row reopens, and only then is it spliced out. */
+  _hd: new Map<string, { lane: string; r: number }>(),
+  _pkSynced: null as string | null,
+  /** The card's verb (and the flagged glyph's): open this block's pocket, or
+   *  fold it if it is open. */
   togglePocket(id: string) {
     const was = this.pocket;
     this.pocket = this.pocket === id ? null : id;
     if (was && was !== this.pocket) this.pocketFolded(was);
     this._pkReveal = this.pocket;
     this.ease(); this.paint();
+  },
+  /** Header rows in lane `lane`, ascending by permanent row. */
+  splitsIn(lane: string) {
+    const out: { id: string; r: number }[] = [];
+    for (const [id, h] of this._hd) if (h.lane === lane) out.push({ id, r: h.r });
+    return out.sort((a, b) => a.r - b.r);
+  },
+  /** Splice a header row into (or out of) a lane's followed heights, so every
+   *  row keeps its own drawn height across the change of index. */
+  spliceRow(lane: string, idx: number, add: boolean) {
+    const st = this._dh.get(lane); if (!st) return;
+    for (const a of [st.row, st.r0]) {
+      if (add) { if (a.length >= idx) a.splice(idx, 0, 0); }
+      else if (a.length > idx) a.splice(idx, 1);
+    }
   },
   /** A pocket folded (its chevron, another opening, its band leaving). A child
    *  that exists only in it — a curated `kid:` — has nowhere left to be drawn:
@@ -1391,35 +1442,25 @@ export const TL = {
     return this.showsAt(lvl, detail, isCur) ? 1 : 0;
   },
 
-  /* ── THE LABEL FONTS ARE A PROPERTY OF THE RUNG ──────────────────────────
-     Rectangles enlarge with the rung, so their names have to as well, or a
-     decade's fat bars carry deep time's small type. Deriving the two font
-     strings from the rung rather than from the eased drawn pitch is what keeps
-     ellipsize()'s cache useful: the truncation of a name is re-derived once per
-     rung and then re-used for every frame spent on it, instead of being
-     re-measured against a width that moves every frame. */
-  _fStep: -1, _fIn: '', _fUi: '', _fInS: '', _fUiS: '',
+  /* ── ONE LABEL SIZE, EVERYWHERE (SPEC-2, the owner 10. 12. 2026: "i dont
+     like the font change") ─────────────────────────────────────────────────
+     The label fonts used to grow with the rung, so a decade's fat bar drew its
+     name at ~15–20px while the docked chip above it said the same name at 11.
+     Now a bar's name is the system's 13/600 on any bar, at any zoom, selected
+     or not — 12/600 on a SHORT bar (under BAR_TALL px, where 13 would crowd the
+     fill) and on the crowded rung of the never-drop ladder. A name beside its
+     mark keeps the size at 500. Event names are 12. Selection is a ring, never
+     type. Constant strings also keep ellipsize()'s cache warm for good. */
+  _fStep: -1, _fIn: '', _fUi: '', _fInS: '', _fUiS: '', _fOut: '', _fOutS: '',
   fonts() {
-    if (this._fStep === this.step) return;
-    const p = STEPS[Math.max(0, this.step)].pitch;
-    const q = (px: number) => Math.round(px * 2) / 2;
-    // THE CEILINGS MOVED WITH THE LADDER. They were 1.34/1.24 against a top
-    // pitch of 1.62, i.e. type stopped growing four rungs before the marks did —
-    // which is half of what "it looks squashed" was describing, because a 32px
-    // rectangle carrying 14px type reads as a bar with a caption rather than as a
-    // labelled object. The top pitch is 2.27 now; 1.45/1.34 keeps the inner label
-    // at 15px inside a 43px level-1 bar and still fits a level-5 bar's 21px.
-    const inPx = q(10.5 * clamp(p, 0.94, 1.45)), uiPx = q(11.5 * clamp(p, 0.94, 1.34));
-    this._fIn = fontUI(inPx, 600);
-    this._fUi = fontUI(uiPx);
-    // ONE STEP DOWN, and it is a property of the rung for the same reason the
-    // other two are: rung 3 of the degradation order (see the never-drop note)
-    // re-measures a name at this size, and re-measuring against a size that moved
-    // every frame would throw away ellipsize()'s cache exactly where it is needed
-    // most — on the crowded rows that are the only ones ever to reach rung 3.
-    this._fInS = fontUI(q(Math.max(LAB_SMALL_MIN, inPx * LAB_SMALL)), 600);
-    this._fUiS = fontUI(q(Math.max(LAB_SMALL_MIN, uiPx * LAB_SMALL)));
-    this._fStep = this.step;
+    if (this._fStep === 0) return;
+    this._fIn = fontUI(13, 600);
+    this._fInS = fontUI(12, 600);
+    this._fOut = fontUI(13, 500);
+    this._fOutS = fontUI(12, 500);
+    this._fUi = fontUI(12);                 // event names
+    this._fUiS = fontUI(11);
+    this._fStep = 0;
   },
 
   /**
@@ -1541,13 +1582,14 @@ export const TL = {
     };
     for (const i of order) {
       const nd = marks[i].lvl <= ND_LVL;
-      const got = inside(i, inF, 3);                         // 1
+      const fi = marks[i].fi || inF, fo = marks[i].fo || uiF;
+      const got = inside(i, fi, 3);                          // 1
       if (got && !(nd && stub(i))) continue;
-      if (outside(i, uiF, 0)) continue;                      // 2
+      if (outside(i, fo, 0)) continue;                       // 2
       if (nd && outside(i, uiS, 0)) continue;                // 3
       if (got) continue;                                     // …the stub stands
       if (nd && inside(i, inS, 2, 4)) continue;              // 4
-      if (outside(i, uiF, 3)) continue;                      // 5
+      if (outside(i, fo, 3)) continue;                       // 5
       if (nd) outside(i, uiS, 2);                            // 6
     }
     return plan;
@@ -1709,6 +1751,7 @@ export const TL = {
       const gRaw = new Array<number>(nRows).fill(0);
       const spare = new Array<boolean>(nRows).fill(false);
       const vis: LSpread[] = [];
+      const wants: number[] = [];
       for (const it of corpus) {
         if (this.off.has(it.cat)) continue;
         // THE DIAL IS ABSOLUTE AND COMES FIRST. It is a statement about content
@@ -1734,6 +1777,7 @@ export const TL = {
         // make a fade and a growth fight each other.
         const want = (on || isLit) ? wA : 0.6 * wA;
         if (want > gRaw[it.row]) gRaw[it.row] = want;
+        wants.push(want);
         // …and the alpha is the ARRIVAL FADE — see lodFade. The mark joins the layout
         // at zero on the frame the rung admits it and comes up over that rung; it is
         // back at zero before the rung is given up. Alpha only: nothing here moves.
@@ -1741,6 +1785,42 @@ export const TL = {
         const x0 = this.x(it.start, G, Wp), x1 = this.x(it.end, G, Wp);   // LIVE — drawing only
         vis.push({ it, row: it.row, x0, x1, lodA, isMatch });
         if (isMatch || it.id === sel) spare[it.row] = true;
+      }
+      /* §6 ROUND 2 · THE HEADER ROW. The open pocket's block, the first time a
+         live band draws it, is lifted onto a row of its own right under the row
+         it packed into; every later row moves one index down. The header row
+         grows while the pocket is open and closes once it folds, and the block
+         stands on its bottom edge — so it glides down one row as it opens and
+         back up as it closes. */
+      if (this.pocket && !this._hd.has(this.pocket) && !dying && !isGrp && !def.hidden) {
+        const pv = vis.find(v => v.it.id === this.pocket);
+        // another block's header row may still be folding on this very row: the
+        // new one goes in under it (splitsIn keeps insertion order on a tie)
+        if (pv && !this._pkAt.has(this.pocket) && kidsOf(this.pocket)) {
+          const before = this.splitsIn(laneId).filter(x => x.r <= pv.it.row).length;
+          this._hd.set(this.pocket, { lane: laneId, r: pv.it.row });
+          this.spliceRow(laneId, pv.it.row + 1 + before, true);
+        }
+      }
+      const splits = this.splitsIn(laneId);
+      if (splits.length) {
+        const nr = (q: number) => { let k = q; for (const x of splits) if (x.r < q) k++; return k; };
+        const hdOf = new Map(splits.map((x, i) => [x.id, x.r + 1 + i]));
+        const n2 = nRows + splits.length;
+        gRaw.length = 0; for (let i = 0; i < n2; i++) gRaw.push(0);
+        spare.length = 0; for (let i = 0; i < n2; i++) spare.push(false);
+        vis.forEach((v, i) => {
+          const h = hdOf.get(v.it.id);
+          const own = nr(v.it.row);
+          if (h !== undefined) { v.row = h; v.head = true; } else v.row = own;
+          // open → the header row asks; folding → its own row asks again. Its
+          // own row KEEPS asking while it is open, so the block always moves
+          // exactly one row down and its header never lands on the band's top
+          // edge, where the panel writes the lane's name
+          if (wants[i] > gRaw[own]) gRaw[own] = wants[i];
+          if (h !== undefined && v.it.id === this.pocket && wants[i] > gRaw[h]) gRaw[h] = wants[i];
+          if (v.isMatch || v.it.id === sel) spare[v.row] = true;
+        });
       }
 
       // THE ZONE-CAP FOLD (fold.ts). A founding or dissolution event that
@@ -1898,7 +1978,7 @@ export const TL = {
         isRegion: def.isRegion, era, eraRow: -1, eraOut: [],
         top: 0, h: 0, evTop: 0,
         rowY: [], rowH: [], rowG: gRaw, evY: [], evH: [], evG: evRaw,
-        headH: 0, gapH: 0, dying, pockets: [],
+        headH: 0, gapH: 0, dying, pockets: [], heads: [],
       };
       drafts.push({
         L, vis, gRaw, spare, evRaw, evSpare, gS: [], gE: [], cumS: 0, cumE: 0, hT: 0,
@@ -1967,7 +2047,9 @@ export const TL = {
       arr.filter(o => c.it.start < o.it.end && o.it.start < c.it.end);
     for (const d of drafts) {
       const L = d.L;
-      for (const v of d.vis) { if (d.gS[v.row] > 0.02) L.spreads.push(v); else L.more++; }
+      // (a block on a header row stays while that row closes under it: its
+      // demand has already gone back to its own row, and it glides there)
+      for (const v of d.vis) { if (d.gS[v.row] > 0.02 || v.head) L.spreads.push(v); else L.more++; }
       L.events = L.events.filter(e => { if (d.gE[e.row] > 0.02) return true; L.more++; return false; });
       let nsSolid = 0, neSolid = 0, victim = -1;
       for (let r = 0; r < d.gS.length; r++) if (d.gS[r] >= 0.35) { nsSolid++; victim = r; }
@@ -2234,12 +2316,36 @@ export const TL = {
         for (const h of byRow.values()) pkSum += h;
         // (a held or closing pocket may name a row its band no longer has)
         const rowEnd = (r: number) => { const q = Math.min(r, L.rowY.length - 1); return q < 0 ? 0 : L.rowY[q] + L.rowH[q]; };
+        // the object's top: a header row's block stands on the row's bottom at
+        // full height (it glides with the row); a block in a shared row sits
+        // centred in it, as the row loop draws it
+        const hHead = (v: LSpread) => {
+          const q = Math.min(v.row, L.rowY.length - 1);
+          const full = (TIER_H[v.it.lvl] || 12) * pD;
+          return v.head || q < 0 ? full : full * clamp(L.rowH[q] / SPd, 0, 1);
+        };
+        const yHead = (v: LSpread) => {
+          const q = Math.min(v.row, L.rowY.length - 1); if (q < 0) return 0;
+          const slot = L.rowH[q];
+          return v.head ? L.rowY[q] + slot - SPd / 2 - hHead(v) / 2 : L.rowY[q] + slot / 2 - hHead(v) / 2;
+        };
         L.pockets = pks.map((p, i) => ({
           id: p.id, row: p.v.row, y: rowEnd(p.v.row), h: hds[i], hT: p.hT,
           geom: p.geom, cat: p.v.it.cat, start: p.v.it.start, end: p.v.it.end,
-          kind: p.K.kind, about: p.K.about, name: p.v.it.name,
+          kind: p.K.kind, about: p.K.about, name: p.v.it.name, yHead: yHead(p.v), hHead: hHead(p.v),
         })).filter(p => p.h > 0.05);
       }
+      L.heads = L.spreads.filter(v => v.head);
+      // A HEADER ROW WHOSE POCKET HAS FOLDED AND WHOSE HEIGHT HAS GONE leaves:
+      // the block is back on its own row, at its own height, this very frame
+      const sps = this.splitsIn(L.key);
+      sps.forEach((x, i) => {
+        if (x.id === this.pocket || this._pk.has(x.id)) return;
+        const idx = x.r + 1 + i;
+        if ((st!.row[idx] || 0) > 0.05) { anim = true; return; }
+        this._hd.delete(x.id); this.spliceRow(L.key, idx - (sps.length - this.splitsIn(L.key).length - 1), false);
+        anim = true;                                    // one more frame, without the row
+      });
       L.h = L.headH + sumS + pkSum + L.gapH + sumE + GAPd * Math.min(1, nS + nE);
       L.evTop = L.headH + sumS + pkSum + L.gapH;
       L.top = top; top += L.h;
@@ -2255,6 +2361,8 @@ export const TL = {
       if (d.L.h < 0.4) { this.dying.delete(d.L.key); this._dh.delete(d.L.key); } else anim = true;
     }
     const lanes = drafts.map(d => d.L).filter(L => !(L.dying && L.h < 0.4));
+    // a header row whose band has left the board leaves with it
+    for (const [id, h] of this._hd) if (!lanes.some(L => L.key === h.lane) && id !== this.pocket) this._hd.delete(id);
     // the crossing is over when the last band has arrived. Measured, not assumed:
     // xlog carries what the settle actually cost, which is the number to argue with.
     if (this._xPend && !anim && sp >= 1) { this._xPend.ms = now - this._xPend.at; this._xPend = null; }
@@ -2884,8 +2992,13 @@ export const TL = {
     const yTop = topEdge + PAD + 2, yBot = vb - BOT_PAD - PAD - 2 - bh;
     if (!this._flying && by + bh > topEdge && by < vb - BOT_PAD) D.seen = true;
     const armed = D.seen && this._userAt > D.at && (!this._flying || !!D.side);
+    // ONLY WHEN THE MARK IS (MOSTLY) OUT OF VIEW. It used to dock as soon as the
+    // bar's top edge crossed the margin, so a bar sitting whole just under the
+    // axis got a second copy of its name stacked on top of it. Now more than
+    // half of it has to be gone past the window's edge.
+    const mid = by + bh / 2;
     const side: '' | 'top' | 'bot' = !armed || yBot <= yTop ? ''
-      : by < yTop ? 'top' : by > yBot ? 'bot' : '';
+      : mid < topEdge ? 'top' : mid > vb - BOT_PAD ? 'bot' : '';
     D.side = side;
     if (!side) return;
     const y = side === 'top' ? yTop : yBot;
@@ -2905,7 +3018,9 @@ export const TL = {
     const mx0 = isEv ? x0 - 5 : x0, mx1 = isEv ? x0 + 5 : x0 + W;   // the mark's extent
     // ITS OWN NAME, the way its row prints it: inside the bar when it fits,
     // else beside it — and both sit on the same cut-out, so no halo of its own.
-    const f = fontUI(11, 600);
+    // the SAME type as the mark it stands for: a bar's 13/600, an event's 12
+    this.fonts();
+    const f = isEv ? fontUI(12, 600) : this._fIn;
     ctx.save();
     ctx.font = f;
     const vx0 = Math.max(x0, G), vx1 = Math.min(x0 + W, cw);
@@ -2998,7 +3113,7 @@ export const TL = {
     // "full height" it bought. What stays full height is the cursor crosshair, which
     // is the only accent in the plot and the only vertical the reader is steering.
     ctx.strokeStyle = T.line; ctx.lineWidth = 1;
-    ctx.font = fontMono(11); ctx.fillStyle = T.ink2; ctx.textAlign = 'center';   // years are measurements
+    ctx.font = fontUI(11); ctx.fillStyle = T.ink2; ctx.textAlign = 'center';     // one family, the UI sans (round 2)
     ctx.beginPath();
     for (const t of timeTicks(this.d0, this.d1, Wp)) {
       const x = this.x(t.y, G, Wp);
@@ -3069,8 +3184,8 @@ export const TL = {
           let x = isRest ? 20 : G + 6;
           ctx.globalAlpha = fa; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
           if (solo && !isRest) {
-            ctx.fillStyle = T.ink2; ctx.font = fontUI(9.5, 600);
-            const nm = L.label.toUpperCase();
+            ctx.fillStyle = T.ink2; ctx.font = fontUI(11, 600);
+            const nm = L.label;
             ctx.fillText(nm, 20, L.top + 16);
             x = Math.max(x, 20 + ctx.measureText(nm).width + 12);
           }
@@ -3083,8 +3198,8 @@ export const TL = {
         }
         if (solo && hs > 0.02) {
           ctx.globalAlpha = hs; ctx.fillStyle = T.ink3;
-          ctx.font = fontUI(9.5, 600); ctx.textAlign = 'left';
-          ctx.fillText(L.label.toUpperCase(), 20, L.top + 11); ctx.globalAlpha = 1;
+          ctx.font = fontUI(11, 600); ctx.textAlign = 'left';
+          ctx.fillText(L.label, 20, L.top + 12); ctx.globalAlpha = 1;
         }
         // a group is named by its panel row; here it is a rule with a little air
         ctx.strokeStyle = T.line; ctx.globalAlpha = .55; ctx.lineWidth = 1;
@@ -3119,8 +3234,8 @@ export const TL = {
         ctx.globalAlpha = hs;
         ctx.fillStyle = L.si === null ? T.ink2 : T.s[L.si];
         ctx.beginPath(); ctx.arc(10, L.top + 13 * g2, 4 * g2, 0, 7); ctx.fill();
-        ctx.fillStyle = T.ink2; ctx.font = fontUI(10.5, 600); ctx.textAlign = 'left';
-        ctx.fillText(L.label.toUpperCase(), 20, L.top + 17 * g2);
+        ctx.fillStyle = T.ink2; ctx.font = fontUI(11, 600); ctx.textAlign = 'left';
+        ctx.fillText(L.label, 20, L.top + 17 * g2);
         ctx.globalAlpha = 1;
       }
       if (L.layerId && !L.dying && !Layers.visible(L.layerId) && hs > 0.5) {
@@ -3160,7 +3275,8 @@ export const TL = {
       for (let r = 0; r < L.rowH.length; r++) {
         const slot = L.rowH[r];
         if (slot <= 0.05) continue;
-        const rowItems = (byRow[r] || []).sort((a, b) => a.x0 - b.x0);
+        // a block heading its open pocket is drawn with it, below — not here
+        const rowItems = (byRow[r] || []).filter(s => !s.head).sort((a, b) => a.x0 - b.x0);
         if (!rowItems.length) continue;
         const g = clamp(slot / SPd, 0, 1);
         // how far this row is from the height its content asked for: a row being
@@ -3180,19 +3296,22 @@ export const TL = {
            TIER_H for the ladder each mark falls down.
            IT MOVES NOTHING. Every input here is already-decided drawn geometry;
            the output is text, a font and an x. */
-        // §6: a block with children carries a chevron — inside its right end
-        // when the bar is long enough, else just past it — and the label plan
-        // keeps clear of it either way
-        const chevIn = rowItems.map(s => (kidsOf(s.it.id)
+        // §6: with POCKET_GLYPH on, a block with children carries the glyph —
+        // inside its right end when the bar is long enough, else just past it —
+        // and the label plan keeps clear of it either way
+        const chevIn = rowItems.map(s => (POCKET_GLYPH && kidsOf(s.it.id)
           ? ((Math.min(s.x1, cw) - Math.max(s.x0, G)) >= CHEV_MIN ? 1 : 2) : 0));
         const plan = this.planLabels(ctx, rowItems.map((s, i) => {
           const vx0 = Math.max(s.x0, G);
           const ci = chevIn[i];
+          const bh = (TIER_H[s.it.lvl] || 12) * pD;      // the settled height, so the size never flickers
           return {
             a: s.x0, b: s.x1 + (ci === 2 ? CHEV_W : 0), rx: s.x1 + 7 + (ci === 2 ? CHEV_W : 0), lx: s.x0 - 9,
-            ix: vx0 + 6, iw: (s.x1 - vx0) - 12 - (ci === 1 ? CHEV_W : 0), lvl: s.it.lvl, name: s.it.name,
+            ix: vx0 + 6 + thumbRoom(bh, s.it.id), iw: (s.x1 - vx0) - 12 - thumbRoom(bh, s.it.id) - (ci === 1 ? CHEV_W : 0),
+            lvl: s.it.lvl, name: s.it.name,
+            ...(bh < BAR_TALL ? { fi: this._fInS, fo: this._fOutS } : {}),
           };
-        }), G, cw - 4, inF, uiF, this._fInS, this._fUiS);
+        }), G, cw - 4, inF, this._fOut, this._fInS, this._fOutS);
         for (let i = 0; i < rowItems.length; i++) {
           const s = rowItems[i], it = s.it;
           const searchDim = q ? (s.isMatch ? 1 : 0.12) : 1;
@@ -3253,10 +3372,10 @@ export const TL = {
               ctx.fillStyle = inkFor(col, T.panel,
                 this.spreadAlphaAt(P.x, s.x0, W, it.sharpness, fillA),
                 this.spreadAlphaAt(P.x + P.w, s.x0, W, it.sharpness, fillA), T.ink, T.panel);
-              ctx.fillText(P.text, P.x, yC + 3.5);
+              ctx.fillText(P.text, P.x, yC + (P.font === inF ? 4.5 : 4));
             } else {
               ctx.globalAlpha = textA; ctx.fillStyle = T.ink;
-              ctx.fillText(P.text, P.x, yC + 4);
+              ctx.fillText(P.text, P.x, yC + (P.font === this._fOut ? 4.5 : 4));
             }
           }
           ctx.globalAlpha = 1;
@@ -3277,25 +3396,117 @@ export const TL = {
               h: h + 4, kind: 'spread', id: it.id, it, band: L.label, isMatch: s.isMatch, row: r,
             });
           }
-          // THE CHEVRON, after the block's own box so it wins the click there
+          // THE GLYPH (flagged), after the block's own box so it wins the click
+          // there: the ink it sits on, faint at rest
           if (chevIn[i] && textGate > 0.5 && fillA > 0.2) {
             const cx = chevIn[i] === 1 ? Math.min(s.x1, cw - 16) - 10 : s.x1 + 10;   // clear of the scroll rail
             if (cx > G + 6 && cx < cw - 6) {
-              const hb = paintChevron(ctx, T, cx, yC, this.pocket === it.id, Math.min(1, fillA + 0.35) * textGate);
+              const ink = chevIn[i] === 1 ? inkFor(col, T.panel, fillA, fillA, T.ink, T.panel) : T.ink2;
+              const hb = paintGlyph(ctx, ink, cx, yC, this.pocket === it.id, 0.6 * Math.min(1, fillA + 0.35) * textGate);
               if (g >= HIT_FLOOR) this.boxes.push({ ...hb, kind: 'chev', id: it.id, it, band: L.label, isMatch: true });
+            }
+          } else if (!POCKET_GLYPH && W >= 14 && fillA > 0.2 && textGate > 0.5 && kidsOf(it.id)) {
+            // THE CUE: a hairline stacked edge under the bar — a second card
+            // just showing under the first — so a block with contents reads as
+            // one, and the card's "Inside" row says what they are
+            const ya = Math.round(yC + h / 2) + 2.5;     // one clear pixel, then the edge
+            const xa = Math.max(s.x0 + 5, G), xb = Math.min(s.x0 + W - 5, cw);
+            if (xb - xa > 6) {
+              ctx.globalAlpha = 0.5 * fillA * textGate; ctx.strokeStyle = col; ctx.lineWidth = 1;
+              ctx.beginPath(); ctx.moveTo(xa, ya); ctx.lineTo(xb, ya); ctx.stroke();
+              ctx.globalAlpha = 1;
             }
           }
         }
       }
 
-      // ---- §6 THE POCKET, hanging from its block's bottom edge ----
+      // ---- §6 THE OPEN OBJECT: the block on its header row, heading its pocket ----
+      // It stands on its row's BOTTOM at full height, so it glides with the row
+      // as it opens (down into its own row) and folds (back up into its old
+      // one); the title keeps to the left, sticky at the plot's edge.
+      for (const v of L.heads) {
+        const it = v.it;
+        const p = L.pockets.find(q => q.id === it.id) || null;
+        const rowBot = top0 + L.rowY[v.row] + (L.rowH[v.row] || 0);
+        const hBar = (TIER_H[it.lvl] || 12) * pD;
+        const yC = rowBot - SPd / 2, yT = yC - hBar / 2, yBar = yC + hBar / 2;
+        const body = p ? (rowBot - yBar) + p.h : 0;
+        const k = p ? clamp(p.h / Math.max(1, p.geom.h), 0, 1) : 0;
+        const searchDim = q ? (v.isMatch ? 1 : 0.12) : 1;
+        const dimA = (isKidOf(it.id, sel) ? 1 : dimAlpha(it.id, sel, rels, DIM_FLOOR)) * searchDim;
+        const a = clamp(v.lodA * dimA, 0, 1);
+        const [col] = varyColor(catColor(it.cat, T), it.id, isLight);
+        const x0 = p ? v.x0 + (Math.min(v.x0, p.geom.x0) - v.x0) * k : v.x0;
+        const x1 = p ? v.x1 + (Math.max(v.x1, Math.min(cw + 8, p.geom.x1)) - v.x1) * k : v.x1;
+        // selected and open: a 1px ACCENT ring round the whole object (the
+        // closed bar's 1.6px ink ring would make it the heaviest thing on screen)
+        const ring = it.id === sel ? T.accent : v.isMatch && q ? T.accent2 : null;
+        paintPocketShell(ctx, T, col, x0, Math.max(x0 + 2, x1), yT, hBar, body, k, a, ring);
+        // THE HEADER: the title keeps to the left, sticky at the plot's edge.
+        // Closed it is the bar's own label; open, a 6px colour dot, the title at
+        // 13/600 in ink and the dates at 12 in ink-3, on no fill at all — the
+        // two cross-fade as the object opens.
+        const gl = POCKET_GLYPH ? 18 : 0;
+        const xl = Math.max(x0, G) + 8, xr = Math.min(x1, cw - 4) - 8 - gl;
+        const kt = clamp((k - 0.3) / 0.4, 0, 1);
+        if (kt < 1) {                                   // the closed bar's label
+          ctx.font = inF;
+          const room = xr - xl;
+          const txt = room >= 36 ? ellipsize(ctx, it.name, room, inF) : '';
+          if (txt) {
+            ctx.globalAlpha = Math.min(1, a + 0.2) * (1 - kt);
+            ctx.fillStyle = inkFor(col, T.panel, a, a, T.ink, T.panel); ctx.fillText(txt, xl, yC + 3.5);
+          }
+        }
+        if (kt > 0) {                                   // the open object's header
+          const fT = fontUI(13, 600), fD = fontUI(12);
+          const tx = xl + 11, room = xr - tx;
+          ctx.globalAlpha = kt * Math.max(a, 0.6);
+          if (room >= 30) {
+            ctx.fillStyle = col;
+            ctx.beginPath(); ctx.arc(xl + 3, yC, 3, 0, Math.PI * 2); ctx.fill();
+            const name = ellipsize(ctx, it.name, room, fT);
+            ctx.font = fT; ctx.fillStyle = T.ink; ctx.fillText(name, tx, yC + 4.5);
+            const nw = ctx.measureText(name).width;
+            const dates = pocketYears(it.start, it.end, fmtY);
+            ctx.font = fD;
+            const dw = ctx.measureText(dates).width;
+            if (name === it.name && nw + 8 + dw <= room) {
+              ctx.font = fD; ctx.fillStyle = T.ink3; ctx.fillText(dates, tx + nw + 8, yC + 4.5);
+            }
+          } else {
+            // too narrow for a header: the name runs on just past the object
+            const t2 = ellipsize(ctx, it.name, Math.max(0, cw - 8 - (x1 + 7)), this._fOut);
+            ctx.font = this._fOut; ctx.fillStyle = T.ink; if (t2) ctx.fillText(t2, x1 + 7, yC + 4.5);
+          }
+        }
+        ctx.globalAlpha = 1;
+        this.boxes.push({
+          x: x0 - 2, y: yT - 2, w: x1 - x0 + 4, h: hBar + 4,
+          kind: 'spread', id: it.id, it, band: L.label, isMatch: v.isMatch, row: v.row,
+        });
+        if (POCKET_GLYPH) {
+          const cx = Math.min(x1, cw - 16) - 10;
+          if (cx > G + 6) {
+            const hb = paintGlyph(ctx, kt > 0.5 ? T.ink2 : inkFor(col, T.panel, a, a, T.ink, T.panel), cx, yC, this.pocket === it.id, 0.7 * a);
+            this.boxes.push({ ...hb, kind: 'chev', id: it.id, it, band: L.label, isMatch: true });
+          }
+        }
+        if (p) paintPocket(ctx, T, p.geom, p.cat, yBar, body, G, cw, sel, this.boxes);
+      }
+      // a pocket whose block could not take a header row of its own (another
+      // block's is folding on that very row) hangs under its row as a body only
       for (const p of L.pockets) {
+        if (L.heads.some(v => v.it.id === p.id)) continue;
         const slot = L.rowH[p.row] || 0;
         const rowTop = top0 + p.y - slot;                 // p.y is the row's bottom
         const host = L.spreads.find(s => s.it.id === p.id);
         const hBar = host ? (TIER_H[host.it.lvl] || 12) * pD * clamp(slot / SPd, 0, 1) : 0;
         const yBar = rowTop + slot / 2 + hBar / 2;
-        paintPocket(ctx, T, p.geom, p.cat, yBar, (rowTop + slot - yBar) + p.h, G, cw, sel, this.boxes);
+        const body = (rowTop + slot - yBar) + p.h;
+        paintPocketShell(ctx, T, catColor(p.cat, T), p.geom.x0, Math.min(cw + 8, p.geom.x1), yBar, 0, body,
+          clamp(p.h / Math.max(1, p.geom.h), 0, 1), 1, null);
+        paintPocket(ctx, T, p.geom, p.cat, yBar, body, G, cw, sel, this.boxes);
       }
 
       // ---- EVENT STRATUM: strictly below the spread block (decision 4) ----
@@ -3371,7 +3582,7 @@ export const TL = {
 
       // ---- the row-cap affordance: it OPENS the lane, it does not zoom ----
       if ((L.more > 0 || L.exp) && hs > 0.5) {
-        ctx.font = fontMono(10); ctx.fillStyle = T.ink3; ctx.textAlign = 'right';
+        ctx.font = fontUI(11, 500); ctx.fillStyle = T.ink3; ctx.textAlign = 'right';
         const txt = L.exp ? '− less' : `+${L.more} more`;
         const tw = ctx.measureText(txt).width;
         // IT SITS ON THE TICK BASELINE, so it steps left into the first gap between
@@ -3455,7 +3666,22 @@ export const TL = {
       ctx.globalAlpha = .9; ctx.strokeStyle = T.accent; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(hx, AXIS_TOP); ctx.lineTo(hx, H - 30); ctx.stroke();
       ctx.globalAlpha = 1;
-      yearPill(ctx, T, this.hoverX, pillY, fmtBig(yr));
+      // THE PILL NEVER SITS ON THE SELECTION'S NAME: when its 20px would cover
+      // the selected mark, it steps above the mark (or below, if above is the
+      // axis), and if neither fits it says nothing this frame
+      let py: number | null = pillY;
+      const sb = SelStore.id ? this.markBox(SelStore.id) : null;
+      if (sb) {
+        ctx.font = fontMono(12, 600);
+        const pw = ctx.measureText(fmtBig(yr)).width + 14;
+        const hit = (y: number) => this.hoverX! + pw / 2 > sb.x && this.hoverX! - pw / 2 < sb.x + sb.w
+          && y + 20 > sb.y && y < sb.y + sb.h;
+        if (hit(pillY)) {
+          const up = sb.y - 24, dn = sb.y + sb.h + 4;
+          py = up >= AXIS_TOP + 8 && !hit(up) ? up : dn + 20 <= H - 4 && !hit(dn) ? dn : null;
+        }
+      }
+      if (py !== null) yearPill(ctx, T, this.hoverX, py, fmtBig(yr));
     }
     // THE GEOMETRY LOCK. The canvas layout is the ONLY source of lane geometry,
     // and the panel is positioned from the very same numbers, in the same frame,
@@ -3469,6 +3695,8 @@ export const TL = {
     // and every correction taken from it would be one frame behind.
     this.applyYAnchor(lay);
     this.revealPocket(lay);
+    // the card's row reads the pocket however it was opened or folded
+    if (this._pkSynced !== this.pocket) { this._pkSynced = this.pocket; syncInside(); }
     // …and the SELECTION'S DOCK, after the anchor and for the same reason: it is
     // held to the WINDOW, and the window is only known once the anchor has written.
     this.drawDock(ctx, T, cw, H, G, Wp);
@@ -3653,8 +3881,15 @@ export const TL = {
     // the webfonts change every name's width: drop the measured widths AND every
     // lane's event packing (keyed on the face's name, which did not change), repack
     repaintOnFonts(() => { this._evPk.clear(); clearPocketPlans(); clearTextCache(); this.render(); });
-    // §6: the curated children arrive after the corpus; chevrons appear with them
-    loadChildren(() => this.paint());
+    // §6: the curated children arrive after the corpus; the cues (and the
+    // card's "Inside" row) appear with them
+    loadChildren(() => { this.paint(); if (SelCard.open) { SelCard.paint(); SelCard.placeSoon(); } });
+    // §6 round 2: the card's "Inside" row drives the pocket (inside.ts)
+    registerInside({
+      groups: id => kidsOf(id)?.groups ?? null,
+      isOpen: id => this.pocket === id,
+      toggle: id => this.togglePocket(id),
+    });
     if (!this._storesBound) {
       this._storesBound = true;
       TimeStore.subscribe(() => this.paint());

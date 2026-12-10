@@ -7,13 +7,15 @@
    need for stages, events and we coudl give some info about it in the left
    menu".
 
-   So a block that HAS children carries a small chevron; the chevron opens a
-   POCKET right under the block, inside its own lane, and the lanes below move
-   down. The pocket is tinted with the block's colour, hangs from the block by
-   a 2px coloured left edge, has rounded bottom corners and is only as wide as
-   its content needs. It has no header and no Collapse button — the chevron
-   folds it. Group names ("Rulers", "Events") are NOT drawn; the lane panel
-   beside the pocket says what the thing is instead (layerpanel.ts).
+   ROUND 2 (10. 12. 2026): "Make the expansion button look more slick, elegent,
+   modern", "expansion could move it one row and keep the title on left", "I
+   think expansion can be not on the timeline itself but maybe in the window
+   instead". So the verb lives in the selection card's "Inside" row (inside.ts)
+   and the canvas keeps only a hairline stacked edge under a block that has
+   contents. Opened, the block moves onto a header row of its own and HEADS its
+   pocket: one object, one rounded outline, one colour family (paintPocketShell).
+   The lanes below move down. Group names ("Rulers", "Events") are NOT drawn;
+   the lane panel beside the pocket says what the thing is (layerpanel.ts).
 
    This file owns the DATA (children.json, curated only) and the
    pocket's own geometry and paint. timeline.ts owns where it goes: it reserves
@@ -22,7 +24,7 @@
 
 import { REL } from './relations';
 import { describe, registerSubject } from './subject';
-import { catColor, ellipsize, fontMono, fontUI, textW, withA, type Tokens } from './shared';
+import { catColor, ellipsize, fontUI, textW, withA, type Tokens } from './shared';
 import {
   packEventTiers, paintEvLabel, paintEvLink, paintEvTick, evTickH, evNameY,
   type EvPackItem, type EvPackSlot,
@@ -33,7 +35,7 @@ interface KidDef { name: string; start: number; end?: number; cat?: string; ref?
 interface Entry { kind?: string; about?: string; groups?: { n?: string; items: KidDef[] }[] }
 /** One child, resolved. `end === null` is a moment (drawn as a §5 tick). */
 export interface Kid { id: string; name: string; start: number; end: number | null; cat: string; note: string; g: number; lvl: number }
-export interface Kids { kind: string; about: string; kids: Kid[] }
+export interface Kids { kind: string; about: string; kids: Kid[]; groups: { n: string; c: number }[] }
 
 const CUR = new Map<string, Entry>();
 const MEMO = new Map<string, Kids | null>();
@@ -74,7 +76,9 @@ export function kidsOf(id: string): Kids | null {
     const p = describe(id);
     const a = p ? p.start : -Infinity, b = p ? Math.max(p.start, p.end) : Infinity;
     const kids: Kid[] = [];
+    const groups: { n: string; c: number }[] = [];
     e.groups.forEach((g, gi) => {
+      const n0 = kids.length;
       for (const d of g.items || []) {
         if (!d || !d.name || !Number.isFinite(d.start)) continue;
         const end = Number.isFinite(d.end as number) && (d.end as number) > d.start ? d.end as number : null;
@@ -86,8 +90,10 @@ export function kidsOf(id: string): Kids | null {
           lvl: Number.isFinite(d.lvl as number) ? d.lvl as number : ref ? ref.lvl : 3,
         });
       }
+      // the card's "Inside" row counts what is really in the pocket, by group
+      if (kids.length > n0) groups.push({ n: g.n || 'items', c: kids.length - n0 });
     });
-    if (kids.length) out = { kind: e.kind || '', about: e.about || '', kids };
+    if (kids.length) out = { kind: e.kind || '', about: e.about || '', kids, groups };
   }
   MEMO.set(id, out);
   return out;
@@ -259,28 +265,16 @@ export function layoutPocket(ctx: CanvasRenderingContext2D, id: string, K: Kids,
 export function paintPocket(ctx: CanvasRenderingContext2D, T: Tokens, P: PocketGeom, parentCat: string,
   yTop: number, hD: number, G: number, cw: number, sel: string | null, boxes: any[]) {
   if (hD < 1) return;
-  const col = catColor(parentCat, T);
+  void parentCat;
   const x0 = P.x0, x1 = Math.min(cw + 8, P.x1);
   const w = Math.max(12, x1 - x0);
-  const r = 6;
   const open = Math.min(1, hD / Math.max(1, P.h));
-  // everything stays inside the pocket: a span cut by its end, a name near it
+  // everything stays inside the pocket: a span cut by its end, a name near it.
+  // The ground, the outline and the header are paintPocketShell's (one object).
   const c0 = Math.max(G, x0 - 1), c1 = Math.min(cw, x0 + w + 1);
   if (c1 <= c0) return;
   ctx.save();
   ctx.beginPath(); ctx.rect(c0, yTop, c1 - c0, hD); ctx.clip();
-  // the ground: ~9% of the colour over the sheet, a hairline of it round the
-  // sides and bottom, the 2px edge down the left; no top edge — it hangs
-  ctx.beginPath();
-  ctx.moveTo(x0, yTop); ctx.lineTo(x0 + w, yTop);
-  ctx.lineTo(x0 + w, yTop + hD - r); ctx.arcTo(x0 + w, yTop + hD, x0 + w - r, yTop + hD, r);
-  ctx.lineTo(x0 + r, yTop + hD); ctx.arcTo(x0, yTop + hD, x0, yTop + hD - r, r);
-  ctx.closePath();
-  ctx.globalAlpha = 1; ctx.fillStyle = withA(col, 0.09); ctx.fill();
-  ctx.strokeStyle = withA(col, 0.28); ctx.lineWidth = 1; ctx.stroke();
-  ctx.fillStyle = col; ctx.globalAlpha = 0.9;
-  ctx.beginPath(); ctx.roundRect(x0, yTop, 2, hD, [0, 0, 0, 2]); ctx.fill();
-  ctx.globalAlpha = 1;
 
   // ── the phone's one line: no panel beside the pocket to say what it is ──
   if (P.head) {
@@ -376,30 +370,65 @@ export function paintPocket(ctx: CanvasRenderingContext2D, T: Tokens, P: PocketG
 }
 
 /**
- * The chevron on a block that has children: a 13×12 key at the bar's right
- * end (or just past it when the bar is too short), ▸ shut, ▾ open. Returns
- * its hit box.
+ * §6 ROUND 2 · ONE OBJECT, AND A LIGHT ONE. The owner, on the first pass's
+ * solid indigo header: "this is still unmodern or not good enough visual
+ * hierarchy". So the open block and its pocket are one LIGHT CONTAINER: the
+ * sheet's ground, the block's colour at 7% over it, a 1px border of that colour
+ * at ~35%, radius 10 — lighter than a closed bar, never heavier. The block is
+ * its header row (`hHead` tall from `yHead`): no fill behind the title once it
+ * is open; timeline.ts writes the title, the dot and the dates on it.
+ * `k` is how open it is (0..1): the closed bar's solid fill fades out as the
+ * container comes in and the corners round from 3px to 10, so opening and
+ * folding both start and end on the plain bar. `ring` is the selection's (or
+ * a search hit's) colour: a 1px ring round the whole object. hHead 0 = a body
+ * only (a pocket whose block could not take a header row).
  */
-export function paintChevron(ctx: CanvasRenderingContext2D, T: Tokens, cx: number, cy: number,
-  open: boolean, a: number) {
-  const w = 13, h = 12;
-  ctx.globalAlpha = a;
-  ctx.fillStyle = T.panel; ctx.strokeStyle = withA(T.ink, 0.35); ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.roundRect(Math.round(cx - w / 2) + 0.5, Math.round(cy - h / 2) + 0.5, w - 1, h - 1, 2.5);
-  ctx.fill(); ctx.stroke();
-  ctx.strokeStyle = T.ink2; ctx.lineWidth = 1.3; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  ctx.beginPath();
-  if (open) { ctx.moveTo(cx - 2.5, cy - 1.2); ctx.lineTo(cx, cy + 1.5); ctx.lineTo(cx + 2.5, cy - 1.2); }
-  else { ctx.moveTo(cx - 1.2, cy - 2.5); ctx.lineTo(cx + 1.5, cy); ctx.lineTo(cx - 1.2, cy + 2.5); }
-  ctx.stroke();
-  ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
-  ctx.globalAlpha = 1;
-  return { x: cx - w / 2 - 2, y: cy - h / 2 - 3, w: w + 4, h: h + 6 };
+export function paintPocketShell(ctx: CanvasRenderingContext2D, T: Tokens, col: string,
+  x0: number, x1: number, yHead: number, hHead: number, hBody: number, k: number, a: number, ring: string | null) {
+  const w = x1 - x0, h = hHead + Math.max(0, hBody);
+  if (w < 1 || h < 0.5) return;
+  const r = Math.max(0, Math.min(3 + 7 * k, w / 2, h / 2));
+  const rr = hHead > 0 ? r : [0, 0, r, r];
+  ctx.save();
+  ctx.beginPath(); ctx.roundRect(x0, yHead, w, h, rr);
+  // SOLID UNDER THE TINT: a hatched temporary lane or a gridline never shows
+  // through the object
+  ctx.globalAlpha = 1; ctx.fillStyle = T.panel; ctx.fill();
+  ctx.fillStyle = withA(col, 0.07 * Math.max(a, 0.5)); ctx.fill();
+  const solid = a * Math.pow(1 - k, 1.6);              // the closed bar, fading out
+  if (hHead > 0 && solid > 0.01) {
+    ctx.save(); ctx.clip();
+    ctx.globalAlpha = solid; ctx.fillStyle = col;
+    ctx.fillRect(x0, yHead, w, hHead);
+    ctx.restore();
+  }
+  ctx.beginPath(); ctx.roundRect(x0 + 0.5, yHead + 0.5, w - 1, h - 1, rr);
+  ctx.lineWidth = 1;
+  if (ring) { ctx.globalAlpha = 1; ctx.strokeStyle = ring; ctx.stroke(); }
+  else if (k > 0.01) { ctx.globalAlpha = Math.min(1, k * 1.5) * Math.max(a, 0.5); ctx.strokeStyle = withA(col, 0.35); ctx.stroke(); }
+  ctx.restore();
 }
 
-/** "1526 – 1867 · dynasty" — the panel's quiet mono line. */
+/**
+ * THE GLYPH, behind POCKET_GLYPH in timeline.ts (the card's "Inside" row is
+ * what ships). The system's icon button, drawn: no box, a 1.4px chevron in the
+ * ink it sits on, faint at rest; ⌄ shut, ⌃ open. Returns a 20px target.
+ */
+export function paintGlyph(ctx: CanvasRenderingContext2D, ink: string, cx: number, cy: number,
+  open: boolean, a: number) {
+  ctx.save();
+  ctx.globalAlpha = a; ctx.strokeStyle = ink; ctx.lineWidth = 1.4;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  if (open) { ctx.moveTo(cx - 3.5, cy + 1.75); ctx.lineTo(cx, cy - 1.75); ctx.lineTo(cx + 3.5, cy + 1.75); }
+  else { ctx.moveTo(cx - 3.5, cy - 1.75); ctx.lineTo(cx, cy + 1.75); ctx.lineTo(cx + 3.5, cy - 1.75); }
+  ctx.stroke();
+  ctx.restore();
+  return { x: cx - 10, y: cy - 10, w: 20, h: 20 };
+}
+
+/** "1526 – 1867 · dynasty" — the panel's quiet first line. */
 export function pocketYears(start: number, end: number, fmt: (y: number) => string): string {
   return end >= 2026 ? `${fmt(start)} – today` : end > start ? `${fmt(start)} – ${fmt(end)}` : fmt(start);
 }
 
-export { fontMono };

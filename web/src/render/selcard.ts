@@ -149,6 +149,9 @@ import { Layers, lanesOf, layerDef, pickLane, pickedLane, planReveal, reveal } f
 // The card's picture — a glyph per kind of thing, a Wikipedia thumbnail over
 // it when there is one. See selcard-icons.ts.
 import { glyphFor, glyphKey, thumbFailed, thumbFor, thumbKnown } from './selcard-icons';
+// §6 round 2: the "Inside" row — the Timeline registers its verbs there, so
+// this file still imports no renderer.
+import { insideRow } from './inside';
 
 const GAP = 10;          // breathing room between the card and the thing it names
 const MARGIN = 10;       // hard viewport inset
@@ -804,9 +807,9 @@ export const SelCard = {
       html += `</div>`;
     }
 
-    // ── INSIDE (canvas builder, feat/canvas) ─ the one-liner goes HERE:
-    //    html += insideRow(s.id, this.view);
-    // ──────────────────────────────────────────────────────────────────────
+    // ── INSIDE: what the block is made of, opened as a pocket on the Timeline —
+    //    "Inside · 4 lands · 9 rulers · 9 events". inside.ts builds, wires and syncs it.
+    html += insideRow(s.id, this.view);
 
     // ── actions: only the views you are not in ──
     const open = this.dests(s).filter(d => !d.current && !d.off);
