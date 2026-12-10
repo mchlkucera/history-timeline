@@ -280,26 +280,8 @@ input[type=range]::-moz-range-thumb {
 .grammar svg { overflow: visible; }
 
 
-/* ── Information horizon feed — horizon.ts writes .newsitem rows ─────────── */
+/* ── Information horizon feed — horizon.ts writes its rows; styles/horizon.css ── */
 .newsfeed { display: flex; flex-direction: column; }
-.newsitem { padding: var(--tl-space-4) 0; border-bottom: var(--tl-border) solid var(--tl-rule-soft); }
-.newsitem:last-child { border-bottom: none; }
-.newsitem .h { font-size: var(--tl-text-sm); font-weight: var(--tl-w-semi); color: var(--tl-ink); line-height: var(--tl-lh-tight); }
-.newsitem .d {
-  font-variant-numeric: tabular-nums;
-  font-size: var(--tl-text-2xs);
-  color: var(--tl-ink-3);
-  margin-top: 2px;
-  font-variant-numeric: tabular-nums;
-}
-/* "still in transit" is emphasis, not location — ink, not minium. */
-.newsitem .lag {
-  font-size: var(--tl-text-2xs);
-  font-weight: var(--tl-w-semi);
-  color: var(--tl-ink);
-  margin-top: 2px;
-}
-.newsitem.known .lag { color: var(--tl-ink-3); font-weight: var(--tl-w-regular); }
 
 
 /* ── Connections side panel — connections.ts (frozen file) ───────────────── */

@@ -4,7 +4,7 @@
 // at module load, because in Next the module is evaluated before the DOM exists.
 import {
   $, GEO, YEARS, CAPSULES, SelStore, TimeStore, atlasState, clamp, ensureAtlas, fitCanvas,
-  fmtY, featureAt, fontUI, hasAtlas, hexHsl, hexOklch, hslHex, maxChroma, mix, oklchHex,
+  fmtRange, fmtYear, featureAt, fontUI, hasAtlas, hexHsl, hexOklch, hslHex, maxChroma, mix, oklchHex,
   onAtlas, repaintOnFonts, showTip, hideTip, sovColor, textW, tokens, YREF,
 } from './shared';
 import {
@@ -146,7 +146,6 @@ export function deepParts(y: number): [string, string] | null {
   if (a >= 1e9) return [String(parseFloat((a / 1e9).toPrecision(3))), 'billion years ago'];
   return [String(Math.round(a / 1e6)), 'million years ago'];
 }
-/** One moment, written the way the map's readout and Reading say it. */
 /**
  * ONE PEOPLE, ONE INK (audit D25, 10. 12. 2026: "Australia is unlabelled
  * confetti of tiny shapes (merge them)"). The atlas tiles Australia in 1600,
@@ -168,7 +167,10 @@ function peopleInk(f: { sov: string; name: string; area: number; bb: number[] })
 }
 /** px the pointer must travel from a press before the hover tip returns. */
 const TIP_QUIET = 48;
-export const fmtMapYear = (y: number) => { const d = deepParts(y); return d ? `${d[0]} ${d[1]}` : fmtY(y); };
+/** One moment, written the way the whole app writes it (shared.ts fmtYear,
+ *  "one way to write a year", 10. 12. 2026): "500 CE", "1783", "300 million
+ *  yrs ago". Kept under this name for its importers. */
+export const fmtMapYear = (y: number) => fmtYear(y);
 
 /**
  * WHAT YOU ARE LOOKING AT, ONE OR TWO SENTENCES PER AGE. Supercontinent dates
@@ -695,9 +697,9 @@ export const WorldMap = {
     const sel = describe(SelStore.id);
     let lede = '';
     if (sel && (sel.polity || sel.minimal)) {
-      const when = TimeStore.year === y ? fmtY(y) : `${fmtY(TimeStore.year)} (nearest snapshot ${fmtY(y)})`;
+      const when = TimeStore.year === y ? fmtYear(y) : `${fmtYear(TimeStore.year)} (nearest snapshot ${fmtYear(y)})`;
       const n = nSel;
-      const span = sel.onMaps ?? `${fmtY(sel.start)} – ${fmtY(sel.end)}`;
+      const span = sel.onMaps ?? fmtRange(sel.start, sel.end);
       const name = SelCard.titleFor(sel);           // the name the reader clicked (selcard owns it)
       lede = n
         ? `<b>${name}</b> · ${span} · ${n} ${n === 1 ? 'territory' : 'territories'} highlighted in ${when}.<br>`
@@ -712,16 +714,16 @@ export const WorldMap = {
     if (st !== 'ready') {
       $('#capsule')!.innerHTML = `${lede}${near}` + (st === 'failed'
         ? `<b>The borders could not be loaded.</b> The atlas is unavailable — everything else still works.`
-        : `<b>The world in ${fmtY(y)}.</b> Drawing the borders…`);
+        : `<b>The world in ${fmtYear(y)}.</b> Drawing the borders…`);
       return;
     }
-    $('#capsule')!.innerHTML = `${lede}${near}<b>The world in ${fmtY(y)}.</b> ${CAPSULES[String(y)] || ''}`;
+    $('#capsule')!.innerHTML = `${lede}${near}<b>The world in ${fmtYear(y)}.</b> ${CAPSULES[String(y)] || ''}`;
   },
   /** The rail's year cell and the keyboard slider — written on every paint, so
    *  every step of the wheel, the arrows and Play shows its year. */
   readout() {
     const d = deepParts(TimeStore.year);
-    $('#yearLabel')!.textContent = d ? d[0] : fmtY(TimeStore.year);
+    $('#yearLabel')!.textContent = d ? d[0] : fmtYear(TimeStore.year);
     const sl = $('#yearSlider') as HTMLInputElement | null;
     if (sl) { sl.value = String(this.ix); sl.setAttribute('aria-valuetext', fmtMapYear(this.year())); }
   },
@@ -1131,7 +1133,7 @@ export const WorldMap = {
         if (f) {
           const nm = featureLabel(f, this.year());
           const of = nm.named && f.sov !== f.name && f.sov && f.sov !== '?' ? `<div class=m>part of <b>${f.sov}</b></div>` : '';
-          showTip(e.clientX, e.clientY, `<div class=t>${nm.title}</div>${of}<div class=m>${fmtY(this.year())}${nm.named ? ' · click to select' : ''}</div>`);
+          showTip(e.clientX, e.clientY, `<div class=t>${nm.title}</div>${of}<div class=m>${fmtYear(this.year())}${nm.named ? ' · click to select' : ''}</div>`);
         } else hideTip();
       }
     });
