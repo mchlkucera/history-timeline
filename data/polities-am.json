@@ -212,5 +212,70 @@
   {"id":"new-zealand","name":"New Zealand","start":1907,"end":2026,"region":"AM",
    "weight":[[1907,2],[2026,1]],
    "from":["british-empire","maori-aotearoa"],"to":[],
-   "note":"a British colony from 1840 and a dominion from 1907; the first country to give women the vote, in 1893"}
+   "note":"a British colony from 1840 and a dominion from 1907; the first country to give women the vote, in 1893"},
+
+  {"id":"haiti","name":"Haiti","start":1804,"end":2026,"region":"AM",
+   "weight":[[1804,1],[1915,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"born of the only successful slave revolt, independent of France in 1804"},
+
+  {"id":"dominican-republic","name":"Dominican Republic","start":1844,"end":2026,"region":"AM",
+   "weight":[[1844,1],[1935,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"independent of Haiti in 1844"},
+
+  {"id":"guatemala","name":"Guatemala","start":1839,"end":2026,"region":"AM",
+   "weight":[[1839,1],[1932,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"left the Federal Republic of Central America in 1839"},
+
+  {"id":"honduras","name":"Honduras","start":1838,"end":2026,"region":"AM",
+   "weight":[[1838,1],[1932,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"left the Federal Republic of Central America in 1838"},
+
+  {"id":"nicaragua","name":"Nicaragua","start":1838,"end":2026,"region":"AM",
+   "weight":[[1838,1],[1932,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"left the Federal Republic of Central America in 1838"},
+
+  {"id":"costa-rica","name":"Costa Rica","start":1838,"end":2026,"region":"AM",
+   "weight":[[1838,1],[1932,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"left the Federal Republic of Central America in 1838"},
+
+  {"id":"el-salvador","name":"El Salvador","start":1841,"end":2026,"region":"AM",
+   "weight":[[1841,1],[1933,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"left the Federal Republic of Central America in 1841"},
+
+  {"id":"cuba","name":"Cuba","start":1902,"end":2026,"region":"AM",
+   "weight":[[1902,1],[1964,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"independent of Spain after the war of 1898 and US occupation, in 1902; communist since 1959"},
+
+  {"id":"panama","name":"Panama","start":1903,"end":2026,"region":"AM",
+   "weight":[[1903,1],[1964,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"split from Colombia in 1903 with US backing; the canal opened in 1914"},
+
+  {"id":"jamaica","name":"Jamaica","start":1962,"end":2026,"region":"AM",
+   "weight":[[1962,1],[1994,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"a British colony from 1655, independent in 1962"},
+
+  {"id":"guyana","name":"Guyana","start":1966,"end":2026,"region":"AM",
+   "weight":[[1966,1],[1996,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"British Guiana, independent in 1966"},
+
+  {"id":"suriname","name":"Suriname","start":1975,"end":2026,"region":"AM",
+   "weight":[[1975,1],[2000,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"Dutch Guiana, independent in 1975"},
+
+  {"id":"belize","name":"Belize","start":1981,"end":2026,"region":"AM",
+   "weight":[[1981,1],[2003,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"British Honduras, independent in 1981"}
 ]}

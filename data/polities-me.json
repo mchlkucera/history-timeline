@@ -141,7 +141,7 @@
 
   {"id":"ethiopian-empire","name":"Ethiopian Empire","start":1270,"end":1974,"region":"AF",
    "weight":[[1270,3],[1450,4],[1600,3],[1750,2],[1900,4],[1974,3]],
-   "from":["aksum"],"to":[],
+   "from":["aksum"],"to":["ethiopia"],
    "note":"Solomonic Christian monarchy, the one African state to defeat a European empire and stay free"},
 
   {"id":"iran","name":"Iran","start":1796,"end":2026,"region":"ME",
@@ -342,5 +342,195 @@
   {"id":"somalia","name":"Somalia","start":1960,"end":2026,"region":"AF",
    "weight":[[1960,1],[1980,2],[2026,1]],
    "from":["italy","british-empire"],"to":[],
-   "note":"British and Italian Somaliland united at independence in 1960; without an effective central government after 1991"}
+   "note":"British and Italian Somaliland united at independence in 1960; without an effective central government after 1991"},
+
+  {"id":"armenia","name":"Armenia","start":1918,"end":2026,"region":"ME",
+   "weight":[[1918,1],[1972,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"independent 1918-1920, then a Soviet republic; independent again since 1991"},
+
+  {"id":"georgia","name":"Georgia","start":1918,"end":2026,"region":"ME",
+   "weight":[[1918,1],[1972,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"the Democratic Republic of 1918-1921, then Soviet; independent again since 1991"},
+
+  {"id":"azerbaijan","name":"Azerbaijan","start":1918,"end":2026,"region":"ME",
+   "weight":[[1918,1],[1972,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"the Azerbaijan Democratic Republic of 1918-1920, then Soviet; independent again since 1991"},
+
+  {"id":"syria","name":"Syria","start":1946,"end":2026,"region":"ME",
+   "weight":[[1946,1],[1986,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"independent of the French mandate in 1946; joined with Egypt as the United Arab Republic 1958-61"},
+
+  {"id":"lebanon","name":"Lebanon","start":1943,"end":2026,"region":"ME",
+   "weight":[[1943,1],[1984,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"independent of the French mandate in 1943"},
+
+  {"id":"jordan","name":"Jordan","start":1946,"end":2026,"region":"ME",
+   "weight":[[1946,1],[1986,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"the Hashemite emirate under British mandate became an independent kingdom in 1946"},
+
+  {"id":"yemen","name":"Yemen","start":1918,"end":2026,"region":"ME",
+   "weight":[[1918,1],[1972,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"the imamate independent of the Ottomans in 1918; a republic from 1962, united with South Yemen in 1990"},
+
+  {"id":"kuwait","name":"Kuwait","start":1961,"end":2026,"region":"ME",
+   "weight":[[1961,1],[1993,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"a British protectorate from 1899, independent in 1961"},
+
+  {"id":"qatar","name":"Qatar","start":1971,"end":2026,"region":"ME",
+   "weight":[[1971,1],[1998,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"a British protectorate from 1916, independent in 1971"},
+
+  {"id":"united-arab-emirates","name":"United Arab Emirates","start":1971,"end":2026,"region":"ME",
+   "weight":[[1971,1],[1998,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"the Trucial States, British-protected, federated as an independent state in 1971"},
+
+  {"id":"tunisia","name":"Tunisia","start":1956,"end":2026,"region":"AF",
+   "weight":[[1956,1],[1991,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"a French protectorate from 1881, independent in 1956"},
+
+  {"id":"madagascar","name":"Madagascar","start":1960,"end":2026,"region":"AF",
+   "weight":[[1960,1],[1993,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"a French colony from 1897, independent in 1960"},
+
+  {"id":"senegal","name":"Senegal","start":1960,"end":2026,"region":"AF",
+   "weight":[[1960,1],[1993,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"independent of France in 1960"},
+
+  {"id":"rwanda","name":"Rwanda","start":1962,"end":2026,"region":"AF",
+   "weight":[[1962,1],[1994,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"a German then Belgian colony, independent in 1962; the genocide of 1994"},
+
+  {"id":"burundi","name":"Burundi","start":1962,"end":2026,"region":"AF",
+   "weight":[[1962,1],[1994,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"a German then Belgian colony, independent in 1962"},
+
+  {"id":"benin","name":"Benin","start":1960,"end":2026,"region":"AF",
+   "weight":[[1960,1],[1993,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"independent of France in 1960 as Dahomey, renamed Benin in 1975"},
+
+  {"id":"cote-divoire","name":"Côte d'Ivoire","start":1960,"end":2026,"region":"AF",
+   "weight":[[1960,1],[1993,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"independent of France in 1960"},
+
+  {"id":"gabon","name":"Gabon","start":1960,"end":2026,"region":"AF",
+   "weight":[[1960,1],[1993,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"independent of France in 1960"},
+
+  {"id":"liberia","name":"Liberia","start":1847,"end":2026,"region":"AF",
+   "weight":[[1847,1],[1936,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"founded for freed American slaves, independent in 1847; never colonised"},
+
+  {"id":"sierra-leone","name":"Sierra Leone","start":1961,"end":2026,"region":"AF",
+   "weight":[[1961,1],[1993,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"a British colony founded for freed slaves, independent in 1961"},
+
+  {"id":"eswatini","name":"Eswatini","start":1968,"end":2026,"region":"AF",
+   "weight":[[1968,1],[1997,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"a British protectorate, independent as Swaziland in 1968; renamed Eswatini in 2018"},
+
+  {"id":"botswana","name":"Botswana","start":1966,"end":2026,"region":"AF",
+   "weight":[[1966,1],[1996,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"the Bechuanaland Protectorate, independent in 1966"},
+
+  {"id":"lesotho","name":"Lesotho","start":1966,"end":2026,"region":"AF",
+   "weight":[[1966,1],[1996,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"the Basutoland Protectorate, independent in 1966"},
+
+  {"id":"malawi","name":"Malawi","start":1964,"end":2026,"region":"AF",
+   "weight":[[1964,1],[1995,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"the British Nyasaland Protectorate, independent in 1964"},
+
+  {"id":"uganda","name":"Uganda","start":1962,"end":2026,"region":"AF",
+   "weight":[[1962,1],[1994,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"a British protectorate from 1894, independent in 1962"},
+
+  {"id":"eritrea","name":"Eritrea","start":1993,"end":2026,"region":"AF",
+   "weight":[[1993,1],[2009,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"an Italian colony, then federated with and annexed by Ethiopia; independent in 1993"},
+
+  {"id":"djibouti","name":"Djibouti","start":1977,"end":2026,"region":"AF",
+   "weight":[[1977,1],[2001,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"French Somaliland, independent in 1977"},
+
+  {"id":"the-gambia","name":"The Gambia","start":1965,"end":2026,"region":"AF",
+   "weight":[[1965,1],[1995,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"a British colony on the Gambia River, independent in 1965"},
+
+  {"id":"togo","name":"Togo","start":1960,"end":2026,"region":"AF",
+   "weight":[[1960,1],[1993,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"German Togoland, then a French mandate; independent in 1960"},
+
+  {"id":"guinea-bissau","name":"Guinea-Bissau","start":1973,"end":2026,"region":"AF",
+   "weight":[[1973,1],[1999,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"Portuguese Guinea; declared independent in 1973 after a liberation war"},
+
+  {"id":"burkina-faso","name":"Burkina Faso","start":1960,"end":2026,"region":"AF",
+   "weight":[[1960,1],[1993,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"independent of France in 1960 as Upper Volta, renamed Burkina Faso in 1984"},
+
+  {"id":"central-african-republic","name":"Central African Republic","start":1960,"end":2026,"region":"AF",
+   "weight":[[1960,1],[1993,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"the French colony of Ubangi-Shari, independent in 1960"},
+
+  {"id":"zimbabwe","name":"Zimbabwe","start":1980,"end":2026,"region":"AF",
+   "weight":[[1980,1],[2003,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"the British colony of Southern Rhodesia; independent as Zimbabwe in 1980"},
+
+  {"id":"ghana","name":"Ghana","start":1957,"end":2026,"region":"AF",
+   "weight":[[1957,1],[1991,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"the Gold Coast, the first sub-Saharan colony to win independence, in 1957"},
+
+  {"id":"republic-of-the-congo","name":"Republic of the Congo","start":1960,"end":2026,"region":"AF",
+   "weight":[[1960,1],[1993,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"French Middle Congo, independent in 1960 with its capital at Brazzaville"},
+
+  {"id":"cameroon","name":"Cameroon","start":1960,"end":2026,"region":"AF",
+   "weight":[[1960,1],[1993,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"German Kamerun, then French and British mandates; independent in 1960"},
+
+  {"id":"guinea","name":"Guinea","start":1958,"end":2026,"region":"AF",
+   "weight":[[1958,1],[1992,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"the only French colony to vote no in 1958 and become independent at once"},
+
+  {"id":"ethiopia","name":"Ethiopia","start":1974,"end":2026,"region":"AF",
+   "weight":[[1974,1],[2000,2],[2026,1]],
+   "from":["ethiopian-empire"],"to":[],
+   "note":"Ethiopia after the monarchy fell in 1974: the Derg until 1991, a federal republic since 1995"}
 ]}

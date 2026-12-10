@@ -347,5 +347,70 @@
   {"id":"pagan-kingdom","name":"Pagan Kingdom","start":849,"end":1297,"region":"AS",
    "weight":[[849,1],[1100,2],[1297,1]],
    "from":[],"to":[],
-   "note":"the first state to unite the Irrawaddy valley, builder of thousands of temples; broke up after Mongol invasions"}
+   "note":"the first state to unite the Irrawaddy valley, builder of thousands of temples; broke up after Mongol invasions"},
+
+  {"id":"laos","name":"Laos","start":1953,"end":2026,"region":"AS",
+   "weight":[[1953,1],[1989,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"a French protectorate, fully independent in 1953; communist since 1975"},
+
+  {"id":"bhutan","name":"Bhutan","start":1907,"end":2026,"region":"AS",
+   "weight":[[1907,1],[1966,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"unified in the 1600s; a kingdom under the Wangchuck dynasty since 1907"},
+
+  {"id":"brunei","name":"Brunei","start":1984,"end":2026,"region":"AS",
+   "weight":[[1984,1],[2005,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"a sultanate since the 1400s, a British protectorate 1888-1984"},
+
+  {"id":"fiji","name":"Fiji","start":1970,"end":2026,"region":"AS",
+   "weight":[[1970,1],[1998,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"a British colony from 1874, independent in 1970"},
+
+  {"id":"papua-new-guinea","name":"Papua New Guinea","start":1975,"end":2026,"region":"AS",
+   "weight":[[1975,1],[2000,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"administered by Australia, independent in 1975"},
+
+  {"id":"sri-lanka","name":"Sri Lanka","start":1948,"end":2026,"region":"AS",
+   "weight":[[1948,1],[1987,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"British Ceylon, independent in 1948 and renamed Sri Lanka in 1972"},
+
+  {"id":"north-korea","name":"North Korea","start":1948,"end":2026,"region":"AS",
+   "weight":[[1948,1],[1987,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"the communist state founded in the Soviet zone of Korea in 1948"},
+
+  {"id":"south-korea","name":"South Korea","start":1948,"end":2026,"region":"AS",
+   "weight":[[1948,1],[1987,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"the republic founded in the American zone of Korea in 1948"},
+
+  {"id":"bangladesh","name":"Bangladesh","start":1971,"end":2026,"region":"AS",
+   "weight":[[1971,1],[1998,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"East Pakistan, independent after the liberation war of 1971"},
+
+  {"id":"uzbekistan","name":"Uzbekistan","start":1991,"end":2026,"region":"AS",
+   "weight":[[1991,1],[2008,2],[2026,1]],
+   "from":["soviet-union"],"to":[],
+   "note":"independent at the Soviet collapse in 1991"},
+
+  {"id":"kyrgyzstan","name":"Kyrgyzstan","start":1991,"end":2026,"region":"AS",
+   "weight":[[1991,1],[2008,2],[2026,1]],
+   "from":["soviet-union"],"to":[],
+   "note":"independent at the Soviet collapse in 1991"},
+
+  {"id":"turkmenistan","name":"Turkmenistan","start":1991,"end":2026,"region":"AS",
+   "weight":[[1991,1],[2008,2],[2026,1]],
+   "from":["soviet-union"],"to":[],
+   "note":"independent at the Soviet collapse in 1991"},
+
+  {"id":"tajikistan","name":"Tajikistan","start":1991,"end":2026,"region":"AS",
+   "weight":[[1991,1],[2008,2],[2026,1]],
+   "from":["soviet-union"],"to":[],
+   "note":"independent at the Soviet collapse in 1991"}
 ]}

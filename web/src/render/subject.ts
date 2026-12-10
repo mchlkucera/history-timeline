@@ -208,11 +208,11 @@ const known = (s: unknown): string => {
  * anachronism: the atlas calls the Habsburg lands "Austrian Empire" from 1715,
  * a name they took only in 1804.
  */
-const TYPOS: [RegExp, string][] = [[/\bEgyption\b/g, 'Egyptian'], [/\bNeterlands\b/g, 'Netherlands']];
+const TYPOS: [RegExp, string][] = [[/\bEgyption\b/g, 'Egyptian'], [/\bNeterlands\b/g, 'Netherlands'], [/\bKingfom\b/g, 'Kingdom']];
 export function atlasName(s0: string, snapshotYear?: number): string {
   let s = s0.trim();
   for (const [re, to] of TYPOS) s = s.replace(re, to);
-  const m = /^(.+?),\s*(.+\bof)$/.exec(s);
+  const m = /^(.+?),\s*(.+\bof|The)$/.exec(s);   // "Gambia, The" too
   if (m) s = `${m[2]} ${m[1]}`;
   if (s === 'Austrian Empire' && snapshotYear != null && snapshotYear < 1804) s = 'Habsburg Monarchy';
   return s;
