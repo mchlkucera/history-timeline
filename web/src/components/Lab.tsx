@@ -395,13 +395,13 @@ function sizeRenderers() {
  * years, and ensureYearVisible() keeps the reader's span when it re-centres —
  * so a 5,000-year window landed on 300 million years ago as a blank sliver of
  * the Carboniferous, and the 360-million-year window that came back from it
- * drew 1783 as a hairline against the present. When the moment is outside the
- * window AND the window is the wrong order of size for it, the window is sized
- * to the moment instead:
- *   · deep (a million years or more ago): the moment ±60% of its age, so
- *     300 Ma frames 480–120 Ma, Pangaea's whole life;
- *   · history, coming back from deep time: ±2,500 years, narrowed near the
- *     present so the future margin never has to shift it.
+ * drew 1783 as a hairline against the present. So the window answers to the
+ * moment:
+ *   · deep (a million years or more ago): centred on it — panned when the
+ *     window is already the right order of size, otherwise the moment ±60% of
+ *     its age, so 300 Ma frames 480–120 Ma, Pangaea's whole life;
+ *   · history outside a deep window, coming back from deep time: ±2,500
+ *     years, narrowed near the present so the future margin never shifts it.
  * Centred in YEARS, because the centre-year observer reads the window's linear
  * middle back into TimeStore — so the timeline and the map agree on the moment,
  * and returning to the map lands on the same snapshot. Anything else is
@@ -410,11 +410,21 @@ function sizeRenderers() {
 function arriveAcrossAges(): boolean {
   if (TL._holdYear) return false;                 // a deliberate framing outranks it
   const y = TimeStore.year, a = YREF - y;
-  if (!Number.isFinite(y) || (y >= TL.d0 && y <= TL.d1)) return false;
-  const span = TL.d1 - TL.d0;
+  if (!Number.isFinite(y)) return false;
+  const span = TL.d1 - TL.d0, inside = y >= TL.d0 && y <= TL.d1;
   let h = 0;
-  if (a >= 1e6) h = a * 0.6;
-  else if (span > 1e5 && a > 0) h = Math.max(50, Math.min(2500, a / 0.72));
+  if (a >= 1e6) {
+    // DEEP: the map's snapshots are tens of millions of years apart, so a
+    // moment merely INSIDE the window is not enough — the observer would
+    // publish the window's centre and 300 Ma would come back to the map as
+    // 250. A window of the right order is panned to centre the moment; any
+    // other is sized to it.
+    const fits = inside && span >= a * 0.2 && span <= a * 4;
+    if (fits && Math.abs((TL.d0 + TL.d1) / 2 - y) <= span * 0.02) return false;
+    h = Math.min(fits ? span / 2 : a * 0.6, a * 0.9);
+  } else if (!inside && span > 1e5 && a > 0) {
+    h = Math.max(50, Math.min(2500, a / 0.72));
+  }
   if (!h) return false;
   TL.frameTo(y - h, y + h);
   return true;

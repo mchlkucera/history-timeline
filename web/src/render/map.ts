@@ -228,6 +228,14 @@ function paleoPath(polys: number[][]): Path2D {
   return p;
 }
 
+/** Land before history: a warm, barely-there stone on either ground — calm
+ *  enough to sit under the Reading, warm enough not to read as more sea. */
+const _land: Record<string, string> = {};
+function paleoLand(light: boolean): string {
+  const k = light ? 'L' : 'D';
+  return _land[k] || (_land[k] = light ? oklchHex(0.835, 0.017, 80) : oklchHex(0.415, 0.015, 80));
+}
+
 /** Fetch one age once; `done` repaints when it lands (or fails). */
 function loadPaleo(ma: number, done: () => void): Promise<void> {
   const had = _paleoReq.get(ma); if (had) return had;
@@ -563,12 +571,17 @@ export const WorldMap = {
     const path = have || this._lastDeep;
     if (have) this._lastDeep = have;
     if (path) {
-      const land = territoryFill('', lightGround, T.sea)[0];
+      const land = paleoLand(lightGround);
       ctx.save();
       ctx.beginPath(); ctx.rect(0, 0, this.MW, this.MH); ctx.clip();
       ctx.lineJoin = 'round';
       ctx.lineWidth = 5 / (this.k * s0); ctx.strokeStyle = mix(T.sea, land, 0.4); ctx.stroke(path);
       ctx.fillStyle = land; ctx.fill(path);
+      // THE SEAMS. Neighbouring plate polygons leave hairline slivers of sea
+      // between them — the globe's blur closes them; here a land-coloured
+      // stroke of ~0.4° does (in world units, so it holds at every zoom),
+      // narrow enough that every real seaway stays open.
+      ctx.lineWidth = Math.max(1.1, 1.2 / (this.k * s0)); ctx.strokeStyle = land; ctx.stroke(path);
       ctx.restore();
     }
     ctx.restore(); ctx.textAlign = 'left';
