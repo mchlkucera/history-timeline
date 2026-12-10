@@ -38,8 +38,8 @@
 //    measured off the document, because there is no page scroll in the shell.
 
 import {
-  $, EVENTS, CATBY, SelStore, TimeStore, catColor, clamp, evId, fitCanvas, fmtBig, fmtSpan, fmtY,
-  fontMono, fontUI, hideTip, reduceMotion, repaintOnFonts, showTip, timeTicks, tokens, tv, ty,
+  $, EVENTS, CATBY, SelStore, TimeStore, catColor, clamp, evId, fitCanvas, fmtRange, fmtSpan, fmtYear,
+  fontMono, fontUI, hideTip, reduceMotion, repaintOnFonts, showTip, tokens, tv, ty,
   withA, clampV, type Tokens,
 } from './shared';
 import {
@@ -47,7 +47,7 @@ import {
 } from './gesture';
 import { dimAlpha, relOf } from './relations';
 import { SelCard } from './selcard';
-import { TL } from './timeline';
+import { TL, axisTicks } from './timeline';
 
 // year pill at the cursor — rotated: sits on the left axis, vertically centred on the
 // crosshair. shared.ts's yearPill() centres on x and hangs below y, which is the
@@ -138,7 +138,8 @@ export const VT = {
   alphaFor(lvl: number, S: number, isLens: boolean) { return TL.alphaFor(lvl, S, isLens); },
 
   // ---- geometry -----------------------------------------------------------
-  GX: 96, GY: 44, PAD: 26, MAXPUSH: 64,
+  // GY 52: the edge pills (0–20) get their own row above the column heads (audit, z8)
+  GX: 96, GY: 52, PAD: 26, MAXPUSH: 64,
   // Label-column width band. LABMAX is the cap on a column's bid; it is also the
   // no-ellipsis guarantee — the widest title in the corpus needs 138px to wrap into
   // MAXLINES lines without truncation, so any column at or above that can never
@@ -322,7 +323,7 @@ export const VT = {
     ctx.strokeStyle = T.line; ctx.lineWidth = 1;
     ctx.font = fontMono(11); ctx.fillStyle = T.ink2; ctx.textAlign = 'right';   // years are measurements
     ctx.beginPath();
-    for (const tk of timeTicks(TL.d0, TL.d1, Hp)) {
+    for (const tk of axisTicks(TL.d0, TL.d1, Hp)) {
       if (tk.y > 2026) continue;                     // the axis stops at today (audit D32)
       const yy = this.y(tk.y, GY, Hp);
       if (yy < GY - 1 || yy > PB + 1) continue;
@@ -476,7 +477,7 @@ export const VT = {
       if (yG >= GY && yG <= PB) {
         ctx.strokeStyle = T.accent; ctx.globalAlpha = .9; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.moveTo(GX, yG); ctx.lineTo(cw - 8, yG); ctx.stroke(); ctx.globalAlpha = 1;
-        yearPillV(ctx, T, 4, yG, fmtBig(TimeStore.year));
+        yearPillV(ctx, T, 4, yG, fmtYear(TimeStore.year));
       }
     }
 
@@ -486,7 +487,7 @@ export const VT = {
       ctx.strokeStyle = T.accent; ctx.globalAlpha = .55; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(GX, this.hoverY); ctx.lineTo(cw - 8, this.hoverY); ctx.stroke();
       ctx.globalAlpha = 1;
-      yearPillV(ctx, T, 4, this.hoverY, fmtBig(yr));
+      yearPillV(ctx, T, 4, this.hoverY, fmtYear(yr));
     }
     // the shared readouts — whichever projection is on screen reports on the same state
     const rd = $('#zoomReadout'); if (rd) rd.textContent =
@@ -734,7 +735,7 @@ export const VT = {
       if (onRail(my) || this.pillAt(mx, my)) { hideTip(); cv.style.cursor = 'pointer'; return; }
       if (b) {
         const [y0, y1, t, , lvl] = b.ev; const cat = CATBY[b.ev[6]], typ = b.ev[7], pl = b.ev[8];
-        showTip(e.clientX, e.clientY, `<div class=t>${t}</div><div class=m>${fmtBig(y0)}${y1 ? ' – ' + fmtY(y1) : ''} · ${b.band}</div>` +
+        showTip(e.clientX, e.clientY, `<div class=t>${t}</div><div class=m>${y1 ? fmtRange(y0, y1) : fmtYear(y0)} · ${b.band}</div>` +
           `<div class=m>${cat ? cat.name : ''} · ${typ}${pl ? ' · ' + pl[2] : ''}</div>` +
           `<div class=m>importance ${'●'.repeat(6 - lvl)}${'○'.repeat(lvl - 1)} (${lvl}) · click to select · Wikipedia in the Related panel</div>`);
         cv.style.cursor = 'pointer';
