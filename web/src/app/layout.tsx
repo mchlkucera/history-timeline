@@ -5,6 +5,7 @@ import { Instrument_Sans } from 'next/font/google';
 import '../styles/tokens.css';   // Survey tokens — must be first
 import '../styles/shell.css';    // Survey chrome
 import '../styles/app.css';      // the app's own classes (.tl-view, .tl-canvasbox, rail stops, palette)
+import '../styles/topbar.css';   // the top bar: mark, switcher, modes, search, app menu
 import './globals.css';          // the compat layer for the renderers — must be last
 
 const sans = Instrument_Sans({ subsets: ['latin'], display: 'swap', variable: '--font-tl-sans' });

@@ -21,7 +21,7 @@
    below therefore covers all ten ids.
    ============================================================================= */
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   catColor, clampDomain, fmtBig, fmtSpan, fmtY, initData, onAtlas, setGotoTab, setLanes, SelStore,
   TimeStore, tokens, warmAtlas, YMAX, YMIN, YREF,
@@ -47,7 +47,8 @@ import { Layers, layerDef, lanesOf, pickLane, planReveal, reveal, type RevealPla
 import { kidsOf } from '@/render/pocket';
 import { describe, perspectiveSpan, setPolityAliases, type Subject } from '@/render/subject';
 import { railPos, railYear, railNum, railEraOf, SNAPSHOTS } from './rail';
-import { ViewNotes, Welcome, type WelcomeState } from './Onboarding';
+import { ViewNotes, VIEW_NOTES, Welcome, type WelcomeState } from './Onboarding';
+import { AnchoredMenu } from './TopMenu';
 
 // The extent the engraved scale actually covers (rail.ts's first and last stop).
 // A subject that runs past either end is drawn with an OPEN edge there rather
@@ -136,6 +137,10 @@ const MODE_ICON: Partial<Record<ViewId, React.ReactNode>> = {
   flow: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5c3.2 0 3.8-2 6.5-2s3.3 2 6.5 2M1.5 8.5c3.2 0 3.8-2 6.5-2s3.3 2 6.5 2M1.5 12.5c3.2 0 3.8-2 6.5-2s3.3 2 6.5 2" {...MP} /></svg>,
   braid: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5c4.5 0 8.5 7 13 7M1.5 11.5c4.5 0 8.5-7 13-7" {...MP} /></svg>,
   ideology: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8h4.5c2.5 0 3-4 6-4h2.5M6 8c2.5 0 3 4 6 4h2.5M6 8h8.5" {...MP} /></svg>,
+};
+// The switcher's own icons: one per group, drawn from its first mode.
+const GROUP_ICON: Record<string, React.ReactNode> = {
+  'g-time': MODE_ICON.zoom, 'g-map': MODE_ICON.map, 'g-flow': MODE_ICON.flow,
 };
 // A first-ever visitor — empty localStorage, no ?v= — lands on the horizontal
 // timeline. Read off GROUP_DEFAULT via the first group so the landing view and
@@ -1145,6 +1150,15 @@ const I = {
   // ROUND 3 · G — the view's own settings, folded into one icon in the year rail
   // on a phone (the panel opens as a sheet from it instead of lying on the plot)
   tune: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><path d="M2.5 5h6M11.5 5h2M2.5 11h2M7.5 11h6" /><circle cx="10" cy="5" r="1.5" /><circle cx="6" cy="11" r="1.5" /></svg>,
+  // THE TOP BAR, round 3 (Dec 2026): the app menu's trigger and its rows
+  more: <svg viewBox="0 0 16 16" aria-hidden="true"><g fill="currentColor"><circle cx="3.5" cy="8" r="1.25" /><circle cx="8" cy="8" r="1.25" /><circle cx="12.5" cy="8" r="1.25" /></g></svg>,
+  auto: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><circle cx="8" cy="8" r="5.5" /><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" stroke="none" /></svg>,
+  sun: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><circle cx="8" cy="8" r="2.8" /><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M3.6 12.4l1-1M11.4 4.6l1-1" /></svg>,
+  moon: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true"><path d="M13 9.6A5.4 5.4 0 0 1 6.4 3a5.4 5.4 0 1 0 6.6 6.6z" /></svg>,
+  book: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true"><path d="M2.5 3.2c2-.6 3.8-.4 5.5.8 1.7-1.2 3.5-1.4 5.5-.8v9.4c-2-.6-3.8-.4-5.5.8-1.7-1.2-3.5-1.4-5.5-.8zM8 4v9.4" /></svg>,
+  keys: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><rect x="1.8" y="4" width="12.4" height="8" rx="1.6" /><path d="M4.5 6.8h.01M7 6.8h.01M9.5 6.8h.01M12 6.8h.01M5 9.4h6" /></svg>,
+  check: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>,
+  back: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9.5 3.5L5 8l4.5 4.5" /></svg>,
 };
 
 /* ONE RESET, SIX VIEWS. "Reset view" was implemented separately in six places
@@ -1214,25 +1228,20 @@ export default function Lab() {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notesOpen, setNotesOpen] = useState(false);
-  /* THE WORDMARK'S MENU. "Hide concepts under the main Timeline brand view
-     dropdown, make it hidden." One item today; the markup is a list so a second
-     costs nothing. It is NOT in the switcher and must never be: Concepts is
-     documentation about the tool, which is exactly why it needed a home that is
-     not a tab. */
-  const [markOpen, setMarkOpen] = useState(false);
-  /* AND THE SAME MENU ON A GROUP TAB. Which group's list is showing, by id, or
-     null. One flag rather than one per tab, because two lists open at once is
-     not a state this rail can be in — opening either menu is what closes the
-     other, including the wordmark's. */
-  const [openGroup, setOpenGroup] = useState<string | null>(null);
-  /* WHERE THAT LIST IS ON SCREEN. The tab it hangs off lives inside
-     .tl-rail__mid, which is a horizontal scroller with overflow-y:hidden and an
-     edge mask at every width — so an absolutely-positioned popover in there is
-     clipped to the 44px row and faded at both ends. The list is rendered out of
-     the shell and placed in VIEWPORT coordinates instead, exactly as the search
-     suggestions, the tooltip and the selection card already are. Measured on
-     open, and again whenever the row scrolls or the window resizes under it. */
-  const [gBox, setGBox] = useState<{ left: number; top: number } | null>(null);
+  /* THE TOP BAR'S ONE POPOVER (round 3, Dec 2026). "this is still not modern,
+     find a better way to do this top meanu" (Michal, 10. 12. 2026). The globe is
+     the brand and nothing hangs off it; the app menu (theme, notes, sources,
+     reset, shortcuts) sits on the right, and the narrow-width modes menu is the
+     same AnchoredMenu. One flag, because two open at once is not a state. */
+  const [menu, setMenu] = useState<null | 'app' | 'modes'>(null);
+  const [menuPage, setMenuPage] = useState<'main' | 'sources' | 'keys'>('main');
+  const closeMenu = useCallback((refocus: boolean) => {
+    setMenu(m => {
+      if (refocus && m) document.getElementById(m === 'app' ? 'appMenuBtn' : 'subBtn')?.focus();
+      return null;
+    });
+    setMenuPage('main');
+  }, []);
   /* TWO FLAGS FOR ONE POPOVER, because it has to be seen LEAVING.
      `notesOpen` is what the reader asked for; `notesVis` is whether the element
      is still in the layout. Opening sets both; closing drops `notesOpen` at
@@ -1868,7 +1877,7 @@ export default function Lab() {
     // year this pass exists to stop reporting. What is left is the fact the
     // range cannot state on its own, how much time is on screen, and fmtSpan is
     // the app's own formatter for it (13.8 Gyr, not 13,797,812,398 yrs).
-    txt('railEra', `SPAN ${fmtSpan(Math.max(0, d1 - d0))}`);
+    txt('railEra', fmtSpan(Math.max(0, d1 - d0)).replace(/ yrs$/, ' years').replace(/ Myr$/, ' million years').replace(/ Gyr$/, ' billion years'));
     if (generic && document.activeElement !== generic) generic.value = String(Math.round(pct * 10));
   }, []);
 
@@ -1964,19 +1973,46 @@ export default function Lab() {
      active word. Written straight to the DOM — it is geometry, not state — and
      re-measured when the group changes, on resize and once the face lands. */
   const switchRef = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    const nav = switchRef.current; if (!nav) return;
-    const place = () => {
-      const on = nav.querySelector<HTMLElement>('.tl-switch__item[aria-selected="true"]');
+  const railRef = useRef<HTMLElement | null>(null);
+  /* THE THUMBS. The switcher and the modes are the same tab control, each with
+     one plate that slides under its active item. Geometry, so it is written to
+     the DOM rather than kept as state. */
+  const placeThumbs = useCallback(() => {
+    railRef.current?.querySelectorAll<HTMLElement>('.tl-tabs').forEach(nav => {
+      const on = nav.querySelector<HTMLElement>('.tl-tabs__item:is([aria-selected="true"], [aria-checked="true"])');
       nav.style.setProperty('--tl-thumb-x', on ? on.offsetLeft + 'px' : '0px');
       nav.style.setProperty('--tl-thumb-w', on ? on.offsetWidth + 'px' : '0px');
       nav.dataset.thumb = on ? 'on' : 'off';
-    };
-    place();
-    addEventListener('resize', place);
-    document.fonts?.ready.then(place).catch(() => {});
-    return () => removeEventListener('resize', place);
-  }, [group]);
+    });
+  }, []);
+  /* THE BAR FITS ITSELF, ONE STEP AT A TIME (round 3, Dec 2026). "search that
+     jumps from one icon to entire row is janky" (Michal, 10. 12. 2026). The
+     content of the middle depends on the group (Map has four modes, Timeline
+     two), so a breakpoint cannot know when the bar is full — it is measured.
+     Each step gives up the least useful pixels first:
+       f1 the switcher's icons        f5 search becomes the ⌘K palette's icon
+       f2 search shrinks              f6 the modes button drops its label
+       f3 the modes fold into a menu  f7 tighter tabs
+       f4 search shrinks again        f8 "?" goes (it is in the app menu too)
+     Synchronous: every step is applied and measured before the next paint. */
+  const fitRail = useCallback(() => {
+    const rail = railRef.current, mid = midRef.current;
+    if (!rail || !mid) return;
+    const steps: string[] = [];
+    rail.dataset.fit = '';
+    const over = () => mid.scrollWidth > mid.clientWidth + 1;
+    for (let i = 1; i <= 8 && over(); i++) { steps.push('f' + i); rail.dataset.fit = steps.join(' '); }
+    placeThumbs();
+  }, [placeThumbs]);
+  useLayoutEffect(() => { fitRail(); }, [view, group, fitRail]);
+  useEffect(() => {
+    const rail = railRef.current; if (!rail) return;
+    let w = rail.clientWidth;
+    const ro = new ResizeObserver(() => { if (rail.clientWidth !== w) { w = rail.clientWidth; fitRail(); } });
+    ro.observe(rail);
+    document.fonts?.ready.then(fitRail).catch(() => {});
+    return () => ro.disconnect();
+  }, [fitRail]);
   const [ovf, setOvf] = useState('');
   const readOvf = useCallback(() => {
     const el = midRef.current;
@@ -3262,6 +3298,17 @@ export default function Lab() {
     box.dispatchEvent(new Event('input', { bubbles: true }));
   };
 
+  /* ONE RESET, THREE DOORS (round 3, Dec 2026): the range readout, the app
+     menu and R. Each view's own reset button stays in the DOM, with its id and
+     its renderer's binding, so all three doors press that one button. False
+     when this view has no framing to put back (Habitation, Horizon…). */
+  const resetView = (): boolean => {
+    const b = document.querySelector<HTMLButtonElement>('.tl-railctl:not([hidden]) button[aria-label="Reset view"]');
+    if (!b) return false;
+    b.click();
+    return true;
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
@@ -3276,13 +3323,16 @@ export default function Lab() {
          back to whatever was pressed to open it, in both cases. */
       if (e.key === 'Escape') {
         if (welcome === 'in') { closeWelcome(); return; }
-        if (openGroup) { setOpenGroup(null); document.getElementById('subBtn')?.focus(); }
-        else if (markOpen) { setMarkOpen(false); document.getElementById('markBtn')?.focus(); }
+        if (menu) closeMenu(true);
         else if (notesOpen) { setNotesOpen(false); document.getElementById('notesBtn')?.focus(); }
         return;
       }
       if (typing) return;
       if (e.key === '?') { e.preventDefault(); if (welcome === 'in') closeWelcome(); openNotes(true); return; }
+      // "⌘K and / open it at every width" — / is the bare-key door to search
+      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); focusSearch(); return; }
+      // R puts the framing back — the readout and the app menu say so
+      if ((e.key === 'r' || e.key === 'R') && !e.metaKey && !e.ctrlKey && !e.altKey) { if (resetView()) e.preventDefault(); return; }
       // T cycles the theme — the keyboard half of taking its button off the rail.
       // Bare key only: ⌘T / Ctrl+T are the browser's and must stay the browser's.
       if ((e.key === 't' || e.key === 'T') && !e.metaKey && !e.ctrlKey && !e.altKey) { cycleTheme(); return; }
@@ -3300,73 +3350,6 @@ export default function Lab() {
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
   });
-
-  /* A CLICK ANYWHERE ELSE SHUTS THE MARK MENU. Every other popover in the app
-     closes this way and a menu that did not would be the one thing on screen
-     you have to dismiss on purpose. `pointerdown`, not `click`, so it goes
-     before whatever was pressed rather than after it, and only while the menu
-     is actually open — a listener that spends the whole session waiting for a
-     menu nobody has opened is a cost with no reader behind it. The trigger is
-     inside `.tl-mark`, so pressing it again toggles through its own handler
-     rather than being closed here and reopened. */
-  useEffect(() => {
-    if (!markOpen) return;
-    const away = (ev: PointerEvent) => {
-      if (!(ev.target as HTMLElement | null)?.closest?.('.tl-mark')) setMarkOpen(false);
-    };
-    addEventListener('pointerdown', away);
-    return () => removeEventListener('pointerdown', away);
-  }, [markOpen]);
-
-  /* AND THE SAME FOR A GROUP TAB'S LIST — one rule, two menus. The slot is what
-     is tested rather than the tab, because the list is inside it: pressing a
-     member must not be read as "a click elsewhere" and close the menu out from
-     under the press. Pressing the TAB again is likewise inside the slot, so it
-     toggles through its own handler instead of being closed here and reopened
-     by the same gesture. Both menus also stand down for the OTHER one — that
-     is in the two click handlers, where opening happens. */
-  useEffect(() => {
-    if (!openGroup) return;
-    const away = (ev: PointerEvent) => {
-      const t = ev.target as HTMLElement | null;
-      if (!t?.closest?.('.tl-menu, .tl-subview')) setOpenGroup(null);
-    };
-    addEventListener('pointerdown', away);
-    return () => removeEventListener('pointerdown', away);
-  }, [openGroup]);
-
-  /* AND WHERE IT SITS. Under the tab, left edges flush, one pixel over the
-     rail's own bottom hairline so the list reads as hanging off the row rather
-     than as floating below it. Clamped to the window because the row SCROLLS
-     below 1024px: a tab dragged to the right-hand end would otherwise open a
-     168px list off the edge of a 390px screen. Re-measured on the row's scroll
-     and on resize, and torn down the moment the list closes — the same "no
-     listener without a reader behind it" rule the dismissal effect above
-     follows. */
-  const placeGroupMenu = useCallback((id: string) => {
-    const btn = document.getElementById('subBtn') ?? document.getElementById(`tab-btn-${id}`);
-    if (!btn) return;
-    const r = btn.getBoundingClientRect();
-    const w = 168;                                     // .tl-menu's min-width
-    const pad = 8;
-    setGBox({
-      left: Math.round(Math.max(pad, Math.min(r.left, innerWidth - w - pad))),
-      top: Math.round(r.bottom - 1),
-    });
-  }, []);
-  /* MEASURED WHERE THE MENU IS OPENED, not in an effect that watches for it: a
-     setState run synchronously from an effect body is a second render for a
-     value the click already knew, and the list would flash at the last tab's
-     position for one frame on the way. The effect below owns only the FOLLOWING
-     — the anchor can still move under an open list, and both movers are events. */
-  useEffect(() => {
-    if (!openGroup) return;
-    const follow = () => placeGroupMenu(openGroup);
-    const row = midRef.current;
-    row?.addEventListener('scroll', follow, { passive: true });
-    addEventListener('resize', follow);
-    return () => { row?.removeEventListener('scroll', follow); removeEventListener('resize', follow); };
-  }, [openGroup, placeGroupMenu]);
 
   // ── derived flags ─────────────────────────────────────────────────────────
   const railOn = meta.rail !== 'off';
@@ -3434,25 +3417,112 @@ export default function Lab() {
    * were. An empty group never shows an empty affordance.
    */
   const memberList = (): React.ReactNode => {
-    const g = GROUPS.find(x => x.id === openGroup);
-    if (!g || !gBox) return null;
+    const g = GROUPS.find(x => x.id === group);
+    const modes = g && (MODE_ORDER[g.id] ?? g.members);
+    if (!g || !modes || modes.length < 2) return null;
     const timeline = g.id === 'g-time';
     return (
-      <div className="tl-menu tl-menu--at" id={`menu-${g.id}`} role="menu"
-        style={{ left: gBox.left, top: gBox.top }}
-        aria-labelledby="subBtn">
-        {(MODE_ORDER[g.id] ?? g.members).map(m => (
-          <button key={m} type="button" role="menuitem" className="tl-menu__item"
-            aria-current={m === view || undefined}
+      <AnchoredMenu open={menu === 'modes'} anchorId="subBtn" align="start" width={200}
+        id="modesMenu" label={`${g.label} views`} onClose={closeMenu}>
+        {modes.map(m => (
+          <button key={m} type="button" role="menuitemradio" className="tl-menu__item"
+            aria-checked={m === view}
             title={timeline
               ? `Draw the same timeline ${m === 'vertical' ? 'down the page' : 'across the page'}`
               : VIEWS[m].gist}
-            onClick={() => { setOpenGroup(null); leaveSearch(m); }}>
+            onClick={() => { closeMenu(true); if (m !== view) leaveSearch(m); }}>
             <span className="tl-menu__icon" aria-hidden="true">{MODE_ICON[m]}</span>
-            {VIEWS[m].seg}
+            <span className="tl-menu__text">{VIEWS[m].seg}</span>
+            {m === view && <span className="tl-menu__tick" aria-hidden="true">{I.check}</span>}
           </button>
         ))}
-      </div>
+      </AnchoredMenu>
+    );
+  };
+  /* THE APP MENU. Everything that is about the app rather than the picture:
+     appearance, this view's notes, where the data comes from, reset, and the
+     keys. Two sub-pages (sources, shortcuts) open in place with a way back, so
+     the menu never grows a second popover. */
+  const canReset = !(['pop', 'horizon', 'globe', 'concepts'] as ViewId[]).includes(view);
+  const appMenu = (): React.ReactNode => {
+    const row = (icon: React.ReactNode, text: string, act: () => void, extra?: React.ReactNode, dis?: boolean) => (
+      <button type="button" role="menuitem" className="tl-menu__item" disabled={dis} onClick={act}>
+        <span className="tl-menu__icon" aria-hidden="true">{icon}</span>
+        <span className="tl-menu__text">{text}</span>
+        {extra}
+      </button>
+    );
+    const back = (title: string) => (
+      <button type="button" role="menuitem" className="tl-menu__item tl-menu__back" onClick={() => setMenuPage('main')}>
+        <span className="tl-menu__icon" aria-hidden="true">{I.back}</span>
+        <span className="tl-menu__text">{title}</span>
+      </button>
+    );
+    const kbd = (k: string) => <kbd className="tl-kbd tl-menu__kbd">{k}</kbd>;
+    const sources = [...new Set(Object.values(VIEW_NOTES).map(n => n.src).filter(Boolean))];
+    return (
+      <AnchoredMenu key={menuPage} open={menu === 'app'} anchorId="appMenuBtn" align="end" width={248}
+        id="appMenu" label="Menu" onClose={closeMenu}>
+        {menuPage === 'main' && (
+          <>
+            <div className="tl-menu__appearance" role="group" aria-label="Appearance">
+              <span className="tl-menu__label">Appearance</span>
+              <span className="tl-iseg">
+                {(['system', 'light', 'dark'] as Theme[]).map(t => {
+                  const name = t === 'system' ? 'Auto' : t === 'dark' ? 'Dark' : 'Light';
+                  return (
+                    <button key={t} type="button" role="menuitemradio" className="tl-iseg__item"
+                      aria-checked={theme === t} aria-label={name}
+                      title={`${name}${t === 'system' ? ' — follow the system' : ''} · T cycles`}
+                      onClick={() => setTheme(t)}>
+                      {t === 'system' ? I.auto : t === 'dark' ? I.moon : I.sun}
+                    </button>
+                  );
+                })}
+              </span>
+            </div>
+            <div className="tl-menu__sep" role="separator" />
+            {row(I.help, 'Notes for this view', () => { closeMenu(false); openNotes(true); }, kbd('?'))}
+            {row(I.book, 'Sources & credits', () => setMenuPage('sources'),
+              <span className="tl-menu__go" aria-hidden="true">{I.next}</span>)}
+            <div className="tl-menu__sep" role="separator" />
+            {row(I.reset, 'Reset view', () => { closeMenu(true); resetView(); }, kbd('R'), !canReset)}
+            {row(I.keys, 'Keyboard shortcuts', () => setMenuPage('keys'),
+              <span className="tl-menu__go" aria-hidden="true">{I.next}</span>)}
+            {debug && (
+              <>
+                <div className="tl-menu__sep" role="separator" />
+                <button type="button" role="menuitem" className="tl-menu__item"
+                  aria-current={view === 'concepts' || undefined}
+                  onClick={() => { closeMenu(false); leaveSearch('concepts'); }}>
+                  <span className="tl-menu__icon" aria-hidden="true" />
+                  <span className="tl-menu__text">Concepts, rated</span>
+                </button>
+              </>
+            )}
+          </>
+        )}
+        {menuPage === 'sources' && (
+          <>
+            {back('Sources & credits')}
+            <div className="tl-menu__prose">
+              {sources.map((src, i) => <p key={i}>{src}</p>)}
+            </div>
+          </>
+        )}
+        {menuPage === 'keys' && (
+          <>
+            {back('Keyboard shortcuts')}
+            <dl className="tl-menu__keys">
+              {([['⌘K', 'Search'], ['/', 'Search'], ['?', 'Notes for this view'], ['R', 'Reset view'],
+                ['T', 'Cycle appearance'], ['← →', 'Step through time (Map)'], ['Space', 'Play (Map)'],
+                ['Esc', 'Close']] as [string, string][]).map(([k, t]) => (
+                <div key={k} className="tl-menu__keyrow"><dt>{t}</dt><dd>{kbd(k)}</dd></div>
+              ))}
+            </dl>
+          </>
+        )}
+      </AnchoredMenu>
     );
   };
   // The engraving on the scale: the 18 world snapshots for Map and Cube, the
@@ -3604,124 +3674,65 @@ export default function Lab() {
       <div className="tl-app" id="app" data-rail={railOn ? 'on' : 'off'}>
 
         {/* ══ TOP RAIL ═════════════════════════════════════════════════════ */}
-        <header className="tl-rail">
-          {/* THE MARK, AND THE ONE DOOR BEHIND IT. The glyph stays a glyph —
-              identity, not a control. The WORD is the trigger, and its resting
-              appearance is unchanged: same serif, same 15px, same --tl-ink-2
-              (see shell.css, which was at pains to demote it and stays that
-              way). The chevron is the only new pixel, and it is drawn a step
-              quieter than the word. */}
-          {/* ROUND 2 · D: the mark is the glyph alone — the first tab already says
-              "Timeline", and the same word twice in one bar was the old bug. */}
-          <span className="tl-mark">
-            <button type="button" id="markBtn" className="tl-iconbtn tl-mark__btn"
-              aria-haspopup="menu" aria-expanded={markOpen} aria-controls="markMenu"
-              aria-label="Timeline — a visual atlas of history" title="Timeline — a visual atlas of history"
-              onClick={() => { setOpenGroup(null); setMarkOpen(o => !o); }}>
-              {I.mark}
-            </button>
-            <div className="tl-menu" id="markMenu" role="menu"
-              aria-labelledby="markBtn" hidden={!markOpen}>
-              {debug && (
-                <>
-                  <button type="button" role="menuitem" className="tl-menu__item"
-                    aria-current={view === 'concepts' || undefined}
-                    onClick={() => { setMarkOpen(false); leaveSearch('concepts'); }}>
-                    Concepts, rated
-                  </button>
-                  <div className="tl-menu__sep" role="separator" />
-                </>
-              )}
-              {/* THE THEME, MOVED HERE FROM THE RAIL. "Make light/dark mode
-                  selection more hidden somehow." A three-way row rather than a
-                  cycling item, because a menu you opened on purpose can show
-                  all three answers at once and say which one is on; picking one
-                  leaves the menu open so the page can be judged under it. The
-                  T key still cycles for anyone who never opens this. */}
-              <div className="tl-menu__theme" role="group" aria-label="Theme" title="Theme — T cycles">
-                <span className="tl-menu__label" aria-hidden="true">Theme</span>
-                <span className="tl-seg">
-                  {THEMES.map(t => (
-                    <button key={t} type="button" role="menuitemradio" className="tl-seg__item"
-                      aria-checked={theme === t} onClick={() => setTheme(t)}>
-                      {t === 'system' ? 'Auto' : t === 'dark' ? 'Dark' : 'Light'}
-                    </button>
-                  ))}
-                </span>
-              </div>
-            </div>
+        <header className="tl-rail" ref={railRef}>
+          {/* THE MARK IS THE BRAND AND NOTHING ELSE (round 3, Dec 2026). The menu
+              that used to hang off it is the app menu on the right now; the globe
+              is identity, not a control. */}
+          <span className="tl-mark" role="img" aria-label="Timeline — a visual atlas of history"
+            title="Timeline — a visual atlas of history">
+            {I.mark}
           </span>
 
           <div className="tl-rail__mid" ref={midRef} data-ovf={ovf || undefined}>
-            {/* ROUND 2 · D — THREE WORDS AND A THUMB. The tabs are the groups and
-                nothing else: no chevrons. A press always takes you in, to the
-                member you were on last. The active one wears a raised thumb that
-                slides in a sunken track (placed by the effect on [group]). The
-                group's members are ONE quiet dropdown after the switcher (below),
-                not a popover per tab. */}
-            <nav className="tl-switch" role="tablist" aria-label="View" ref={switchRef}>
-              <span className="tl-switch__thumb" aria-hidden="true" />
+            {/* THE SWITCHER: three tabs, icon + label, one thumb that slides
+                under the active one. The modes after it speak the same language a
+                step quieter: text tabs on a softer thumb. When the bar runs out of
+                room, fitRail() drops the tab icons, then shrinks search, then folds
+                the modes into one menu button (the same AnchoredMenu as the app
+                menu) — measured, not guessed by breakpoint. */}
+            <nav className="tl-switch tl-tabs" role="tablist" aria-label="View" ref={switchRef}>
+              <span className="tl-tabs__thumb" aria-hidden="true" />
               {GROUPS.map(g => {
                 const here = g.id === group;
                 return (
-                  <button key={g.id} id={`tab-btn-${g.id}`} className="tl-switch__item" role="tab"
+                  <button key={g.id} id={`tab-btn-${g.id}`} className="tl-switch__item tl-tabs__item" role="tab"
                     aria-selected={here} aria-controls={`tab-${here ? view : GROUP_DEFAULT[g.id]}`}
                     onClick={() => {
-                      setOpenGroup(null);
+                      closeMenu(false);
                       leaveSearch(g.members.includes(view) ? view : lastMember.current[g.id]);
                     }}>
-                    {g.label}
+                    <span className="tl-tabs__icon" aria-hidden="true">{GROUP_ICON[g.id]}</span>
+                    <span className="tl-tabs__label">{g.label}</span>
                   </button>
                 );
               })}
             </nav>
             {(() => {
               const g = GROUPS.find(x => x.id === group);
-              if (!g || g.members.length < 2) return null;
-              const cur = view;                  // the active group always holds the view
-              return (
-                <button type="button" id="subBtn" className="tl-subview"
-                  aria-haspopup="menu" aria-expanded={openGroup === g.id} aria-controls={`menu-${g.id}`}
-                  title={`${g.label}: choose a view`}
-                  onClick={() => {
-                    setMarkOpen(false);
-                    placeGroupMenu(g.id);        // measure before the list exists
-                    setOpenGroup(o => o === g.id ? null : g.id);
-                  }}>
-                  {VIEWS[cur].seg}
-                  <span className="tl-subview__chev" aria-hidden="true">{I.chev}</span>
-                </button>
-              );
-            })()}
-            {(() => {
-              const g = GROUPS.find(x => x.id === group);
               const modes = g && (MODE_ORDER[g.id] ?? g.members);
               if (!g || !modes || modes.length < 2) return null;
               return (
-                <div className="tl-modes" role="radiogroup" aria-label={`${g.label} views`}>
-                  {modes.map(m => (
-                    <button key={m} type="button" role="radio" className="tl-modes__item"
-                      aria-checked={m === view} aria-label={VIEWS[m].seg}
-                      title={`${VIEWS[m].seg} — ${VIEWS[m].name}`}
-                      onClick={() => { setOpenGroup(null); if (m !== view) leaveSearch(m); }}>
-                      {MODE_ICON[m]}
-                      {m === view && <span className="tl-modes__label" aria-hidden="true">{VIEWS[m].seg}</span>}
-                    </button>
-                  ))}
-                </div>
+                <>
+                  <div className="tl-modes tl-tabs tl-tabs--quiet" role="radiogroup" aria-label={`${g.label} views`}>
+                    <span className="tl-tabs__thumb" aria-hidden="true" />
+                    {modes.map(m => (
+                      <button key={m} type="button" role="radio" className="tl-modes__item tl-tabs__item"
+                        aria-checked={m === view} title={VIEWS[m].name}
+                        onClick={() => { closeMenu(false); if (m !== view) leaveSearch(m); }}>
+                        {VIEWS[m].seg}
+                      </button>
+                    ))}
+                  </div>
+                  <button type="button" id="subBtn" className="tl-subview"
+                    aria-haspopup="menu" aria-expanded={menu === 'modes'} aria-controls="modesMenu"
+                    aria-label={`${g.label} view: ${VIEWS[view].seg}`} title={`${g.label}: choose a view`}
+                    onClick={() => { setMenuPage('main'); setMenu(m => m === 'modes' ? null : 'modes'); }}>
+                    <span className="tl-subview__label">{VIEWS[view].seg}</span>
+                    <span className="tl-subview__chev" aria-hidden="true">{I.chev}</span>
+                  </button>
+                </>
               );
             })()}
-
-            {/* THE SECOND LEVEL IS BACK IN HERE — BEHIND THE TABS, NOT BESIDE
-                THEM. It was a row of three or four segs sitting next to the six
-                tabs once ("Flow still has the ugly Empires - Beliefs"), which is
-                what a rail that already scroll-snaps below 1024px cannot afford
-                and what the founder objected to. What is here now is one 9px
-                chevron on each of the three tabs that has members, inside the
-                tab, and a popover that costs the row no width at all. The
-                breadcrumb chevron that used to point from the tabs AT a
-                free-standing seg is still gone: there is nothing beside them to
-                point at, because the list hangs off the tab itself. */}
           </div>
 
           {/* THE SCROLL AFFORDANCE — the second half of the data-ovf work above.
@@ -3772,7 +3783,11 @@ export default function Lab() {
                 so a rigid field made the whole shell 428px wide inside a 390px
                 phone — and .tl-app clips. Everything at the right-hand end of
                 the time rail lived in that clipped 38px. */}
-            <div className="tl-field tl-field--cmdk">
+            {/* THE SLOT keeps the field's place in the bar when, with no room,
+                the field opens as the centred ⌘K palette (fixed, so it leaves
+                the row): nothing beside it moves. Same #cmdk, same logic. */}
+            <div className="tl-search">
+            <div className="tl-field tl-field--cmdk" title="Search  ⌘K or /">
               {I.search}
               <input id="cmdk" type="text" autoComplete="off" spellCheck={false}
                 aria-label="Search history and views" aria-autocomplete="list"
@@ -3796,14 +3811,20 @@ export default function Lab() {
                 )
                 : <kbd className="tl-kbd">⌘K</kbd>}
             </div>
+            </div>
             <button className="tl-iconbtn" id="notesBtn" aria-expanded={notesOpen} aria-controls="fieldNotes"
               aria-label="Field notes for this view" title="Field notes  ?"
               data-unread="true"
               onClick={() => openNotes(!notesOpen)}>
               {I.help}
             </button>
-            {/* #themeBtn is gone — the theme is a row in the wordmark's menu
-                and the T key (see setTheme). */}
+            {/* THE APP MENU: appearance, notes, sources, reset, shortcuts. */}
+            <button type="button" className="tl-iconbtn" id="appMenuBtn"
+              aria-haspopup="menu" aria-expanded={menu === 'app'} aria-controls="appMenu"
+              aria-label="Menu" title="Menu"
+              onClick={() => { setMenuPage('main'); setMenu(m => m === 'app' ? null : 'app'); }}>
+              {I.more}
+            </button>
           </div>
         </header>
 
@@ -4553,7 +4574,8 @@ export default function Lab() {
           <div className="tl-timerail__tools">
             {railTools.map(t => (
               <div key={t.views.join(' ')} className="tl-railctl" role="group" aria-label="View controls"
-                hidden={!t.views.includes(view)}>
+                hidden={!t.views.includes(view)}
+                data-readout-reset={t.views.every(v => VIEWS[v].rail === 'span') || undefined}>
                 {t.where}
                 {t.help && (
                   <span className="tl-iconbtn tl-railctl__help" role="img" tabIndex={0}
@@ -4575,8 +4597,18 @@ export default function Lab() {
               flag is read off VIEWS[v].rail, the same classification syncRail
               switches on, so the shell and the readout can never disagree about
               which kind of view this is. */}
+          {/* THE RANGE IS THE RESET (round 3, Dec 2026). On the span views the
+              readout ("3000 BCE – 2026 / 5,026 years") is the reset target: hover
+              says "Reset view", a click or Enter puts the framing back. The
+              view's own reset button stays in the DOM (renderers bind it by id)
+              and this presses it — see resetView(). */}
           <div className="tl-timerail__year" data-legend={String(meta.rail === 'legend')}
-            data-range={String(meta.rail === 'span')}>
+            data-range={String(meta.rail === 'span')}
+            {...(meta.rail === 'span' && canReset ? {
+              'data-reset': '', role: 'button', tabIndex: 0, 'aria-label': 'Reset view', title: 'Reset view  R',
+              onClick: () => { resetView(); },
+              onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); resetView(); } },
+            } : {})}>
             <div data-railcell="year-map" data-on={String(yearCell === 'map')}>
               <span className="tl-year" id="yearLabel">1783</span>
               <span className="tl-year__era" id="mapEra">CE</span>
@@ -4588,6 +4620,7 @@ export default function Lab() {
             <div data-railcell="year-rail" data-on={String(yearCell === 'rail')}>
               <span className="tl-year" id="railYear">—</span>
               <span className="tl-year__era" id="railEra" />
+              <span className="tl-year__reset" aria-hidden="true">{I.reset}Reset view</span>
             </div>
           </div>
 
@@ -4765,6 +4798,7 @@ export default function Lab() {
           tab's own rect (see the placement effect) exactly as #tip and #selCard
           are placed against theirs. */}
       {memberList()}
+      {appMenu()}
 
       {/* THE SEARCH SUGGESTIONS. Out here with #tip and #selCard, for the same
           reason: it is positioned in VIEWPORT coordinates against the box's

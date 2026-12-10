@@ -1,0 +1,409 @@
+/* =============================================================================
+   THE TOP BAR — round 3 (Dec 2026)
+
+   The owner, 10. 12. 2026:
+     "this is still not modern, find a better way to do this top meanu"
+     "search that jumps from one icon to entire row is janky"
+     "these are hard to understand"   (the icon-only Map modes)
+     "im sure we can find better place for these icons"   (⟲ and Layers in the rail)
+
+   One file for the whole bar, loaded after app.css so nothing upstream has to
+   be out-argued. Left to right:
+
+     mark      the globe, 20px, ink-2 — the brand, not a control
+     switcher  three tabs, icon + label, 32px, one thumb that slides
+     modes     the same tab control a step quieter: text, 28px, a softer thumb;
+               folded into one menu button when the bar is full
+     search    a real field with ⌘K; shrinks, then becomes the icon that opens
+               the centred ⌘K palette (same #cmdk, same list, same keys)
+     ? ⋯       this view's notes, and the app menu
+
+   HOW IT FITS. Lab.tsx fitRail() measures the bar and writes steps into
+   .tl-rail[data-fit] ("f1 f2 …"), one at a time, until nothing overflows. The
+   rules below only say what each step gives up. Every popover in the bar is
+   one component (TopMenu.tsx) with one motion (tl-pop-in).
+   ============================================================================= */
+
+/* ── The bar ──────────────────────────────────────────────────────────────── */
+.tl-rail { column-gap: 12px; padding: 0 8px 0 10px; }
+.tl-rail__mid { gap: 10px; }
+.tl-rail > .tl-rail__end { gap: 2px; padding-right: 0; }
+
+/* ── The mark: brand only ─────────────────────────────────────────────────── */
+.tl-rail > .tl-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--tl-ink-2);
+}
+.tl-mark > svg { display: block; width: 20px; height: 20px; }
+
+/* ── Tabs: the switcher and the modes are one control ─────────────────────── */
+.tl-tabs {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  flex: none;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--tl-radius-control);
+  background: none;
+  box-shadow: none;
+  --tl-thumb-bg: var(--tl-surface);
+  --tl-thumb-ring: 0 0 0 var(--tl-border) var(--tl-rule), 0 1px 2px rgba(18, 24, 26, .08), 0 2px 6px -3px rgba(18, 24, 26, .14);
+}
+.tl-tabs__thumb {
+  position: absolute;
+  top: 0; bottom: 0; left: 0;
+  width: var(--tl-thumb-w, 0px);
+  transform: translateX(var(--tl-thumb-x, 0px));
+  border-radius: var(--tl-radius-control);
+  background: var(--tl-thumb-bg);
+  box-shadow: var(--tl-thumb-ring);
+  transition: transform var(--tl-dur-base) var(--tl-ease), width var(--tl-dur-base) var(--tl-ease);
+  pointer-events: none;
+}
+.tl-tabs[data-thumb="off"] .tl-tabs__thumb { opacity: 0; }
+.tl-tabs__item,
+.tl-tabs__item:hover,
+.tl-tabs__item:is([aria-selected="true"], [aria-checked="true"]) {
+  appearance: none;
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--tl-radius-control);
+  background: transparent;
+  box-shadow: none;
+  font: var(--tl-w-medium) var(--tl-text-body)/1 var(--tl-font-ui);
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--tl-dur-fast) var(--tl-ease), background var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-tabs__item::after { content: none; }
+.tl-tabs__item { color: var(--tl-ink-3); }
+.tl-tabs__item:hover { color: var(--tl-ink); background: var(--tl-hover); }
+.tl-tabs__item:is([aria-selected="true"], [aria-checked="true"]) { color: var(--tl-ink); background: transparent; cursor: default; }
+.tl-tabs__icon { display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none; }
+.tl-tabs__icon svg { display: block; width: 16px; height: 16px; }
+.tl-tabs__item:not([aria-selected="true"]) .tl-tabs__icon { opacity: .85; }
+
+/* the switcher: 32px, icon + label */
+.tl-switch.tl-tabs { height: 32px; align-self: center; }
+
+/* the modes: a step quieter — 28px, text only, a soft fill for a thumb, after
+   a short hairline */
+.tl-modes.tl-tabs {
+  height: 28px;
+  align-self: center;
+  margin-left: 0;
+  padding-left: 11px;
+  --tl-thumb-bg: var(--tl-selected);
+  --tl-thumb-ring: none;
+}
+.tl-modes.tl-tabs::before {
+  content: "";
+  position: absolute;
+  left: 0; top: 6px; bottom: 6px;
+  width: var(--tl-border);
+  background: var(--tl-rule);
+}
+.tl-modes .tl-tabs__item { padding: 0 10px; }
+.tl-modes .tl-tabs__item:not([aria-checked="true"]) { color: var(--tl-ink-3); }
+.tl-modes .tl-tabs__item:not([aria-checked="true"]):hover { color: var(--tl-ink-2); }
+
+/* dark: the raised thumb needs a lighter plate than the bar it sits on */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .tl-switch.tl-tabs { --tl-thumb-bg: var(--tl-surface-3); --tl-thumb-ring: 0 0 0 var(--tl-border) var(--tl-rule-strong), 0 1px 2px rgba(0, 0, 0, .4); }
+}
+:root[data-theme="dark"] .tl-switch.tl-tabs { --tl-thumb-bg: var(--tl-surface-3); --tl-thumb-ring: 0 0 0 var(--tl-border) var(--tl-rule-strong), 0 1px 2px rgba(0, 0, 0, .4); }
+
+/* ── The modes menu button (the modes, folded) ────────────────────────────── */
+.tl-subview { display: none; }
+.tl-rail .tl-subview {
+  appearance: none;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 28px;
+  margin: 0;
+  padding: 0 6px 0 10px;
+  border: 0;
+  border-radius: var(--tl-radius-control);
+  background: transparent;
+  color: var(--tl-ink-2);
+  font: var(--tl-w-medium) var(--tl-text-body)/1 var(--tl-font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--tl-dur-fast) var(--tl-ease), color var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-rail .tl-subview:hover, .tl-rail .tl-subview[aria-expanded="true"] { background: var(--tl-hover); color: var(--tl-ink); }
+.tl-subview__chev { display: block; width: 12px; height: 12px; color: var(--tl-ink-3); transition: transform var(--tl-dur-fast) var(--tl-ease); }
+.tl-subview__chev svg { display: block; width: 100%; height: 100%; }
+.tl-subview[aria-expanded="true"] .tl-subview__chev { transform: rotate(180deg); }
+
+/* ── Search ───────────────────────────────────────────────────────────────── */
+.tl-search { position: relative; display: flex; align-items: center; flex: none; min-width: 0; }
+.tl-rail .tl-field--cmdk { width: 240px; min-width: 0; }
+.tl-rail .tl-field--cmdk input { min-width: 0; }
+
+/* ── The fit steps ────────────────────────────────────────────────────────── */
+.tl-rail[data-fit~="f1"] .tl-switch .tl-tabs__icon { display: none; }
+.tl-rail[data-fit~="f2"] .tl-field--cmdk { width: 180px; }
+.tl-rail[data-fit~="f3"] .tl-modes { display: none; }
+.tl-rail[data-fit~="f3"] .tl-subview { display: inline-flex; }
+.tl-rail[data-fit~="f4"] .tl-field--cmdk { width: 136px; }
+.tl-rail[data-fit~="f4"] .tl-field--cmdk .tl-kbd { display: none; }
+.tl-rail[data-fit~="f6"] .tl-subview { width: var(--tl-tap); padding: 0; justify-content: center; }
+.tl-rail[data-fit~="f6"] .tl-subview__label { display: none; }
+.tl-rail[data-fit~="f7"] .tl-switch .tl-tabs__item { padding: 0 9px; }
+.tl-rail[data-fit~="f8"] #notesBtn { display: none; }
+
+/* f5 — no room for a field: the icon, which opens the palette */
+.tl-rail[data-fit~="f5"] .tl-search { width: var(--tl-tap); height: var(--tl-tap); }
+.tl-rail[data-fit~="f5"] .tl-field--cmdk {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  padding: 0;
+  justify-content: center;
+  border-color: transparent;
+  background: transparent;
+  color: var(--tl-ink-2);
+  cursor: pointer;
+}
+.tl-rail[data-fit~="f5"] .tl-field--cmdk:hover { background: var(--tl-hover); color: var(--tl-ink); }
+.tl-rail[data-fit~="f5"] .tl-field--cmdk input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.tl-rail[data-fit~="f5"] .tl-field--cmdk :is(.tl-kbd, .tl-field__x) { display: none; }
+/* a query is still in it: a dot says so */
+.tl-rail[data-fit~="f5"] .tl-search:has(input:not(:placeholder-shown)) .tl-field--cmdk::after {
+  content: "";
+  position: absolute;
+  top: 6px; right: 6px;
+  width: 5px; height: 5px;
+  border-radius: var(--tl-radius-full);
+  background: var(--tl-accent);
+}
+
+/* THE ⌘K PALETTE. The same field, lifted out of the bar and centred: radius 14,
+   the card's shadow, a scrim behind. The list hangs off it exactly as it hangs
+   off the field in the bar (placeSearch measures the field), so the results,
+   the chips and the keys are the ones the bar has — nothing is forked. */
+.tl-rail[data-fit~="f5"]:has(.tl-search:focus-within) { z-index: var(--tl-z-pop); }
+.tl-rail[data-fit~="f5"] .tl-search:focus-within::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  background: var(--tl-scrim);
+  animation: tl-fade-in var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-rail[data-fit~="f5"] .tl-search:focus-within .tl-field--cmdk {
+  position: fixed;
+  inset: auto;
+  top: max(56px, 14vh);
+  left: max(8px, calc(50vw - 280px));
+  z-index: 2;
+  width: min(560px, calc(100vw - 16px));
+  height: 44px;
+  padding: 0 8px 0 14px;
+  gap: 10px;
+  justify-content: flex-start;
+  background: var(--tl-surface);
+  border: var(--tl-hairline);
+  border-radius: var(--tl-radius-card);
+  box-shadow: var(--tl-shadow-card);
+  color: var(--tl-ink-3);
+  cursor: text;
+  animation: tl-pop-in var(--tl-dur-base) var(--tl-ease);
+}
+.tl-rail[data-fit~="f5"] .tl-search:focus-within .tl-field--cmdk svg { width: 16px; height: 16px; }
+.tl-rail[data-fit~="f5"] .tl-search:focus-within .tl-field--cmdk input {
+  position: static;
+  flex: 1 1 auto;
+  opacity: 1;
+  font-size: var(--tl-text-title);
+  color: var(--tl-ink);
+  cursor: text;
+}
+.tl-rail[data-fit~="f5"] .tl-search:focus-within .tl-field--cmdk .tl-field__x { display: inline-grid; }
+.tl-rail[data-fit~="f5"] .tl-search:focus-within .tl-field--cmdk::after { content: none; }
+body:has(.tl-rail[data-fit~="f5"] .tl-search:focus-within) .tl-sugg {
+  border-radius: var(--tl-radius-card);
+  box-shadow: var(--tl-shadow-card);
+}
+
+/* ── The anchored menu (TopMenu.tsx): app menu and modes menu ─────────────── */
+.tl-amenu.tl-menu {
+  position: fixed;
+  z-index: var(--tl-z-pop);
+  min-width: 0;
+  padding: 4px;
+  background: var(--tl-surface);
+  border: var(--tl-hairline);
+  border-radius: var(--tl-radius-panel);
+  box-shadow: var(--tl-shadow-panel);
+  transform-origin: top right;
+  animation: tl-pop-in var(--tl-dur-base) var(--tl-ease);
+}
+.tl-amenu .tl-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  border-radius: var(--tl-radius-control);
+  font: var(--tl-w-regular) var(--tl-text-body)/var(--tl-lh-ui) var(--tl-font-ui);
+  color: var(--tl-ink);
+  outline: none;
+}
+.tl-amenu .tl-menu__item::before { content: none; }
+.tl-amenu .tl-menu__item:is(:hover, :focus-visible) { background: var(--tl-hover); }
+.tl-amenu .tl-menu__item:focus-visible { box-shadow: inset 0 0 0 1.5px var(--tl-focus-ring); }
+.tl-amenu .tl-menu__item[disabled] { color: var(--tl-ink-3); cursor: default; background: none; }
+.tl-amenu .tl-menu__item[disabled] .tl-menu__icon { opacity: .6; }
+.tl-amenu .tl-menu__item[aria-checked="true"] { background: var(--tl-selected); }
+.tl-amenu .tl-menu__icon { display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none; color: var(--tl-ink-3); }
+.tl-amenu .tl-menu__icon svg { display: block; width: 16px; height: 16px; }
+.tl-amenu .tl-menu__item[aria-checked="true"] .tl-menu__icon { color: var(--tl-ink); }
+.tl-menu__text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tl-menu__go, .tl-menu__tick { display: inline-grid; place-items: center; width: 14px; height: 14px; flex: none; color: var(--tl-ink-3); }
+.tl-menu__go svg, .tl-menu__tick svg { display: block; width: 14px; height: 14px; }
+.tl-menu__kbd.tl-kbd { flex: none; margin-left: auto; }
+.tl-amenu .tl-menu__sep { height: var(--tl-border); margin: 4px 0; background: var(--tl-rule-soft); }
+.tl-amenu .tl-menu__back { font-weight: var(--tl-w-semi); }
+.tl-amenu .tl-menu__back .tl-menu__icon { color: var(--tl-ink-2); }
+
+/* Appearance: a label and an icon segmented control */
+.tl-menu__appearance {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+  padding: 0 3px 0 8px;
+}
+.tl-amenu .tl-menu__label {
+  font: var(--tl-w-regular) var(--tl-text-body)/1 var(--tl-font-ui);
+  color: var(--tl-ink);
+}
+.tl-iseg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--tl-radius-control);
+  background: var(--tl-surface-2);
+  box-shadow: inset 0 1px 1px rgba(18, 24, 26, .05);
+}
+.tl-iseg__item {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--tl-radius-control) - 2px);
+  background: none;
+  color: var(--tl-ink-3);
+  cursor: pointer;
+  outline: none;
+  transition: color var(--tl-dur-fast) var(--tl-ease), background var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-iseg__item svg { display: block; width: 14px; height: 14px; }
+.tl-iseg__item:hover { color: var(--tl-ink); }
+.tl-iseg__item[aria-checked="true"] {
+  background: var(--tl-surface);
+  color: var(--tl-ink);
+  box-shadow: 0 0 0 var(--tl-border) var(--tl-rule-soft), 0 1px 2px rgba(18, 24, 26, .10);
+}
+.tl-iseg__item:focus-visible { box-shadow: 0 0 0 1.5px var(--tl-focus-ring); }
+
+/* the two sub-pages */
+.tl-menu__prose { padding: 2px 8px 8px 34px; }
+.tl-menu__prose p {
+  margin: 0;
+  font: var(--tl-w-regular) var(--tl-text-meta)/var(--tl-lh-prose) var(--tl-font-ui);
+  color: var(--tl-ink-2);
+  white-space: normal;
+}
+.tl-menu__prose p + p { margin-top: 8px; }
+.tl-menu__keys { margin: 0; padding: 0 0 4px; }
+.tl-menu__keyrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+  padding: 0 8px 0 34px;
+  font: var(--tl-w-regular) var(--tl-text-body)/1 var(--tl-font-ui);
+  color: var(--tl-ink-2);
+}
+.tl-menu__keyrow dt { margin: 0; }
+.tl-menu__keyrow dd { margin: 0; }
+
+/* the trigger reads as pressed while its menu is open */
+.tl-rail #appMenuBtn[aria-expanded="true"] { background: var(--tl-selected); color: var(--tl-ink); }
+
+/* ── One motion for every popover in the bar ──────────────────────────────── */
+@keyframes tl-pop-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes tl-fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* ── Touch ────────────────────────────────────────────────────────────────── */
+@media (pointer: coarse) {
+  .tl-switch.tl-tabs { height: 36px; }
+  .tl-modes.tl-tabs, .tl-rail .tl-subview { height: 36px; }
+  .tl-amenu .tl-menu__item { min-height: 40px; }
+  .tl-iseg__item { width: 36px; height: 32px; }
+}
+
+/* =============================================================================
+   THE YEAR RAIL'S LEFT CLUSTER, on the span views (Timeline, Flow)
+   "im sure we can find better place for these icons". The range readout IS
+   the reset now: hover says "Reset view", a click or Enter does it, and the
+   app menu and R do the same. The lone ⟲ and the lone "?" leave the rail on
+   these views (the button stays in the DOM — renderers bind it by id). The
+   Map's − ⟲ + ‹ ▶ › cluster is untouched.
+   ============================================================================= */
+.tl-railctl[data-readout-reset] :is([aria-label="Reset view"], .tl-railctl__help) { display: none; }
+.tl-railctl[data-readout-reset] .tl-cluster:not(:has(> :not([aria-label="Reset view"]))) { display: none; }
+.tl-timerail__tools:not(:has(.tl-railctl:not([hidden]):not([data-readout-reset]), .tl-timerail__opts)) { padding: 0; }
+
+.tl-timerail__year[data-reset] {
+  cursor: pointer;
+  border-radius: var(--tl-radius-control);
+  outline: none;
+  transition: background var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-timerail__year[data-reset]:hover { background: var(--tl-hover); }
+.tl-timerail__year[data-reset]:focus-visible { box-shadow: inset 0 0 0 1.5px var(--tl-focus-ring); }
+.tl-year__reset { display: none; }
+.tl-timerail__year[data-reset]:is(:hover, :focus-visible) [data-on="true"] .tl-year__era { display: none; }
+.tl-timerail__year[data-reset]:is(:hover, :focus-visible) [data-on="true"] .tl-year__reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: var(--tl-w-medium) var(--tl-text-meta)/1.2 var(--tl-font-ui);
+  color: var(--tl-ink);
+  white-space: nowrap;
+}
+.tl-year__reset svg { width: 12px; height: 12px; }
