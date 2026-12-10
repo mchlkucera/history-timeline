@@ -27,12 +27,19 @@ import { REL, SPREADCAT, lvlOfWeight, peakOf, relDir, relIndex } from './relatio
 
 // ---------- the polity alias table ----------
 // { id -> { match: { "<snapshotYear>": ["Sovereign", …] }, name, start, end } }
-export interface PolityAlias { id: string; name: string; start: number; end: number; match: Record<string, string[]> }
+export interface PolityAlias {
+  id: string; name: string; start: number; end: number; match: Record<string, string[]>;
+  /** build-polities PRECEDENCE: inside [y0, y1] this polity beats every other claimant */
+  wins?: [number, number];
+}
 const ALIAS = new Map<string, PolityAlias>();
 export function setPolityAliases(json: any) {
   ALIAS.clear();
   for (const p of ((json && json.polities) || [])) {
-    ALIAS.set(p.id, { id: p.id, name: p.name, start: p.start, end: p.end, match: p.match || {} });
+    ALIAS.set(p.id, {
+      id: p.id, name: p.name, start: p.start, end: p.end, match: p.match || {},
+      wins: Array.isArray(p.wins) && p.wins.length === 2 ? [p.wins[0], p.wins[1]] : undefined,
+    });
   }
 }
 export const aliasCount = () => ALIAS.size;
@@ -64,6 +71,12 @@ export function territoryAt(polityId: string | null, snapshotYear: number): Set<
  * outright, then a span that actually contains the snapshot year, then the
  * shorter span — the more specific claim. (1815 France → French Empire; 1279
  * Mongol Empire → Mongol Empire, not Yuan; 1938 Germany → Nazi Germany.)
+ *
+ * ONE RULE OUTRANKS THE NAME, and it is a date range, written down. When a
+ * state and one phase of it share the map's label — "Sweden" is Sweden
+ * (970–now) and the Swedish Empire (1611–1721) — the phase carries `wins`
+ * (build-polities PRECEDENCE) and takes the string only inside those years.
+ * 1715 Sweden → Swedish Empire; 1600 and 1783 Sweden → Sweden.
  */
 export function polityForFeature(sov: string, name: string, snapshotYear: number): string | null {
   const key = String(snapshotYear);
@@ -74,7 +87,8 @@ export function polityForFeature(sov: string, name: string, snapshotYear: number
     let hit = '';
     for (const s of list) if (s === sov || s === name) { hit = s; break; }
     if (!hit) continue;
-    const score = (hit.toLowerCase() === a.name.toLowerCase() ? 4 : 0)
+    const score = (a.wins && snapshotYear >= a.wins[0] && snapshotYear <= a.wins[1] ? 8 : 0)
+      + (hit.toLowerCase() === a.name.toLowerCase() ? 4 : 0)
       + (snapshotYear >= a.start && snapshotYear <= a.end ? 2 : 0);
     const span = Math.max(1, a.end - a.start);
     if (score > bestScore || (score === bestScore && span < bestSpan)) {

@@ -53,7 +53,7 @@ const ALIAS = {
   'roman-empire': ['Roman Empire'],
   'western-roman-empire': ['Western Roman Empire', 'Visigoths'],
   'byzantine-empire': ['Eastern Roman Empire', 'Byzantine Empire', 'Trebizond'],
-  'ottoman-empire': ['Ottoman Empire'],
+  'ottoman-empire': ['Ottoman Empire', ['Egypt', 1517, 1804]],
   // ---- Europe ----
   'greek-city-states': ['Greek city-states'],
   'macedon': ['Empire of Alexander', 'Macedon'],
@@ -68,37 +68,40 @@ const ALIAS = {
   'england': ['England', 'England and Ireland'],
   'british-empire': ['United Kingdom', 'United Kingdom of Great Britain and Ireland', 'Great Britain', 'UK'],
   'kingdom-of-france': [['France', -3000, 1783]],
-  'french-empire': [['France', 1815, 1994]],
-  'spanish-empire': ['Spain', 'Castille', 'Castile', 'Castilla'],
-  'portuguese-empire': ['Portugal'],
-  'dutch-empire': ['Netherlands', 'Habsburg Netherlands', 'United Provinces'],
-  'polish-lithuanian-commonwealth': ['Poland-Lithuania', 'Poland-Llituania', 'Polish–Lithuanian Commonwealth'],
+  'french-empire': [['France', 1815, 1994], ['Algeria', 1830, 1962]],
+  'spanish-empire': ['Spain', 'Castille', 'Castile', 'Castilla', ['Philippines', 1565, 1898]],
+  'portuguese-empire': ['Portugal', ['Angola', 1576, 1975], ['Mozambique', 1505, 1975]],
+  'dutch-empire': ['Netherlands', 'Habsburg Netherlands', 'United Provinces', ['Dutch East Indies', 1602, 1799]],
+  'polish-lithuanian-commonwealth': ['Poland-Lithuania', 'Poland-Llituania', 'Polish–Lithuanian Commonwealth', ['Poland', 1569, 1795]],
+  'kingdom-of-poland': [['Poland', 966, 1569], ['Poland-Lithuania', 1386, 1569]],
+  'kingdom-of-hungary': [['Hungary', 1000, 1526]],
+  'avar-khaganate': ['Avars'],
+  'khazar-khaganate': [['Khazars', 650, 969]],
   'swedish-empire': [['Sweden', 1600, 1783]],
   // ---- Scandinavia: the kingdoms and the unions between them. "Norway",
   // "Denmark", "Sweden–Norway" and "Denmark-Norway" (1524–1814) join on their
   // own names; only the two snapshots where a union string means something
   // else need saying. At 1000 the atlas's "Denmark-Norway" is Sweyn
   // Forkbeard's Denmark ruling Norway after Svolder; at 1492 it is the Kalmar
-  // Union. "Sweden" itself needs nothing: the Kingdom of Sweden (970-now)
-  // claims it by core match at every snapshot, and the Swedish Empire
-  // (1611-1721) by the alias above at 1600-1783. Neither name equals the
-  // atlas's "Sweden", so neither gets the name bonus in polityForFeature; both
-  // are in span at 1715, the narrower span wins, and 1715 is the Empire. At
-  // 1600 and 1783 only the Kingdom is in span, so those are the Kingdom.
-  // (Named plain "Sweden", the Kingdom would take the name bonus and 1715.)
-  'denmark': [['Denmark-Norway', 1000, 1000]],
+  // Union. "Sweden" (970-now, named exactly as the map labels it, so a click on
+  // Sweden opens Sweden) claims the string by its own name at every snapshot,
+  // and the Swedish Empire (1611-1721) by the alias above at 1600-1783. Sweden
+  // takes the name bonus everywhere; the Empire wins only INSIDE 1611-1721, by
+  // the explicit PRECEDENCE rule below — so 1715 is the Empire, 1600 and 1783
+  // are Sweden.
+  'denmark': [['Denmark-Norway', 1000, 1000], ['Greenland', 1814, 2026]],
   'kalmar-union': [['Denmark-Norway', 1397, 1523]],
   'habsburg-monarchy': ['Austrian Empire', 'Imperial Hungary'],
   'austria-hungary': ['Austria Hungary', 'Austro-Hungarian Empire'],
   'prussia': ['Prussia'],
-  'german-empire': [['Germany', 1871, 1918], 'German Empire'],
+  'german-empire': [['Germany', 1871, 1918], 'German Empire', 'German South-West Africa', 'Kamerun'],
   'nazi-germany': [['Germany', 1933, 1945]],
   'germany': [['Germany', 1949, 2026], ['West Germany', 1949, 2026], ['East Germany', 1949, 1990]],
   'muscovy': ['Tsardom of Muscovy', 'Grand Duchy of Moscow', 'Muscovy'],
   'russian-empire': [['Russia', 1721, 1917], 'Russian Empire'],
   'soviet-union': ['USSR'],
   'russian-federation': [['Russia', 1991, 2026]],
-  'italy': ['Italy'],
+  'italy': ['Italy', ['Libya', 1912, 1943]],
   // ---- Middle East and Africa ----
   'ancient-egypt': [['Egypt', -3100, -30]],
   'assyria': ['Assyria', 'Assyrians'],
@@ -127,9 +130,24 @@ const ALIAS = {
   'ethiopian-empire': ['Ethiopia', 'Shoa', 'Abyssinia'],
   'zulu-kingdom': ['Zulu', 'Zululand'],
   'turkey': ['Turkey'],
-  'saudi-arabia': ['Saudi Arabia', 'Arabia (Nejd)'],
+  'saudi-arabia': ['Saudi Arabia', 'Arabia (Nejd)', ['Hejaz', 1932, 2026]],
   'israel': [['Israel', 1948, 2026]],
-  'south-africa': ['South Africa', 'Union of South Africa'],
+  'south-africa': ['South Africa', 'Union of South Africa', ['Namibia', 1915, 1990]],
+  'buyid-dynasty': ['Buwayhid Emirates', 'Buyid Emirate'],
+  'aq-qoyunlu': ['Emirate of the White Sheep Turks'],
+  'zand-dynasty': [['Persia', 1751, 1794]],
+  'emirate-of-diriyah': [['Nejd', 1727, 1818]],
+  'regency-of-algiers': ['Algiers'],
+  'hafsid-sultanate': ['Hafsid Caliphate'],
+  'sultanate-of-darfur': ['Darfur'],
+  'kanem-bornu-empire': ['Bornu-Kanem', 'Kanem'],
+  'sokoto-caliphate': ['Fulani Empire'],
+  'asante-empire': ['Asante'],
+  'kingdom-of-benin': [['Benin', 1180, 1897]],
+  'luba-empire': ['Luba'],
+  'lunda-empire': ['Lunda'],
+  'democratic-republic-of-the-congo': ['Zaire'],
+  'tanzania': ['Tanzania, United Republic of'],
   // ---- Asia ----
   'indus-valley-civilization': ['Indus valley civilization'],
   'shang-dynasty': ['Shang'],
@@ -144,7 +162,7 @@ const ALIAS = {
   'yuan-dynasty': [['Mongol Empire', 1271, 1368]],
   'ming-dynasty': ['Ming Empire', 'Ming Chinese Empire'],
   'qing-dynasty': ['Qing Empire', 'Manchu Empire'],
-  'republic-of-china': ['Chinese warlords', 'Taiwan'],
+  'republic-of-china': ['Chinese warlords', 'Taiwan', ['Xinjiang', 1912, 1949]],
   'peoples-republic-of-china': [['China', 1949, 2026]],
   'xiongnu': ['Xiongnu'],
   'gokturk-khaganate': ['Turkish Khanate', 'Gokturks'],
@@ -169,6 +187,16 @@ const ALIAS = {
   'tokugawa-shogunate': [['Japan', 1603, 1868], 'Japan (Warring States)'],
   'empire-of-japan': ['Empire of Japan', 'Imperial Japan'],
   'japan': [['Japan', 1947, 2026]],
+  'rouran-khaganate': ['Ruanruan'],
+  'uyghur-khaganate': ['Ouighurs'],
+  'western-xia': ['Xixia'],
+  'ghaznavid-empire': ['Ghaznavid Emirate'],
+  'kazakh-khanate': ['Quazaq Khanate'],
+  'konbaung-dynasty': [['Burma', 1752, 1885]],
+  'myanmar': [['Burma', 1948, 2026]],
+  'thailand': [['Siam', 1932, 2026]],
+  'maratha-confederacy': ['Mahratta states'],
+  'dutch-east-indies': ['Netherlands Indies'],
   // ---- Americas and Oceania ----
   'olmec-civilization': ['Olmec'],
   'zapotec-civilization': ['Monte Albán', 'Monte Alb�n', 'Zapotec Empire'],
@@ -190,7 +218,7 @@ const ALIAS = {
   'portuguese-brazil': [['Brazil', 1500, 1822], 'Kingdom of Brazil'],
   'new-france': ['New France'],
   'british-america': ['British America', 'Thirteen Colonies'],
-  'united-states': ['United States', 'United States of America'],
+  'united-states': ['United States', 'United States of America', ['Philippines', 1898, 1946]],
   'canada': ['Canada'],
   'mexico': ['Mexico'],
   'brazil': [['Brazil', 1822, 2026], 'Kingdom of Brazil'],
@@ -200,6 +228,34 @@ const ALIAS = {
   'maori-aotearoa': ['Maori', 'Maoris'],
   'australia': ['Australia'],
   'hawaiian-kingdom': ['Hawaii', 'Hawaiian Kingdom']
+};
+
+// ── strict windows for rules 1-2 ─────────────────────────────────────────────
+// A name the atlas reuses for an older, different state must not slide onto a
+// modern one through the 200-year slack: "Egypt" at 1715 is an Ottoman
+// province, "Tibet" at 1492 is not the Dalai Lamas' government, "Poland" at
+// 1783 is the Commonwealth. For these the exact/core match counts only inside
+// [first, last] snapshot year; the older strings go to the right polity by an
+// explicit ALIAS window above, or stay honestly unclaimed.
+const WINDOW = {
+  'tibet': [1642, 1959], 'egypt': [1805, 2026], 'sudan': [1956, 2026], 'libya': [1951, 2026],
+  'algeria': [1962, 2026], 'mali': [1960, 2026], 'angola': [1975, 2026], 'mozambique': [1975, 2026],
+  'namibia': [1990, 2026], 'somalia': [1960, 2026], 'nepal': [1768, 2026], 'oman': [1650, 2026],
+  'morocco': [1666, 2026], 'philippines': [1946, 2026], 'malaysia': [1957, 2026], 'vietnam': [1945, 2026],
+  'cambodia': [1431, 2026], 'poland': [1918, 2026], 'hungary': [1918, 2026], 'finland': [1917, 2026],
+  'nogai-horde': [1440, 1634], 'dutch-east-indies': [1800, 1949],
+};
+
+// ── precedence: who wins a shared string, by date ────────────────────────────
+// polityForFeature ranks claimants on one (snapshot, string) by: a string that
+// IS the polity's name, then a span containing the snapshot, then the narrower
+// span. That is right almost everywhere and wrong where a state and one phase
+// of it share the map's label: "Sweden" is both Sweden (970-now, the name) and
+// the Swedish Empire (1611-1721). An entry here says, in so many years: inside
+// [y0, y1] this polity beats every other claimant of any string it claims.
+// Outside it the ordinary ranking applies. Emitted as `wins` in polities.json.
+const PRECEDENCE = {
+  'swedish-empire': [1611, 1721],
 };
 
 // ── normalisation ────────────────────────────────────────────────────────────
@@ -221,6 +277,9 @@ for (const f of FILES) {
 if (!polities.length) throw new Error('no polity table found — expected ' + DATA);
 
 const byId = new Map(polities.map(p => [p.id, p]));
+for (const [t, k] of [['ALIAS', ALIAS], ['WINDOW', WINDOW], ['PRECEDENCE', PRECEDENCE]]) {
+  for (const id of Object.keys(k)) if (!byId.has(id)) throw new Error(`${t} names an unknown polity: ${id}`);
+}
 
 // integrity re-check (the table was audited upstream; verify it here too)
 let dangling = 0, asym = 0;
@@ -257,8 +316,9 @@ for (const p of polities) {
     if (!prev || prev.rule > rule) claims.set(s, { rule, y0, y1 });
   };
 
-  for (const s of byNorm.get(norm(p.name)) ?? []) { add(s, RULE.exact, p.start - CORE_SLACK, p.end + CORE_SLACK); nExact++; }
-  for (const s of byCore.get(coreKey(p.name)) ?? []) { add(s, RULE.core, p.start - CORE_SLACK, p.end + CORE_SLACK); nCore++; }
+  const [w0, w1] = WINDOW[p.id] ?? [p.start - CORE_SLACK, p.end + CORE_SLACK];
+  for (const s of byNorm.get(norm(p.name)) ?? []) { add(s, RULE.exact, w0, w1); nExact++; }
+  for (const s of byCore.get(coreKey(p.name)) ?? []) { add(s, RULE.core, w0, w1); nCore++; }
   for (const a of ALIAS[p.id] ?? []) {
     const [name, y0, y1] = Array.isArray(a) ? a : [a, p.start - ALIAS_SLACK, p.end + ALIAS_SLACK];
     for (const s of byNorm.get(norm(name)) ?? []) { add(s, RULE.alias, y0, y1); nAlias++; }
@@ -308,7 +368,8 @@ const payload = {
     id: p.id, name: p.name, note: p.note, region: p.region,
     start: p.start, end: p.end, from: p.from, to: p.to,
     weight: Math.max(0, ...p.weight.map(w => w[1])),
-    span: p.span, area: p.area, possible: p.possible, match: p.match
+    span: p.span, area: p.area, possible: p.possible, match: p.match,
+    ...(PRECEDENCE[p.id] ? { wins: PRECEDENCE[p.id] } : {})
   })),
   stats: {
     total: polities.length, resolved2: good.length, resolved1: one.length,

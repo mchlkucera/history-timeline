@@ -91,7 +91,7 @@
 
   {"id":"viceroyalty-of-peru","name":"Viceroyalty of Peru","start":1542,"end":1824,"region":"AM",
    "weight":[[1542,3],[1600,4],[1700,3],[1780,3],[1824,2]],
-   "from":["spanish-empire","inca-empire"],"to":["gran-colombia","argentina"],
+   "from":["spanish-empire","inca-empire"],"to":["gran-colombia","argentina","peru","chile"],
    "note":"Potosi's silver mountain made this the richest colony on Earth; its dismemberment produced most of South America"},
 
   {"id":"portuguese-brazil","name":"Portuguese Brazil","start":1500,"end":1822,"region":"AM",
@@ -111,12 +111,12 @@
 
   {"id":"united-states","name":"United States","start":1776,"end":2026,"region":"AM",
    "weight":[[1776,2],[1865,4],[1900,6],[1945,9],[1965,10],[2026,9]],
-   "from":["british-america","new-france","mexico","iroquois-confederacy","comanche-empire","hawaiian-kingdom","british-empire"],"to":[],
+   "from":["british-america","new-france","mexico","iroquois-confederacy","comanche-empire","hawaiian-kingdom","british-empire"],"to":["philippines"],
    "note":"thirteen colonies to continental then global hegemon; the dominant power on Earth from 1945"},
 
   {"id":"canada","name":"Canada","start":1867,"end":2026,"region":"AM",
    "weight":[[1867,2],[1918,3],[1945,4],[2026,4]],
-   "from":["british-america","new-france","iroquois-confederacy"],"to":[],
+   "from":["british-america","new-france","iroquois-confederacy","ruperts-land"],"to":[],
    "note":"Confederation fused British and French North America into a transcontinental dominion, fully sovereign by stages to 1982"},
 
   {"id":"mexico","name":"Mexico","start":1821,"end":2026,"region":"AM",
@@ -131,7 +131,7 @@
 
   {"id":"gran-colombia","name":"Gran Colombia","start":1819,"end":1831,"region":"AM",
    "weight":[[1819,2],[1825,3],[1831,1]],
-   "from":["spanish-empire","viceroyalty-of-peru"],"to":[],
+   "from":["spanish-empire","viceroyalty-of-peru"],"to":["colombia","venezuela","ecuador"],
    "note":"Bolivar's union of modern Colombia, Venezuela, Ecuador and Panama, which fell apart into its parts within twelve years"},
 
   {"id":"argentina","name":"Argentina","start":1816,"end":2026,"region":"AM",
@@ -156,11 +156,61 @@
 
   {"id":"maori-aotearoa","name":"Maori Iwi of Aotearoa","start":1300,"end":1840,"region":"AM",
    "weight":[[1300,1],[1500,2],[1769,2],[1840,1]],
-   "from":["lapita-polynesian-expansion"],"to":["british-empire"],
+   "from":["lapita-polynesian-expansion"],"to":["british-empire","new-zealand"],
    "note":"the last major landmass on Earth settled by humans; the iwi ceded governance under the Treaty of Waitangi in 1840"},
 
   {"id":"australia","name":"Australia","start":1788,"end":2026,"region":"AM",
    "weight":[[1788,1],[1850,2],[1901,3],[1945,3],[2026,4]],
    "from":["british-empire","aboriginal-australian-nations"],"to":[],
-   "note":"penal colony to gold-rush settler society to federated Commonwealth in 1901, on a continent taken without treaty"}
+   "note":"penal colony to gold-rush settler society to federated Commonwealth in 1901, on a continent taken without treaty"},
+
+  {"id":"ruperts-land","name":"Rupert's Land","start":1670,"end":1870,"region":"AM",
+   "weight":[[1670,1],[1780,3],[1870,2]],
+   "from":[],"to":["canada"],
+   "note":"the Hudson's Bay Company's fur-trade domain, the whole Hudson Bay drainage, sold to Canada in 1870"},
+
+  {"id":"peru","name":"Peru","start":1821,"end":2026,"region":"AM",
+   "weight":[[1821,3],[2026,2]],
+   "from":["viceroyalty-of-peru"],"to":[],
+   "note":"independence declared by San Martin in 1821 and won at Ayacucho in 1824"},
+
+  {"id":"chile","name":"Chile","start":1818,"end":2026,"region":"AM",
+   "weight":[[1818,3],[2026,2]],
+   "from":["viceroyalty-of-peru"],"to":[],
+   "note":"independent in 1818; took the nitrate north in the War of the Pacific, 1879-1884"},
+
+  {"id":"bolivia","name":"Bolivia","start":1825,"end":2026,"region":"AM",
+   "weight":[[1825,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"named after Simon Bolivar at independence in 1825; lost its coast to Chile in the War of the Pacific"},
+
+  {"id":"paraguay","name":"Paraguay","start":1811,"end":2026,"region":"AM",
+   "weight":[[1811,1],[1860,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"independent in 1811, devastated by the War of the Triple Alliance, 1864-1870"},
+
+  {"id":"uruguay","name":"Uruguay","start":1828,"end":2026,"region":"AM",
+   "weight":[[1828,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"a buffer state between Argentina and Brazil, created by the 1828 Treaty of Montevideo"},
+
+  {"id":"colombia","name":"Colombia","start":1831,"end":2026,"region":"AM",
+   "weight":[[1831,3],[2026,2]],
+   "from":["gran-colombia"],"to":[],
+   "note":"New Granada after Gran Colombia dissolved in 1831, named Colombia since 1863; lost Panama in 1903"},
+
+  {"id":"venezuela","name":"Venezuela","start":1830,"end":2026,"region":"AM",
+   "weight":[[1830,3],[2026,2]],
+   "from":["gran-colombia"],"to":[],
+   "note":"left Gran Colombia in 1830; an oil state since the 1920s"},
+
+  {"id":"ecuador","name":"Ecuador","start":1830,"end":2026,"region":"AM",
+   "weight":[[1830,2],[2026,1]],
+   "from":["gran-colombia"],"to":[],
+   "note":"the old Audiencia of Quito, independent of Gran Colombia since 1830"},
+
+  {"id":"new-zealand","name":"New Zealand","start":1907,"end":2026,"region":"AM",
+   "weight":[[1907,3],[2026,2]],
+   "from":["british-empire","maori-aotearoa"],"to":[],
+   "note":"a British colony from 1840 and a dominion from 1907; the first country to give women the vote, in 1893"}
 ]}

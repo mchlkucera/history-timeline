@@ -76,7 +76,7 @@
 
   {"id":"umayyad-caliphate","name":"Umayyad Caliphate","start":661,"end":750,"region":"ME",
    "weight":[[661,8],[720,9],[740,8],[750,5]],
-   "from":["rashidun-caliphate","visigothic-kingdom"],"to":["abbasid-caliphate"],
+   "from":["rashidun-caliphate","visigothic-kingdom"],"to":["abbasid-caliphate","caliphate-of-cordoba"],
    "note":"stretched from Spain to the Indus, the largest empire on Earth in its day"},
 
   {"id":"abbasid-caliphate","name":"Abbasid Caliphate","start":750,"end":1258,"region":"ME",
@@ -121,7 +121,7 @@
 
   {"id":"ottoman-empire","name":"Ottoman Empire","start":1299,"end":1922,"region":"ME",
    "weight":[[1299,1],[1453,5],[1566,9],[1683,7],[1800,4],[1922,2]],
-   "from":["seljuk-empire","byzantine-empire","mamluk-sultanate"],"to":["turkey","saudi-arabia","israel"],
+   "from":["seljuk-empire","byzantine-empire","mamluk-sultanate"],"to":["turkey","saudi-arabia","israel","romania","bulgaria","greece","egypt"],
    "note":"took Constantinople in 1453 and ruled the Balkans, Anatolia and the Arab world for six centuries"},
 
   {"id":"kingdom-of-kongo","name":"Kingdom of Kongo","start":1390,"end":1914,"region":"AF",
@@ -136,7 +136,7 @@
 
   {"id":"safavid-persia","name":"Safavid Persia","start":1501,"end":1736,"region":"ME",
    "weight":[[1501,3],[1550,4],[1600,5],[1700,4],[1736,2]],
-   "from":["timurid-empire"],"to":["iran"],
+   "from":["timurid-empire","aq-qoyunlu"],"to":["iran"],
    "note":"made Shia Islam the state faith of Iran and rebuilt Isfahan as a world capital"},
 
   {"id":"ethiopian-empire","name":"Ethiopian Empire","start":1270,"end":1974,"region":"AF",
@@ -146,7 +146,7 @@
 
   {"id":"iran","name":"Iran","start":1796,"end":2026,"region":"ME",
    "weight":[[1796,3],[1850,2],[1900,2],[1950,3],[1979,3],[2026,4]],
-   "from":["safavid-persia"],"to":[],
+   "from":["safavid-persia","zand-dynasty"],"to":[],
    "note":"Qajar and Pahlavi Iran and the Islamic Republic that replaced them in 1979"},
 
   {"id":"zulu-kingdom","name":"Zulu Kingdom","start":1816,"end":1897,"region":"AF",
@@ -156,12 +156,12 @@
 
   {"id":"colonial-africa","name":"Colonial Africa","start":1884,"end":1975,"region":"AF",
    "weight":[[1884,3],[1914,7],[1945,7],[1960,4],[1975,1]],
-   "from":["british-empire","french-empire","portuguese-empire","kingdom-of-kongo","zulu-kingdom"],"to":["south-africa"],
+   "from":["british-empire","french-empire","portuguese-empire","kingdom-of-kongo","zulu-kingdom","sokoto-caliphate","asante-empire","kingdom-of-benin"],"to":["south-africa"],
    "note":"composite ribbon for the European partition of Africa, from the Berlin Conference to independence"},
 
   {"id":"south-africa","name":"South Africa","start":1910,"end":2026,"region":"AF",
    "weight":[[1910,3],[1960,4],[1994,4],[2026,4]],
-   "from":["colonial-africa","british-empire","zulu-kingdom"],"to":[],
+   "from":["colonial-africa","british-empire","zulu-kingdom"],"to":["namibia"],
    "note":"the continent's industrial heartland, through apartheid and its negotiated end in 1994"},
 
   {"id":"turkey","name":"Turkey","start":1923,"end":2026,"region":"ME",
@@ -171,11 +171,176 @@
 
   {"id":"saudi-arabia","name":"Saudi Arabia","start":1932,"end":2026,"region":"ME",
    "weight":[[1932,1],[1960,2],[1980,4],[2026,4]],
-   "from":["ottoman-empire"],"to":[],
+   "from":["ottoman-empire","emirate-of-diriyah"],"to":[],
    "note":"guardian of Mecca and Medina, transformed by oil into a decisive economic power"},
 
   {"id":"israel","name":"Israel","start":1948,"end":2026,"region":"ME",
    "weight":[[1948,1],[1970,2],[2000,3],[2026,3]],
    "from":["ottoman-empire","british-empire"],"to":[],
-   "note":"founded in former Ottoman and British Mandate territory, at the centre of the modern Middle East"}
+   "note":"founded in former Ottoman and British Mandate territory, at the centre of the modern Middle East"},
+
+  {"id":"buyid-dynasty","name":"Buyid dynasty","start":934,"end":1062,"region":"ME",
+   "weight":[[934,1],[980,3],[1062,2]],
+   "from":[],"to":[],
+   "note":"Daylamite Shia emirs who ruled western Iran and Iraq and held the Abbasid caliphs in Baghdad from 945"},
+
+  {"id":"aq-qoyunlu","name":"Aq Qoyunlu","start":1378,"end":1503,"region":"ME",
+   "weight":[[1378,1],[1470,3],[1503,2]],
+   "from":[],"to":["safavid-persia"],
+   "note":"the White Sheep Turkoman confederation ruling Iran, Iraq and eastern Anatolia until the Safavids overthrew it"},
+
+  {"id":"zand-dynasty","name":"Zand dynasty","start":1751,"end":1794,"region":"ME",
+   "weight":[[1751,1],[1770,2],[1794,1]],
+   "from":[],"to":["iran"],
+   "note":"Karim Khan Zand's rule over most of Iran from Shiraz, between the Afsharids and the Qajars"},
+
+  {"id":"emirate-of-diriyah","name":"Emirate of Diriyah","start":1727,"end":1818,"region":"ME",
+   "weight":[[1727,1],[1805,3],[1818,2]],
+   "from":[],"to":["saudi-arabia"],
+   "note":"the first Saudi state, the House of Saud allied with Wahhabi reform, destroyed by Egypt's Ottoman army in 1818"},
+
+  {"id":"oman","name":"Oman","start":1650,"end":2026,"region":"ME",
+   "weight":[[1650,1],[1820,3],[2026,2]],
+   "from":[],"to":[],
+   "note":"took Muscat from the Portuguese in 1650 and built an Indian Ocean realm reaching Zanzibar; Al Said rule since the 1740s"},
+
+  {"id":"iraq","name":"Iraq","start":1932,"end":2026,"region":"ME",
+   "weight":[[1932,1],[1980,3],[2026,2]],
+   "from":["british-empire"],"to":[],
+   "note":"a British mandate carved from three Ottoman provinces, a kingdom from 1932 and a republic since the 1958 revolution"},
+
+  {"id":"egypt","name":"Egypt","start":1805,"end":2026,"region":"AF",
+   "weight":[[1805,2],[1960,4],[2026,3]],
+   "from":["ottoman-empire"],"to":[],
+   "note":"Muhammad Ali's autonomous Ottoman province from 1805, under British control 1882-1922, a republic since 1953"},
+
+  {"id":"regency-of-algiers","name":"Regency of Algiers","start":1516,"end":1830,"region":"AF",
+   "weight":[[1516,1],[1600,3],[1830,2]],
+   "from":[],"to":[],
+   "note":"Ottoman-sponsored corsair state ruled by deys, a Mediterranean naval power until the French conquest of 1830"},
+
+  {"id":"hafsid-sultanate","name":"Hafsid Sultanate","start":1229,"end":1574,"region":"AF",
+   "weight":[[1229,1],[1300,3],[1574,2]],
+   "from":[],"to":[],
+   "note":"Berber dynasty ruling Ifriqiya from Tunis for three centuries until the Ottoman conquest of 1574"},
+
+  {"id":"morocco","name":"Morocco","start":1666,"end":2026,"region":"AF",
+   "weight":[[1666,1],[1700,3],[2026,2]],
+   "from":[],"to":[],
+   "note":"ruled by the Alaouite dynasty since 1666; a French and Spanish protectorate 1912-1956, never taken by the Ottomans"},
+
+  {"id":"algeria","name":"Algeria","start":1962,"end":2026,"region":"AF",
+   "weight":[[1962,3],[2026,2]],
+   "from":["french-empire"],"to":[],
+   "note":"French from 1830 until a war of independence ended in 1962; Africa's largest country by area"},
+
+  {"id":"libya","name":"Libya","start":1951,"end":2026,"region":"AF",
+   "weight":[[1951,1],[1980,2],[2026,1]],
+   "from":["italy"],"to":[],
+   "note":"an Italian colony from 1912, an independent kingdom in 1951, Gaddafi's state 1969-2011"},
+
+  {"id":"sudan","name":"Sudan","start":1956,"end":2026,"region":"AF",
+   "weight":[[1956,1],[1990,2],[2026,1]],
+   "from":["british-empire"],"to":[],
+   "note":"the Anglo-Egyptian Sudan until independence in 1956; Africa's largest country until South Sudan left in 2011"},
+
+  {"id":"sultanate-of-darfur","name":"Sultanate of Darfur","start":1603,"end":1874,"region":"AF",
+   "weight":[[1603,1],[1790,2],[1874,1]],
+   "from":[],"to":[],
+   "note":"Fur sultanate of the western Sudan, conquered by Egypt in 1874 and briefly restored 1898-1916"},
+
+  {"id":"kanem-bornu-empire","name":"Kanem–Bornu Empire","start":700,"end":1893,"region":"AF",
+   "weight":[[700,2],[1580,4],[1893,3]],
+   "from":[],"to":[],
+   "note":"Saharan trade empire around Lake Chad, among Africa's longest-lived states, until Rabih az-Zubayr's conquest in 1893"},
+
+  {"id":"sokoto-caliphate","name":"Sokoto Caliphate","start":1804,"end":1903,"region":"AF",
+   "weight":[[1804,2],[1850,4],[1903,3]],
+   "from":[],"to":["colonial-africa"],
+   "note":"Usman dan Fodio's jihad state over the Hausa kingdoms, West Africa's largest until British conquest in 1903"},
+
+  {"id":"asante-empire","name":"Asante Empire","start":1701,"end":1901,"region":"AF",
+   "weight":[[1701,1],[1820,3],[1901,2]],
+   "from":[],"to":["colonial-africa"],
+   "note":"Akan gold-trading empire centred on Kumasi, which fought Britain in four wars before annexation in 1901"},
+
+  {"id":"kingdom-of-benin","name":"Kingdom of Benin","start":1180,"end":1897,"region":"AF",
+   "weight":[[1180,1],[1550,3],[1897,2]],
+   "from":[],"to":["colonial-africa"],
+   "note":"Edo kingdom of the obas in today's Nigeria, famed for its bronzes, sacked by a British expedition in 1897"},
+
+  {"id":"luba-empire","name":"Luba Empire","start":1585,"end":1889,"region":"AF",
+   "weight":[[1585,1],[1800,3],[1889,2]],
+   "from":[],"to":[],
+   "note":"kingdom of the Upemba depression whose model of sacred kingship spread across Katanga"},
+
+  {"id":"lunda-empire","name":"Lunda Empire","start":1665,"end":1887,"region":"AF",
+   "weight":[[1665,1],[1800,3],[1887,2]],
+   "from":[],"to":[],
+   "note":"Lunda confederation of today's Congo and Angola, tied into both the Atlantic and Indian Ocean trades"},
+
+  {"id":"democratic-republic-of-the-congo","name":"Democratic Republic of the Congo","start":1960,"end":2026,"region":"AF",
+   "weight":[[1960,3],[2026,2]],
+   "from":["belgium"],"to":[],
+   "note":"the Belgian Congo until 1960 and Mobutu's Zaire 1971-1997; Africa's second-largest country"},
+
+  {"id":"nigeria","name":"Nigeria","start":1960,"end":2026,"region":"AF",
+   "weight":[[1960,4],[2026,3]],
+   "from":["british-empire"],"to":[],
+   "note":"amalgamated by Britain in 1914, independent in 1960; Africa's most populous country"},
+
+  {"id":"mali","name":"Mali","start":1960,"end":2026,"region":"AF",
+   "weight":[[1960,2],[2026,1]],
+   "from":["french-empire"],"to":[],
+   "note":"the former French Sudan, independent in 1960 and named after the medieval Mali Empire"},
+
+  {"id":"chad","name":"Chad","start":1960,"end":2026,"region":"AF",
+   "weight":[[1960,2],[2026,1]],
+   "from":["french-empire"],"to":[],
+   "note":"the northern colony of French Equatorial Africa, independent in 1960, spanning Sahara and Sahel"},
+
+  {"id":"niger","name":"Niger","start":1960,"end":2026,"region":"AF",
+   "weight":[[1960,2],[2026,1]],
+   "from":["french-empire"],"to":[],
+   "note":"a French colony from 1922, independent in 1960; most of it lies in the Sahara"},
+
+  {"id":"mauritania","name":"Mauritania","start":1960,"end":2026,"region":"AF",
+   "weight":[[1960,2],[2026,1]],
+   "from":["french-empire"],"to":[],
+   "note":"Saharan former French colony, independent in 1960"},
+
+  {"id":"angola","name":"Angola","start":1975,"end":2026,"region":"AF",
+   "weight":[[1975,2],[2026,1]],
+   "from":["portuguese-empire"],"to":[],
+   "note":"Portuguese from Luanda's founding in 1576 until independence in 1975, followed by civil war until 2002"},
+
+  {"id":"mozambique","name":"Mozambique","start":1975,"end":2026,"region":"AF",
+   "weight":[[1975,2],[2026,1]],
+   "from":["portuguese-empire"],"to":[],
+   "note":"Portuguese East Africa until independence in 1975 after a ten-year liberation war"},
+
+  {"id":"namibia","name":"Namibia","start":1990,"end":2026,"region":"AF",
+   "weight":[[1990,2],[2026,1]],
+   "from":["south-africa"],"to":[],
+   "note":"German South West Africa, then ruled by South Africa from 1915 until independence in 1990"},
+
+  {"id":"tanzania","name":"Tanzania","start":1964,"end":2026,"region":"AF",
+   "weight":[[1964,2],[2026,1]],
+   "from":["british-empire"],"to":[],
+   "note":"union of Tanganyika and Zanzibar in 1964, both British-ruled until independence in 1961 and 1963"},
+
+  {"id":"zambia","name":"Zambia","start":1964,"end":2026,"region":"AF",
+   "weight":[[1964,2],[2026,1]],
+   "from":["british-empire"],"to":[],
+   "note":"the British protectorate of Northern Rhodesia until 1964, built on Copperbelt mining"},
+
+  {"id":"kenya","name":"Kenya","start":1963,"end":2026,"region":"AF",
+   "weight":[[1963,2],[2026,1]],
+   "from":["british-empire"],"to":[],
+   "note":"Britain's East African settler colony, independent in 1963 after the Mau Mau emergency"},
+
+  {"id":"somalia","name":"Somalia","start":1960,"end":2026,"region":"AF",
+   "weight":[[1960,1],[1980,2],[2026,1]],
+   "from":["italy","british-empire"],"to":[],
+   "note":"British and Italian Somaliland united at independence in 1960; without an effective central government after 1991"}
 ]}
