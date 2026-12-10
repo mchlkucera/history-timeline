@@ -937,17 +937,20 @@ export const TL = {
    *  life, on its own row". Today's landing (home lane, selected, card open),
    *  and the block's pocket opens the moment the block is drawn (a temporary
    *  lane may still be arriving; it waits up to 4 s). Returns false, and lands
-   *  plainly, when the thing has no contents. */
+   *  plainly, when the thing has no contents. `land` replaces the default
+   *  landing (the card's showOnTimeline) — search passes its own, which says
+   *  where the landing came from. */
   _pkWant: null as null | { id: string; at: number },
   _thumbsOff: null as null | (() => void),
   /** Teardown for the thumbnail subscription (the page has no unmount path
    *  today; this is the one place to call if it ever gets one). */
   stopThumbs() { this._thumbsOff?.(); this._thumbsOff = null; },
-  landWithPocket(id: string): boolean {
+  landWithPocket(id: string, land?: () => void): boolean {
     const w = SelCard.wiring;
-    if (!kidsOf(id)) { if (w) w.showOnTimeline(id); return false; }
+    const go = land || (() => { if (w) w.showOnTimeline(id); });
+    if (!kidsOf(id)) { go(); return false; }
     this._pkWant = { id, at: performance.now() };
-    if (w) w.showOnTimeline(id);
+    go();
     this.paint();
     return true;
   },
