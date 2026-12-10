@@ -111,6 +111,9 @@ interface LaneLayout {
   pockets: LPocket[];
   // §6 round 2: the blocks standing on a header row of their own (see _hd)
   heads: LSpread[];
+  // SPEC-2 E: first lane of a region group (it carries the group's name), and
+  // a lane whose NEXT lane is in the same group (no rule between the two)
+  gFirst: boolean; gCont: boolean;
 }
 /** A pocket as the panel and the painter see it: drawn height `h`, target `hT`. */
 export interface LPocket {
@@ -369,7 +372,24 @@ const HIT_FLOOR = 0.34;     // below this a row is drawn but NOT hoverable (see 
    the one exception and it is not decoration: it is the height a panel row needs
    to hold a name and an eye, which is what makes "hide this layer" reversible,
    so it is a FLOOR in real pixels and does not move with the zoom. */
-const HEAD_PAD = 8;         // pad above the first row of a band that has content, at air 1
+const HEAD_PAD = 6;         // pad above the first row of a band that has content, at air 1
+// SPEC-2 E · TWO LEVELS. The first lane of a group ("Europe") carries the
+// group's name on a line of its own above its first row; the panel writes it
+// there (layerpanel.ts bundle()), so the band leaves it the room.
+const GRP_LINE = 15;
+/** "Europe · States & empires" → group "Europe", lane "States & empires". The
+ *  region is never repeated in a lane label, and the lanes read in parallel
+ *  across regions (Asia's "Dynasties" is its states & empires). A name with no
+ *  region ("Deep time") is a group of its own. Display only — the ids, the
+ *  catalogue and the card's place path are untouched. */
+export function laneParts(name: string): { group: string | null; lane: string } {
+  const i = name.indexOf(' · ');
+  if (i < 0) return { group: null, lane: name };
+  let g = name.slice(0, i), l = name.slice(i + 3);
+  if (g === 'MidEast & Africa') g = 'Middle East & Africa';
+  if (l === 'Dynasties') l = 'States & empires';
+  return { group: g, lane: l };
+}
 const MIN_LANE_H = 22;      // …and the floor for a band that is empty or hidden — NOT scaled
 const GRP_H = 16;           // a group's rule strip in the plot, at air 1
 const FOLD_H = 24;          // a FOLDED group: one row reading its contents — NOT scaled
@@ -1978,7 +1998,7 @@ export const TL = {
         isRegion: def.isRegion, era, eraRow: -1, eraOut: [],
         top: 0, h: 0, evTop: 0,
         rowY: [], rowH: [], rowG: gRaw, evY: [], evH: [], evG: evRaw,
-        headH: 0, gapH: 0, dying, pockets: [], heads: [],
+        headH: 0, gapH: 0, dying, pockets: [], heads: [], gFirst: false, gCont: false,
       };
       drafts.push({
         L, vis, gRaw, spare, evRaw, evSpare, gS: [], gE: [], cumS: 0, cumE: 0, hT: 0,
@@ -2004,11 +2024,22 @@ export const TL = {
     //
     // A band's header height, as a continuous function of how much content it
     // holds. See the note on HEAD_PAD / MIN_LANE_H above the constants.
+    // the groups, read off the board's order: consecutive top-level lanes that
+    // share a region prefix are one group (no nesting in the data model)
+    for (let i = 0; i < drafts.length; i++) {
+      const L = drafts[i].L;
+      if (L.isGroupHead || L.grp || L.dying) continue;
+      const g = laneParts(L.label).group;
+      const prev = i > 0 ? drafts[i - 1].L : null, next = i + 1 < drafts.length ? drafts[i + 1].L : null;
+      const same = (o: LaneLayout | null) => !!o && !o.isGroupHead && !o.grp && !o.dying && g !== null && laneParts(o.label).group === g;
+      L.gFirst = g !== null && !same(prev);
+      L.gCont = same(next);
+    }
     const headTarget = (L: LaneLayout, cum: number) =>
       L.dying ? 0
         : L.isGroupHead ? (L.fold ? FOLD_H : GRP)    // a folded group is one ~24px row
           : solo ? MIN_LANE_H                        // room for the name the canvas draws
-            : MIN_LANE_H - (MIN_LANE_H - HEAD) * Math.min(1, cum);
+            : MIN_LANE_H - (MIN_LANE_H - HEAD) * Math.min(1, cum) + (L.gFirst ? GRP_LINE : 0);
     // Rows spend their demand in permanent order and nothing caps them. The
     // signature keeps its shape — the callers below still ask for the cumulative
     // height, and a future cap (an explicit per-lane one, say) has a place to go.
@@ -3218,16 +3249,31 @@ export const TL = {
       // on its own, and not fine now that the SAME rule is continued through the
       // layer panel by CSS (app.css, .tl-lrow). Both have to land on the band's
       // last pixel row or the seam grows a two-pixel smudge.
-      ctx.strokeStyle = T.line; ctx.globalAlpha = .8; ctx.beginPath();
-      ctx.moveTo(0, Math.round(L.top + L.h) - .5); ctx.lineTo(cw, Math.round(L.top + L.h) - .5);
-      ctx.stroke(); ctx.globalAlpha = 1;
+      // SPEC-2 E: the only line on the board is the one BETWEEN GROUPS — two
+      // lanes of one group are parted by their own air, not by a rule
+      if (!L.gCont) {
+        ctx.strokeStyle = T.line; ctx.globalAlpha = .8; ctx.beginPath();
+        ctx.moveTo(0, Math.round(L.top + L.h) - .5); ctx.lineTo(cw, Math.round(L.top + L.h) - .5);
+        ctx.stroke(); ctx.globalAlpha = 1;
+      }
       if (solo && hs > 0.02) {
         const g2 = clamp(L.headH / MIN_LANE_H, 0, 1);
         ctx.globalAlpha = hs;
         ctx.fillStyle = L.si === null ? T.ink2 : T.s[L.si];
-        ctx.beginPath(); ctx.arc(10, L.top + 13 * g2, 4 * g2, 0, 7); ctx.fill();
-        ctx.fillStyle = T.ink2; ctx.font = fontUI(11, 600); ctx.textAlign = 'left';
-        ctx.fillText(L.label, 20, L.top + 17 * g2);
+        // one dot per GROUP, none per lane
+        if (!laneParts(L.label).group || L.gFirst) { ctx.beginPath(); ctx.arc(10, L.top + 13 * g2, 4 * g2, 0, 7); ctx.fill(); }
+        // the phone's tags: the group in 600 ink, the lane after it in ink-3 —
+        // the region is said once per group, not on every lane
+        const pp = laneParts(L.label);
+        let tx = 20;
+        ctx.textAlign = 'left';
+        if (!pp.group || L.gFirst) {
+          ctx.fillStyle = T.ink; ctx.font = fontUI(11, 600);
+          const gname = pp.group || pp.lane;
+          ctx.fillText(gname, tx, L.top + 17 * g2);
+          tx += ctx.measureText(gname).width + 6;
+        }
+        if (pp.group) { ctx.fillStyle = T.ink3; ctx.font = fontUI(11, 500); ctx.fillText(pp.lane, tx, L.top + 17 * g2); }
         ctx.globalAlpha = 1;
       }
       if (L.layerId && !L.dying && !Layers.visible(L.layerId) && hs > 0.5) {
