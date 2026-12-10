@@ -1114,27 +1114,29 @@ body.tl-dragging { cursor: grabbing; }
    container is clipped by it. Above the panels, below the tooltip. */
 .tl-sugg {
   position: fixed;
-  z-index: calc(var(--tl-z-pop) - 1);
+  /* above the card (audit D3): "nothing for …" hid under an open card */
+  z-index: var(--tl-z-menu);
+  /* the free space below the field is measured in placeSearch (Lab.tsx) and
+     set inline; this is only the floor before the first measure */
   max-height: 46vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
-  background: var(--tl-surface-over);
-  -webkit-backdrop-filter: blur(14px) saturate(1.3);
-  backdrop-filter: blur(14px) saturate(1.3);
+  /* OPAQUE (audit D18): rows of the board showed through the glass */
+  background: var(--tl-surface);
   border: var(--tl-border) solid var(--tl-rule);
-  /* THE DESIGN SYSTEM (SPEC-2): a menu is a panel — radius 10, one hairline,
-     one shadow — and everything inside it is the search field's own type: the
-     sans, 13 for a name, 12 for the quiet facts, no caps, no mono. */
-  border-radius: 10px;
+  border-radius: var(--tl-radius-panel);
   box-shadow: var(--tl-shadow-panel);
   padding: 4px;
   gap: 0;
   font-family: var(--tl-font-ui);
 }
+
 .tl-sugg__row {
   display: grid;
-  grid-template-columns: 7px minmax(0, 1fr) auto auto;
+  /* the name keeps its width up to 60%; the meta gives way first (N26) */
+  grid-template-columns: 7px fit-content(60%) minmax(0, 1fr) auto;
   align-items: baseline;
   /* The gaps are named separately because a row grows a SECOND line when its
      layer is not on the board, and the column gap is far too big for the space
@@ -1164,23 +1166,32 @@ body.tl-dragging { cursor: grabbing; }
 .tl-sugg__item { border-radius: 6px; }
 .tl-sugg__item[data-sel="true"] { background: var(--tl-hover); }
 .tl-sugg__item[data-sel="true"] > .tl-sugg__row { background: transparent; }
+/* ONE ROW OF REAL CHIPS AT A FIXED HEIGHT (audit D18/N16): they wrapped to two
+   rows of bare text, and the list jumped 414 → 360px as the highlight moved.
+   The selected row always carries this row now. Padding-left: the row's 8 +
+   dot 7 + gap 8, so the chips start under the name. */
 .tl-sugg__chips {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-items: center;
   gap: 4px;
-  /* under the name: the row's padding (8) + dot (7) + gap (8) */
+  height: 30px;
   padding: 0 8px 6px 23px;
-  margin-top: -2px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.tl-sugg__chips::-webkit-scrollbar { display: none; }
+
 .tl-sugg__chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex: none;
   height: 22px;
-  padding: 0 7px;
-  border: var(--tl-border) solid transparent;
-  border-radius: 6px;
-  background: transparent;
+  padding: 0 8px;
+  border: var(--tl-border) solid var(--tl-rule-soft);
+  border-radius: var(--tl-radius-control);
+  background: var(--tl-surface-2);
   font: inherit;
   font-size: 12px;
   line-height: 1;
@@ -1188,16 +1199,20 @@ body.tl-dragging { cursor: grabbing; }
   white-space: nowrap;
   cursor: pointer;
 }
+
 .tl-sugg__chip svg { flex: none; }
 /* The default — where Enter lands with nothing focused — wears the tick and
    the ink; the others are quieter until reached. */
-.tl-sugg__chip[data-default="true"] { color: var(--tl-ink); }
+.tl-sugg__chip[data-default="true"] { color: var(--tl-ink); background: var(--tl-surface); border-color: var(--tl-rule); }
+/* the default chip says what Enter does, instead of an unexplained ✓ */
+.tl-sugg__enter { margin-left: 2px; font-size: 12px; color: var(--tl-ink-3); }
 .tl-sugg__chip:hover,
 .tl-sugg__chip[data-sel="true"] {
   color: var(--tl-ink);
-  background: var(--tl-surface-over, var(--tl-surface));
-  border-color: var(--tl-rule);
+  background: var(--tl-surface-3);
+  border-color: var(--tl-rule-strong);
 }
+
 .tl-sugg__chip-n {
   color: var(--tl-ink-3);
   font-variant-numeric: tabular-nums;
@@ -1271,13 +1286,16 @@ body.tl-dragging { cursor: grabbing; }
    so they are quiet but never dropped. */
 .tl-sugg__meta {
   font-size: 12px;
-  max-width: 15em;
+  justify-self: end;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+  text-align: right;
   font-variant-numeric: tabular-nums;
   color: var(--tl-ink-3);
   white-space: nowrap;
 }
+
 .tl-sugg__more {
   padding: 6px 8px 4px;
   font-size: 12px;
@@ -1291,10 +1309,15 @@ body.tl-dragging { cursor: grabbing; }
    overflow line's quiet ink WITHOUT its rule: there is nothing above it to be
    separated from. */
 .tl-sugg__miss {
-  padding: 6px 8px;
-  font-size: 12px;
-  color: var(--tl-ink-3);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  font-size: 13px;
+  color: var(--tl-ink);
 }
+.tl-sugg__miss small { font-size: 12px; color: var(--tl-ink-3); }
+
 
 /* ONE FIELD, TWO KINDS OF ANSWER, so the seam between them is named. The header
    is a label, not a control: it never takes the cursor and never takes a turn
@@ -1321,8 +1344,12 @@ body.tl-dragging { cursor: grabbing; }
 /* On a phone the panel is a bottom sheet, so the box's rect is already near the
    bottom of the screen and a list hanging off it would run off. It keeps the
    measured left/width but takes a shorter ceiling. */
-@media (max-width: 759px) {
-  .tl-sugg { max-height: 32vh; }
+/* 36px rows and chips under a finger (audit N8); the look is unchanged */
+@media (pointer: coarse) {
+  .tl-sugg__row { min-height: 36px; }
+  .tl-sugg__chip { position: relative; }
+  .tl-sugg__chip::after { content: ""; position: absolute; inset: -7px -2px; }
+  .tl-sugg__chips { height: 40px; }
 }
 
 /* ── §Notice ─ WHAT THE BOARD HAD TO GIVE UP ──────────────────────────────────
