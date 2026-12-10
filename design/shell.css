@@ -55,7 +55,7 @@ html:has(body.tl-body) { height: 100%; overflow: hidden; }
 
 /* Doctrine: measurements are mono and tabular. Language is sans. */
 .tl-num, .tl-app :is(.tl-year, .tl-kbd, .tl-scale__label, .tl-meta, .tl-count) {
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-variant-numeric: tabular-nums;
   font-feature-settings: "ss01" 1;
 }
@@ -63,8 +63,6 @@ html:has(body.tl-body) { height: 100%; overflow: hidden; }
 .tl-label {
   font-size: var(--tl-text-2xs);
   font-weight: var(--tl-w-semi);
-  letter-spacing: var(--tl-track-caps);
-  text-transform: uppercase;
   color: var(--tl-ink-2);
 }
 
@@ -159,7 +157,6 @@ html:has(body.tl-body) { height: 100%; overflow: hidden; }
   font-family: var(--tl-font-mark);
   font-size: var(--tl-text-md);
   line-height: 1;
-  letter-spacing: 0.01em;
   color: var(--tl-ink-2);
 }
 
@@ -272,6 +269,42 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   background: var(--tl-ink);
 }
 
+/* THE THEME ROW — the moon's new home, and deliberately the quietest line in
+   the menu: a caps label in --tl-ink-3 and the app's own segmented control,
+   one notch smaller than a panel's. "Make light/dark mode selection more hidden
+   somehow." The checked member wears the seg's pressed plate; aria-checked is
+   the menuitemradio's state, so it is mapped onto the same look as aria-pressed
+   rather than inventing a fourth idea of "on". */
+.tl-menu__sep {
+  height: var(--tl-border);
+  margin: var(--tl-space-2) var(--tl-space-2);
+  background: var(--tl-rule-soft);
+}
+.tl-menu__theme {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tl-space-4);
+  min-height: var(--tl-tap);
+  padding: 0 var(--tl-space-2) 0 var(--tl-space-4);
+}
+.tl-menu__label {
+  font-size: var(--tl-text-2xs);
+  font-weight: var(--tl-w-semi);
+  color: var(--tl-ink-3);
+}
+.tl-menu__theme .tl-seg__item {
+  height: 20px;
+  padding: 0 var(--tl-space-3);
+  font-size: var(--tl-text-2xs);
+}
+.tl-menu__theme .tl-seg__item[aria-checked="true"] {
+  background: var(--tl-surface);
+  color: var(--tl-ink);
+  font-weight: var(--tl-w-semi);
+  box-shadow: inset 0 0 0 var(--tl-border) var(--tl-rule), 0 1px 1px rgba(0, 0, 0, .07);
+}
+
 .tl-rail__mid {
   display: flex;
   align-items: center;
@@ -298,7 +331,6 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
 
 .tl-meta {
   font-size: var(--tl-text-2xs);
-  letter-spacing: var(--tl-track-xs);
   color: var(--tl-ink-3);
   white-space: nowrap;
   padding-right: var(--tl-space-3);
@@ -351,8 +383,6 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   white-space: nowrap;
   font-size: var(--tl-text-xs);
   font-weight: var(--tl-w-semi);
-  letter-spacing: var(--tl-track-caps);
-  text-transform: uppercase;
   color: var(--tl-ink-3);
   transition: color var(--tl-dur-fast) var(--tl-ease);
 }
@@ -544,11 +574,9 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   padding: var(--tl-space-6);
 }
 .tl-canvas__note b {
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-sm);
   font-weight: var(--tl-w-medium);
-  letter-spacing: var(--tl-track-caps);
-  text-transform: uppercase;
   color: var(--tl-ink-2);
 }
 .tl-canvas__note span { font-size: var(--tl-text-xs); max-width: 34ch; }
@@ -595,9 +623,8 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   backdrop-filter: blur(10px);
   border: var(--tl-border) solid var(--tl-rule);
   border-radius: var(--tl-radius-xs);
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xs);
-  letter-spacing: var(--tl-track-xs);
   color: var(--tl-ink-3);
   font-variant-numeric: tabular-nums;
   z-index: var(--tl-z-panel);
@@ -711,13 +738,11 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
 .tl-panel__title {
   font-size: var(--tl-text-2xs);
   font-weight: var(--tl-w-semi);
-  letter-spacing: var(--tl-track-caps);
-  text-transform: uppercase;
   color: var(--tl-ink-2);
   margin-right: auto;
 }
 .tl-panel__count {
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xs);
   color: var(--tl-ink-3);
   font-variant-numeric: tabular-nums;
@@ -817,8 +842,6 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   list-style: none;
   font-size: var(--tl-text-2xs);
   font-weight: var(--tl-w-semi);
-  letter-spacing: var(--tl-track-caps);
-  text-transform: uppercase;
   color: var(--tl-ink-2);
 }
 .tl-disc > summary::-webkit-details-marker { display: none; }
@@ -838,9 +861,8 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
 /* What is on inside a closed group. Mono because it is a readout, not a label. */
 .tl-disc__v {
   margin-left: auto;
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xs);
-  letter-spacing: var(--tl-track-xs);
   text-transform: none;
   color: var(--tl-ink-3);
   font-variant-numeric: tabular-nums;
@@ -868,7 +890,6 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   color: var(--tl-ink);
   font-size: var(--tl-text-sm);
   font-weight: var(--tl-w-medium);
-  letter-spacing: var(--tl-track-xs);
   white-space: nowrap;
   cursor: pointer;
   transition: background var(--tl-dur-fast) var(--tl-ease),
@@ -1047,7 +1068,6 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   color: var(--tl-ink-3);
   font-size: var(--tl-text-xs);
   font-weight: var(--tl-w-medium);
-  letter-spacing: var(--tl-track-xs);
   white-space: nowrap;
   cursor: pointer;
   transition: background var(--tl-dur-fast) var(--tl-ease), color var(--tl-dur-fast) var(--tl-ease);
@@ -1068,7 +1088,7 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
 }
 .tl-chip[aria-pressed="true"] .tl-chip__dot { opacity: 1; }
 .tl-chip__n {
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xs);
   color: var(--tl-ink-3);
   font-variant-numeric: tabular-nums;
@@ -1090,7 +1110,7 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   border-radius: 2px;
   background: transparent;
   color: var(--tl-ink-3);
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-xs);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
@@ -1243,7 +1263,7 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   border-right: var(--tl-border) solid var(--tl-rule-soft);
 }
 .tl-year {
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xl);
   font-weight: var(--tl-w-medium);
   line-height: var(--tl-lh-flat);
@@ -1252,10 +1272,8 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   color: var(--tl-ink);
 }
 .tl-year__era {
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xs);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
   color: var(--tl-ink-3);
 }
 
@@ -1304,8 +1322,6 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   top: var(--tl-space-3);
   transform: translateX(-50%);
   font-size: var(--tl-text-2xs);
-  letter-spacing: var(--tl-track-caps);
-  text-transform: uppercase;
   color: var(--tl-ink-3);
   white-space: nowrap;
   pointer-events: none;
@@ -1314,10 +1330,9 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   position: absolute;
   top: 22px;
   transform: translateX(-50%);
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xs);
   font-variant-numeric: tabular-nums;
-  letter-spacing: var(--tl-track-xs);
   color: var(--tl-ink-2);
   white-space: nowrap;
   pointer-events: none;
@@ -1390,10 +1405,9 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   border-radius: 2px;
   background: var(--tl-accent);
   color: var(--tl-ink-on-accent);
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xs);
   font-variant-numeric: tabular-nums;
-  letter-spacing: var(--tl-track-xs);
   white-space: nowrap;
 }
 
@@ -1438,10 +1452,8 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   margin-top: var(--tl-space-4);
   padding-top: var(--tl-space-3);
   border-top: var(--tl-border) solid var(--tl-rule-soft);
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xs);
-  letter-spacing: var(--tl-track-caps);
-  text-transform: uppercase;
   color: var(--tl-ink-3);
   font-variant-numeric: tabular-nums;
 }
@@ -1541,8 +1553,6 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
 .tl-pop__eyebrow {
   font-size: var(--tl-text-2xs);
   font-weight: var(--tl-w-semi);
-  letter-spacing: var(--tl-track-caps);
-  text-transform: uppercase;
   color: var(--tl-ink-3);
 }
 .tl-pop__title {
@@ -1620,7 +1630,7 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   background: var(--tl-dot, var(--tl-ink-3));
 }
 .tl-legend__n {
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xs);
   color: var(--tl-ink-3);
   font-variant-numeric: tabular-nums;
@@ -1634,10 +1644,8 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   padding: 0 var(--tl-space-3);
   border: var(--tl-border) solid var(--tl-rule);
   border-radius: 2px;
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xs);
-  letter-spacing: var(--tl-track-xs);
-  text-transform: uppercase;
   color: var(--tl-ink-3);
 }
 /* Emphasis without hue. --index is the ONLY accent-tinted badge, because it
@@ -1655,7 +1663,7 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   border-bottom-width: 2px;
   border-radius: var(--tl-radius-xs);
   background: var(--tl-surface-2);
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xs);
   line-height: 1;
   color: var(--tl-ink-2);
@@ -1821,3 +1829,330 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   .tl-pop__arrow { display: none; }
   .tl-pop__bd { max-height: 40dvh; }
 }
+
+
+/* =============================================================================
+   ONE SYSTEM — round 2 (Dec 2026)
+   "There are many different types of buttons, badges, roundings. Keep it very
+   high design standard. (e.g. search)" — Michal, 10. 12. 2026.
+
+   The reference is the search field: quiet surface-2 fill, one hairline, sans
+   13px, radius 6, a 14px icon, nothing shouting. Every control below is that
+   field in a different role. This block comes last in shell.css on purpose:
+   it is the system, and the per-component rules above only lay things out.
+
+     control   28px · radius 6 · hairline · surface-2 · 13px/500
+     subtle    the same without border or fill until hover
+     primary   ink fill — the one main action
+     icon      28×28 · radius 6 · no box until hover (replaces every boxed ⌄)
+     seg       one segmented control: view tabs, theme, "Show this in", modes
+     chip      24px · radius 6 · hairline · 12px (a token, not a row of controls)
+     panel     radius 10 · hairline · --tl-shadow-panel · 13px/600 title
+   ============================================================================= */
+
+/* ── Type: sentence case, weight and ink carry hierarchy ─────────────────── */
+.tl-label {
+  font-size: var(--tl-text-meta);
+  font-weight: var(--tl-w-medium);
+  color: var(--tl-ink-2);
+}
+.tl-num, .tl-app :is(.tl-year, .tl-kbd, .tl-scale__label, .tl-meta, .tl-count) {
+  font-family: var(--tl-font-ui);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: normal;
+}
+
+/* ── Buttons ──────────────────────────────────────────────────────────────── */
+.tl-btn {
+  height: var(--tl-ctl);
+  padding: 0 10px;
+  gap: 6px;
+  border: var(--tl-hairline);
+  border-radius: var(--tl-radius-control);
+  background: var(--tl-surface-2);
+  font-size: var(--tl-text-body);
+  font-weight: var(--tl-w-medium);
+  line-height: 1;
+}
+.tl-btn svg { width: 14px; height: 14px; }
+.tl-btn:hover { background: var(--tl-surface-3); border-color: var(--tl-rule-strong); }
+.tl-btn--quiet { background: transparent; border-color: transparent; color: var(--tl-ink-2); }
+.tl-btn--quiet:hover { background: var(--tl-hover); border-color: transparent; color: var(--tl-ink); }
+.tl-btn--sm { height: var(--tl-ctl); padding: 0 8px; font-size: var(--tl-text-body); }
+
+/* ── Icon button: no box until hover ──────────────────────────────────────── */
+.tl-iconbtn {
+  width: var(--tl-ctl); height: var(--tl-ctl);
+  border: 0;
+  border-radius: var(--tl-radius-control);
+  color: var(--tl-ink-3);
+}
+.tl-iconbtn svg { width: 14px; height: 14px; }
+.tl-iconbtn:hover { background: var(--tl-hover); color: var(--tl-ink); }
+.tl-iconbtn[aria-expanded="true"], .tl-iconbtn[aria-pressed="true"] {
+  background: var(--tl-selected); color: var(--tl-ink); border-color: transparent;
+}
+.tl-rail__end .tl-iconbtn { color: var(--tl-ink-2); }
+
+/* ── The field (the reference itself) ─────────────────────────────────────── */
+.tl-field {
+  height: var(--tl-ctl);
+  gap: 6px;
+  padding: 0 4px 0 8px;
+  border: var(--tl-hairline);
+  border-radius: var(--tl-radius-control);
+}
+.tl-field svg { width: 14px; height: 14px; }
+.tl-field input { font-size: var(--tl-text-body); }
+.tl-field__x { border-radius: var(--tl-radius-control); }
+.tl-kbd {
+  height: 18px; min-width: 18px;
+  padding: 0 4px;
+  border: var(--tl-hairline);
+  border-bottom-width: var(--tl-border);
+  border-radius: 4px;
+  font-size: var(--tl-text-meta);
+  color: var(--tl-ink-3);
+}
+.tl-select select { height: var(--tl-ctl); border-radius: var(--tl-radius-control); font-size: var(--tl-text-body); }
+
+/* ── Segmented control — one style everywhere ─────────────────────────────── */
+.tl-seg {
+  height: var(--tl-ctl);
+  align-items: stretch;
+  gap: 2px;
+  padding: 2px;
+  border: var(--tl-hairline);
+  border-radius: var(--tl-radius-control);
+  background: var(--tl-surface-2);
+}
+.tl-seg__item {
+  height: auto;
+  padding: 0 8px;
+  border-radius: calc(var(--tl-radius-control) - 2px);   /* nested in the 6 */
+  color: var(--tl-ink-2);
+  font-family: var(--tl-font-ui);
+  font-size: var(--tl-text-meta);
+  font-weight: var(--tl-w-medium);
+}
+.tl-seg__item:hover { color: var(--tl-ink); background: var(--tl-hover); }
+.tl-seg__item[aria-pressed="true"], .tl-seg__item[aria-checked="true"],
+.tl-menu__theme .tl-seg__item[aria-checked="true"] {
+  background: var(--tl-surface);
+  color: var(--tl-ink);
+  font-weight: var(--tl-w-medium);
+  box-shadow: 0 0 0 var(--tl-border) var(--tl-rule), 0 1px 2px rgba(18, 24, 26, .06);
+}
+
+/* ── Chip ─────────────────────────────────────────────────────────────────── */
+.tl-chip {
+  height: 24px;
+  padding: 0 8px;
+  gap: 6px;
+  border: var(--tl-hairline);
+  border-radius: var(--tl-radius-control);
+  font-size: var(--tl-text-meta);
+  color: var(--tl-ink-2);
+}
+.tl-chip[aria-pressed="true"] { background: var(--tl-surface-3); border-color: var(--tl-rule-strong); color: var(--tl-ink); }
+.tl-chip__n { font-family: var(--tl-font-ui); font-size: var(--tl-text-meta); color: var(--tl-ink-3); }
+
+/* ── View tabs ARE the segmented control ──────────────────────────────────── */
+.tl-switch {
+  align-self: center;
+  align-items: stretch;
+  height: var(--tl-ctl);
+  gap: 2px;
+  padding: 2px;
+  border: var(--tl-hairline);
+  border-radius: var(--tl-radius-control);
+  background: var(--tl-surface-2);
+}
+.tl-switch__item {
+  gap: 4px;
+  padding: 0 6px 0 10px;
+  border-radius: calc(var(--tl-radius-control) - 2px);
+  font-size: var(--tl-text-body);
+  font-weight: var(--tl-w-medium);
+  color: var(--tl-ink-2);
+}
+.tl-switch__item:hover { background: var(--tl-hover); color: var(--tl-ink); }
+.tl-switch__item[aria-selected="true"] {
+  background: var(--tl-surface);
+  color: var(--tl-ink);
+  box-shadow: 0 0 0 var(--tl-border) var(--tl-rule), 0 1px 2px rgba(18, 24, 26, .06);
+}
+.tl-switch__item[aria-selected="true"]::after { content: none; }
+.tl-switch__disc { width: 14px; height: 14px; margin: 0; padding: 3px; color: var(--tl-ink-3); }
+
+/* ── The mark: globe + "Timeline", sans, heavier ───────────────────────────── */
+.tl-mark { gap: 6px; }
+.tl-mark__glyph {
+  width: 16px; height: 16px;
+  border: 0;
+  border-radius: 0;
+  color: var(--tl-ink);
+}
+.tl-mark__glyph svg { width: 16px; height: 16px; }
+.tl-mark__word, button.tl-mark__word {
+  gap: 4px;
+  font-family: var(--tl-font-ui);
+  font-size: var(--tl-text-body);
+  font-weight: var(--tl-w-bold);
+  letter-spacing: var(--tl-track-tight);
+  color: var(--tl-ink);
+}
+.tl-mark__chev { width: 10px; height: 10px; }
+
+/* ── Menus and popovers: the panel surface ─────────────────────────────────── */
+.tl-menu {
+  min-width: 180px;
+  padding: 4px;
+  border: var(--tl-hairline);
+  border-radius: var(--tl-radius-panel);
+  box-shadow: var(--tl-shadow-panel);
+}
+.tl-menu__item {
+  min-height: var(--tl-ctl);
+  padding: 0 8px;
+  border-radius: var(--tl-radius-control);
+  font-size: var(--tl-text-body);
+}
+.tl-menu__item[aria-current="true"] { background: var(--tl-surface-3); }
+.tl-menu__item[aria-current="true"]::before { content: none; }
+.tl-menu__sep { margin: 4px 0; background: var(--tl-rule-soft); }
+.tl-menu__theme { min-height: var(--tl-ctl); gap: 12px; padding: 0 0 0 8px; }
+.tl-menu__label { font-size: var(--tl-text-body); font-weight: var(--tl-w-regular); color: var(--tl-ink-2); }
+.tl-menu__theme .tl-seg { height: 26px; }
+.tl-menu__theme .tl-seg__item { height: auto; padding: 0 8px; font-size: var(--tl-text-meta); }
+
+/* ── Panels ───────────────────────────────────────────────────────────────── */
+.tl-panel {
+  border: var(--tl-hairline);
+  border-radius: var(--tl-radius-panel);
+  box-shadow: var(--tl-shadow-panel);
+}
+.tl-panel__hd {
+  height: 32px;
+  gap: 6px;
+  padding: 0 2px 0 10px;
+  border-bottom: var(--tl-border) solid var(--tl-rule-soft);
+}
+.tl-panel__title {
+  font-size: var(--tl-text-body);
+  font-weight: var(--tl-w-semi);
+  color: var(--tl-ink);
+}
+.tl-panel__count { font-family: var(--tl-font-ui); font-size: var(--tl-text-meta); color: var(--tl-ink-3); }
+.tl-panel__bd { gap: 10px; padding: 10px; }
+.tl-group + .tl-group, .tl-field-group + .tl-group { padding-top: 10px; }
+.tl-field-group { gap: 6px; }
+.tl-field-group > .tl-label { margin-bottom: 0; }
+.tl-cluster { gap: 4px; }
+.tl-disc > summary { font-size: var(--tl-text-body); font-weight: var(--tl-w-medium); color: var(--tl-ink-2); min-height: var(--tl-ctl); }
+.tl-disc__v { font-family: var(--tl-font-ui); font-size: var(--tl-text-meta); }
+.tl-readout { border-radius: var(--tl-radius-control); font-size: var(--tl-text-meta); }
+
+/* ── The year: one strong number, sans, tabular, its era beside it ────────── */
+.tl-app .tl-year {
+  font-family: var(--tl-font-ui);
+  font-size: var(--tl-text-num);
+  font-weight: var(--tl-w-semi);
+  letter-spacing: var(--tl-track-num);
+  line-height: 1.1;
+}
+.tl-year__era {
+  font-family: var(--tl-font-ui);
+  font-size: var(--tl-text-meta);
+  font-weight: var(--tl-w-regular);
+  color: var(--tl-ink-3);
+  white-space: nowrap;
+}
+.tl-timerail__year { gap: 2px; min-width: 112px; padding: 0 12px; }
+.tl-timerail__year[data-range="true"] .tl-year { font-size: var(--tl-text-title); }
+.tl-scale__label { font-family: var(--tl-font-ui); font-size: var(--tl-text-meta); color: var(--tl-ink-3); }
+/* A panel's chevron is expanded at rest — so its open state is not a pressed box. */
+.tl-panel__hd .tl-iconbtn[aria-expanded] { background: transparent; color: var(--tl-ink-3); }
+.tl-panel__hd .tl-iconbtn:hover { background: var(--tl-hover); color: var(--tl-ink); }
+.tl-panel__help { cursor: help; }
+
+
+/* =============================================================================
+   ROUND 2 · D — HIERARCHY. "This is still unmodern or not good enough visual
+   hierarchy" (Michal, 10. 12. 2026). One focal point — the selection; the
+   chrome recedes. Hierarchy from weight, size and ink, not from boxes.
+   The type ladder is the board's: group header 13/600 ink-1 (panel titles),
+   lane label 12/500 ink-3 (row labels).
+   ============================================================================= */
+
+/* ── Top bar: glyph, three words on a sliding thumb, one subtle picker ──────── */
+.tl-mark__btn { color: var(--tl-ink-2); }
+.tl-mark__btn svg { width: 20px; height: 20px; }
+.tl-mark__btn:hover { color: var(--tl-ink); }
+
+.tl-switch {
+  position: relative;
+  height: var(--tl-ctl);
+  gap: 0;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--tl-radius-control);
+  background: var(--tl-surface-2);
+  box-shadow: inset 0 1px 1px rgba(18, 24, 26, .05);
+}
+.tl-switch__thumb {
+  position: absolute;
+  top: 2px; bottom: 2px; left: 0;
+  width: var(--tl-thumb-w, 0px);
+  transform: translateX(var(--tl-thumb-x, 0px));
+  border-radius: calc(var(--tl-radius-control) - 2px);
+  background: var(--tl-surface);
+  box-shadow: 0 0 0 var(--tl-border) var(--tl-rule-soft), 0 1px 2px rgba(18, 24, 26, .10);
+  transition: transform var(--tl-dur-base) var(--tl-ease), width var(--tl-dur-base) var(--tl-ease);
+  pointer-events: none;
+}
+.tl-switch[data-thumb="off"] .tl-switch__thumb { opacity: 0; }
+.tl-switch__item,
+.tl-switch__item:hover,
+.tl-switch__item[aria-selected="true"] {
+  position: relative;
+  z-index: 1;
+  padding: 0 12px;
+  background: transparent;
+  box-shadow: none;
+}
+.tl-switch__item { color: var(--tl-ink-3); font-weight: var(--tl-w-medium); }
+.tl-switch__item:hover { color: var(--tl-ink-2); }
+.tl-switch__item[aria-selected="true"] { color: var(--tl-ink); }
+
+.tl-subview {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: var(--tl-ctl);
+  margin-left: -12px;                 /* sits with the switcher, not apart from it */
+  padding: 0 6px 0 8px;
+  border: 0;
+  border-radius: var(--tl-radius-control);
+  background: transparent;
+  color: var(--tl-ink-2);
+  font: var(--tl-w-medium) var(--tl-text-body)/1 var(--tl-font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--tl-dur-fast) var(--tl-ease), color var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-subview:hover, .tl-subview[aria-expanded="true"] { background: var(--tl-hover); color: var(--tl-ink); }
+.tl-subview__chev { display: block; width: 10px; height: 10px; color: var(--tl-ink-3); transition: transform var(--tl-dur-fast) var(--tl-ease); }
+.tl-subview__chev svg { display: block; width: 100%; height: 100%; }
+.tl-subview[aria-expanded="true"] .tl-subview__chev { transform: rotate(180deg); }
+
+/* ONE TYPE LADDER: nothing changes size, family or weight on hover or
+   selection ("i dont like the font change", Michal, 10. 12. 2026) — the
+   thumb, the fill and the ink carry the state. */
+.tl-seg__item, .tl-seg__item[aria-pressed="true"], .tl-seg__item[aria-checked="true"],
+.tl-switch__item, .tl-switch__item[aria-selected="true"],
+.chip, .chip.on, .tl-chip, .tl-chip[aria-pressed="true"],
+.tl-menu__item, .tl-menu__item[aria-current="true"] { font-weight: var(--tl-w-medium); }
+.tl-menu__item, .tl-menu__item[aria-current="true"] { font-weight: var(--tl-w-regular); }

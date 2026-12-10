@@ -807,39 +807,26 @@ export const SelCard = {
       html += `</div>`;                                 // /go
     }
 
-    // ── related: a ranked micro-chart, never a list of links ───────────────
-    // Headed "Related", not "Connections": the Connections VIEW is hidden from
-    // the menu (HIDDEN_DESTS), and a heading that names a view you can no
-    // longer open reads like a broken link. The list itself is unchanged.
-    // Each row carries the counterpart, the KIND (origin vs opposed-to is a
-    // completely different fact about the same pair) and the weight as a bar, so
-    // four rows read as a little histogram down the right edge: you learn the
-    // SHAPE of the neighbourhood in one fixation. The bar is ink at one value on
-    // a neutral track, never a kind hue — a --tl-cat-* may only be a legend key,
-    // and this card's legend key is already spent on the domain dot.
+    // ── related: names and when, quietly ────────────────────────────────────
+    // Round 2: "some look like a demo features". The raw relation keys
+    // (part-of, about) and the weight bars are gone. The index is undirected,
+    // so a kind word could not be phrased truthfully ("part of" which way?);
+    // the counterpart's own date is the one fact that always reads right.
+    // Rows stay ranked by weight. No links curated → no section at all.
     if (rels.length) {
       html += `<div class="tl-selcard__rels">` +
         `<div class="tl-selcard__relshd">` +
         `<span class="tl-selcard__section">Related</span>` +
         `</div><ul class="tl-selcard__rellist">`;
       for (const r of rels) {
+        const d = relDir.get(r.id);
+        const when = d && Number.isFinite(d.start) ? fmtY(d.start) : '';
         html += `<li><button type="button" class="tl-selcard__rel" data-goid="${attr(r.id)}">` +
           `<span class="tl-selcard__rel-n">${esc(r.name)}</span>` +
-          `<span class="tl-selcard__rel-k">${esc(r.kind)}</span>` +
-          `<span class="tl-selcard__bar" style="--sc-w:${Math.round(r.w * 100)}%" aria-hidden="true"><i></i></span>` +
-          `<span class="tl-selcard__sr">strength ${r.w.toFixed(2)}</span>` +
+          (when ? `<span class="tl-selcard__rel-k">${esc(when)}</span>` : '') +
           `</button></li>`;
       }
       html += `</ul></div>`;
-    } else {
-      // The header absorbs the empty state and the whole block costs one line.
-      // "Yet" is doing work: the corpus is growing, and a subject with no
-      // curated links is not thereby unimportant.
-      html += `<div class="tl-selcard__rels" data-empty="true">` +
-        `<div class="tl-selcard__relshd">` +
-        `<span class="tl-selcard__section">Related</span>` +
-        `<span class="tl-selcard__none">None curated yet.</span>` +
-        `</div></div>`;
     }
 
     el.innerHTML = html;

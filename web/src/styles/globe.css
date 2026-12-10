@@ -16,13 +16,12 @@
   pointer-events: none; max-width: min(360px, 60%);
 }
 .tl-globe__age {
-  font-family: var(--tl-font-mono); font-size: var(--tl-text-3xl);
+  font-variant-numeric: tabular-nums; font-size: var(--tl-text-3xl);
   font-weight: var(--tl-w-semi); letter-spacing: var(--tl-track-num);
   line-height: var(--tl-lh-flat); font-variant-numeric: tabular-nums; color: var(--tl-ink);
 }
 .tl-globe__sub {
-  font-family: var(--tl-font-ui); font-size: var(--tl-text-2xs);
-  letter-spacing: var(--tl-track-caps); text-transform: uppercase; color: var(--tl-ink-3);
+  font-family: var(--tl-font-ui); font-size: var(--tl-text-2xs);  color: var(--tl-ink-3);
 }
 .tl-globe__moment { margin-top: var(--tl-space-3); }
 .tl-globe__moment[hidden] { display: none; }
@@ -79,8 +78,7 @@
 .tl-globe__band[data-tone="4"] { background: rgba(90, 140, 80, 0.34); }
 .tl-globe__band[data-tone="5"] { background: rgba(200, 170, 70, 0.36); }
 .tl-globe__bandname {
-  font-family: var(--tl-font-ui); font-size: 10px; letter-spacing: var(--tl-track-caps);
-  text-transform: uppercase; color: var(--tl-ink); white-space: nowrap; opacity: 0.8;
+  font-family: var(--tl-font-ui); font-size: var(--tl-text-meta); color: var(--tl-ink-2); white-space: nowrap;
 }
 .tl-globe__ticks { position: absolute; left: 0; right: 0; top: 0; bottom: 18px; }
 .tl-globe__tick {
@@ -94,7 +92,7 @@
 .tl-globe__tick:hover::after { background: var(--tl-ink); }
 .tl-globe__ticklabel {
   position: absolute; bottom: 11px; left: 7px; transform: translateX(-50%);
-  font-family: var(--tl-font-ui); font-size: 10.5px; color: var(--tl-ink-2); white-space: nowrap;
+  font-family: var(--tl-font-ui); font-size: var(--tl-text-meta); color: var(--tl-ink-2); white-space: nowrap;
 }
 .tl-globe__tick[data-label="false"] .tl-globe__ticklabel { display: none; }
 .tl-globe__tick:hover .tl-globe__ticklabel { display: block; color: var(--tl-ink); }
@@ -118,7 +116,7 @@
 
 .tl-globe__credit {
   position: absolute; right: var(--tl-space-7); bottom: var(--tl-space-3);
-  font-family: var(--tl-font-ui); font-size: 10px; color: var(--tl-ink-3);
+  font-family: var(--tl-font-ui); font-size: var(--tl-text-meta); color: var(--tl-ink-3);
   pointer-events: none; text-align: right;
 }
 
