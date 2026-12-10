@@ -2090,68 +2090,7 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
    lane label 12/500 ink-3 (row labels).
    ============================================================================= */
 
-/* ── Top bar: glyph, three words on a sliding thumb, one subtle picker ──────── */
-.tl-mark__btn { color: var(--tl-ink-2); }
-.tl-mark__btn svg { width: 20px; height: 20px; }
-.tl-mark__btn:hover { color: var(--tl-ink); }
-
-.tl-switch {
-  position: relative;
-  height: var(--tl-ctl);
-  gap: 0;
-  padding: 2px;
-  border: 0;
-  border-radius: var(--tl-radius-control);
-  background: var(--tl-surface-2);
-  box-shadow: inset 0 1px 1px rgba(18, 24, 26, .05);
-}
-.tl-switch__thumb {
-  position: absolute;
-  top: 2px; bottom: 2px; left: 0;
-  width: var(--tl-thumb-w, 0px);
-  transform: translateX(var(--tl-thumb-x, 0px));
-  border-radius: calc(var(--tl-radius-control) - 2px);
-  background: var(--tl-surface);
-  box-shadow: 0 0 0 var(--tl-border) var(--tl-rule-soft), 0 1px 2px rgba(18, 24, 26, .10);
-  transition: transform var(--tl-dur-base) var(--tl-ease), width var(--tl-dur-base) var(--tl-ease);
-  pointer-events: none;
-}
-.tl-switch[data-thumb="off"] .tl-switch__thumb { opacity: 0; }
-.tl-switch__item,
-.tl-switch__item:hover,
-.tl-switch__item[aria-selected="true"] {
-  position: relative;
-  z-index: 1;
-  padding: 0 12px;
-  background: transparent;
-  box-shadow: none;
-}
-.tl-switch__item { color: var(--tl-ink-3); font-weight: var(--tl-w-medium); }
-.tl-switch__item:hover { color: var(--tl-ink-2); }
-.tl-switch__item[aria-selected="true"] { color: var(--tl-ink); }
-
-.tl-subview {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  height: var(--tl-ctl);
-  margin-left: -12px;                 /* sits with the switcher, not apart from it */
-  padding: 0 6px 0 8px;
-  border: 0;
-  border-radius: var(--tl-radius-control);
-  background: transparent;
-  color: var(--tl-ink-2);
-  font: var(--tl-w-medium) var(--tl-text-body)/1 var(--tl-font-ui);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background var(--tl-dur-fast) var(--tl-ease), color var(--tl-dur-fast) var(--tl-ease);
-}
-.tl-subview:hover, .tl-subview[aria-expanded="true"] { background: var(--tl-hover); color: var(--tl-ink); }
-.tl-subview__chev { display: block; width: 10px; height: 10px; color: var(--tl-ink-3); transition: transform var(--tl-dur-fast) var(--tl-ease); }
-.tl-subview__chev svg { display: block; width: 100%; height: 100%; }
-.tl-subview[aria-expanded="true"] .tl-subview__chev { transform: rotate(180deg); }
+/* The top bar (mark, switcher, modes, search, app menu): styles/topbar.css. */
 
 /* ── Panels: a title and its content, no inner boxes ───────────────────────── */
 .tl-panel__hd { border-bottom-color: transparent; height: 30px; }

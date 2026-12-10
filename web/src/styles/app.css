@@ -872,7 +872,6 @@ body.tl-dragging { cursor: grabbing; }
    The width is a declaration now, so it can step down. min-width:0 on the end
    group and on the input is what actually lets it: without them the input's
    default intrinsic size holds the track open regardless. */
-.tl-field--cmdk { width: 232px; }
 
 /* ── THE DOUBLE ORANGE LINE ───────────────────────────────────────────────────
    The founder: "The search also has not good looking double orange line."
@@ -915,16 +914,7 @@ body.tl-dragging { cursor: grabbing; }
 }
 .tl-field input[type="text"]:hover { border-color: transparent; }
 .tl-field input[type="text"]:focus-visible { outline: none; }
-@media (max-width: 1023px) {
-  .tl-rail__end { min-width: 0; }
-  .tl-field--cmdk { width: 168px; min-width: 0; }
-  .tl-field--cmdk input { min-width: 0; }
-}
-/* No ⌘ on a phone, and the hint is 34px of a 390px rail. */
-@media (max-width: 759px) {
-  .tl-field--cmdk { width: 124px; }
-  .tl-field--cmdk .tl-kbd { display: none; }
-}
+/* Its width steps down with the bar's fit level: styles/topbar.css. */
 
 /* ═════════════════════════════════════════════════════════════════════════════
    THE PANEL COLUMN CLEARS THE VIEW'S OWN FURNITURE.
@@ -2066,62 +2056,7 @@ body.tl-dragging { cursor: grabbing; }
   overflow-y: auto;
 }
 
-/* ── The modes: an icon segmented control after the switcher ──────────────
-   "Not sure if showing tab group like this as menu is professional!" The
-   active group's views are icons, the active one with its short label, past a
-   short hairline. On a phone they fold back into the chevron's menu (the
-   same list, with the same icons). */
-.tl-subview { display: none; }
-.tl-modes {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex: none;
-  margin-left: -6px;
-}
-.tl-modes::before {
-  content: "";
-  width: var(--tl-border);
-  height: 16px;
-  margin-right: 8px;
-  background: var(--tl-rule);
-}
-.tl-modes__item {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: var(--tl-ctl);
-  height: var(--tl-ctl);
-  padding: 0 6px;
-  border: 0;
-  border-radius: var(--tl-radius-control);
-  background: transparent;
-  color: var(--tl-ink-3);
-  font: inherit;
-  font-size: var(--tl-text-body);
-  font-weight: var(--tl-w-medium);
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background var(--tl-dur-fast) var(--tl-ease), color var(--tl-dur-fast) var(--tl-ease);
-}
-.tl-modes__item svg { display: block; width: 16px; height: 16px; flex: none; }
-.tl-modes__item:hover { color: var(--tl-ink); background: var(--tl-hover); }
-.tl-modes__item[aria-checked="true"] {
-  color: var(--tl-ink);
-  background: var(--tl-selected);
-  padding: 0 10px 0 7px;
-  cursor: default;
-}
-.tl-menu__item:has(> .tl-menu__icon) { display: flex; align-items: center; gap: 10px; }
-.tl-menu__icon { display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none; color: var(--tl-ink-2); }
-.tl-menu__icon svg { display: block; width: 16px; height: 16px; }
-@media (max-width: 759px) {
-  .tl-subview { display: inline-flex; }
-  .tl-modes { display: none; }
-}
+/* The modes, the switcher, search and the app menu: styles/topbar.css. */
 
 /* ── One top bar, 44px, at every width below the desktop ──────────────────── */
 @media (max-width: 1023px) {
@@ -2143,57 +2078,6 @@ body.tl-dragging { cursor: grabbing; }
   .tl-rail > .tl-mark { padding-left: 0; }
   .tl-rail > .tl-rail__end { padding-right: 0; gap: 2px; }
   .tl-rail__mid { gap: 4px; }
-  .tl-switch__item { padding: 0 9px; }
-  /* the modes fold to the chevron beside the switcher on a phone */
-  .tl-subview { margin-left: 0; padding: 0; width: var(--tl-tap); justify-content: center; }
-  .tl-subview > :not(.tl-subview__chev) { display: none; }
-  .tl-subview { font-size: 0; }
-  .tl-subview__chev { width: 12px; height: 12px; }
-
-  /* SEARCH IS AN ICON UNTIL IT IS USED. A 124px field took a third of the bar
-     and still could not show a whole query; the icon opens the same field
-     across the full bar, over the switcher, for as long as it has focus or a
-     query in it. No width transition: the suggestion list is measured off the
-     field the moment it opens. */
-  .tl-field--cmdk {
-    position: relative;
-    width: var(--tl-tap);
-    height: var(--tl-tap);
-    padding: 0;
-    justify-content: center;
-    border-color: transparent;
-    background: transparent;
-    cursor: pointer;
-  }
-  .tl-field--cmdk:hover { background: var(--tl-hover); }
-  .tl-field--cmdk input {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    opacity: 0;
-    cursor: pointer;
-  }
-  .tl-field--cmdk:is(:focus-within, :has(input:not(:placeholder-shown))) {
-    position: absolute;
-    top: calc((var(--tl-rail-top) - var(--tl-ctl) - 4px) / 2);
-    left: 6px;
-    right: 6px;
-    width: auto;
-    height: calc(var(--tl-ctl) + 4px);
-    padding: 0 var(--tl-space-4);
-    justify-content: flex-start;
-    background: var(--tl-surface);
-    border-color: var(--tl-rule);
-    box-shadow: 0 0 0 6px var(--tl-surface);
-    z-index: 3;
-    cursor: text;
-  }
-  .tl-field--cmdk:is(:focus-within, :has(input:not(:placeholder-shown))) input {
-    position: static;
-    opacity: 1;
-    cursor: text;
-  }
-
   /* ── The year rail: icon controls on the left, then the moment ───────── */
   .tl-timerail__tools { padding: 0 0 0 4px; }
   /* a finger drags the scale and pinches the map: the steppers, the zoom
@@ -2216,7 +2100,8 @@ body.tl-dragging { cursor: grabbing; }
      keeps a slot for it only while it is there to show. */
   .tl-layers__bar[data-open="false"] {
     position: fixed;
-    left: calc(4px + var(--tl-tap) + 2px);
+    /* the rail's first icon on the Timeline: the reset went to the readout */
+    left: 4px;
     bottom: calc((var(--tl-rail-time) - var(--tl-tap)) / 2);
     top: auto;
     padding: 0;
