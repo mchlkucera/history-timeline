@@ -2100,6 +2100,10 @@ body.tl-dragging { cursor: grabbing; }
     color: var(--tl-ink-2);
   }
   .tl-layers__bar[data-open="false"] .tl-lswitch__w { display: none; }
+  /* "Culture, Ideas ↓" stays a desktop signpost. On a phone the gutter's own
+     region names fold and unfold the board, and a second chip over the last
+     lane is exactly what this round removes. */
+  .tl-lthemes { display: none !important; }
   /* the stage stops being a stacking context of its own here, or a fixed
      child of it could never be painted above the rail */
   .tl-stage { z-index: auto; }

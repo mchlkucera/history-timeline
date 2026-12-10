@@ -21,7 +21,7 @@
    markup and copy only, so it can be re-worded without touching the shell.
    ============================================================================= */
 
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import '../styles/onboarding.css';
 
 // ── Glyphs ──────────────────────────────────────────────────────────────────
@@ -240,62 +240,36 @@ export function ViewNotes({ view }: { view: string }) {
 const Fine = ({ children }: { children: ReactNode }) => <span className="tl-ob-fine">{children}</span>;
 const Coarse = ({ children }: { children: ReactNode }) => <span className="tl-ob-coarse">{children}</span>;
 
-const MOVES: { g: GlyphId; verb: ReactNode; what: ReactNode }[] = [
-  { g: 'pan', verb: <><Fine>Drag &amp; scroll</Fine><Coarse>Drag &amp; pinch</Coarse></>, what: 'Move through time, zoom from a decade to deep time' },
-  { g: 'click', verb: <><Fine>Click anything</Fine><Coarse>Tap anything</Coarse></>, what: 'Its card opens, with what it touches' },
-  { g: 'views', verb: 'Switch views', what: 'The same moment as a timeline, a map or a flow' },
+// ROUND 3 · G — "this is too big! All UI should be condensed, image/icon-first,
+// easy to understand, keeping place for the actual information" (owner,
+// 10. 12. 2026). Each move is an icon and one or two words; the sentence that
+// used to sit under it is its tooltip (and the screen reader's description).
+const MOVES: { g: GlyphId; verb: ReactNode; what: string }[] = [
+  { g: 'pan', verb: 'Drag', what: 'Drag to move through time; scroll or pinch to zoom from a decade to deep time' },
+  { g: 'click', verb: <><Fine>Click</Fine><Coarse>Tap</Coarse></>, what: 'Click anything — its card opens, with what it touches' },
+  { g: 'views', verb: 'Views', what: 'The same moment as a timeline, a map or a flow' },
   { g: 'search', verb: <><Fine><kbd className="tl-kbd">⌘K</kbd> Search</Fine><Coarse>Search</Coarse></>, what: 'Find any person, place or empire' },
 ];
 
 export type WelcomeState = 'off' | 'in' | 'out';
 
-/** The first-run card. Lab.tsx drives `state`; `onClose` is every way out. */
+/** The first-run strip. Lab.tsx drives `state`; `onClose` is every way out.
+ *  NOT A DIALOG ANY MORE: it docks on top of the year rail, takes no focus and
+ *  blocks nothing, so the board under it stays live while it is read. */
 export function Welcome({ state, onClose }: { state: WelcomeState; onClose: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const go = useRef<HTMLButtonElement>(null);
-
-  // IN: focus the one button, so Enter is "start" and Esc is "skip" from the
-  // first keystroke. preventScroll because the shell never scrolls.
-  // OUT: aim the fold at the "?" button. Measured here, before paint, so the
-  // first frame of the exit already knows where it is going — and written as
-  // custom properties on the element, which is DOM, not React state.
-  useLayoutEffect(() => {
-    const el = ref.current; if (!el) return;
-    if (state === 'in') { go.current?.focus({ preventScroll: true }); return; }
-    if (state !== 'out') return;
-    const b = document.getElementById('notesBtn')?.getBoundingClientRect();
-    const r = el.getBoundingClientRect();
-    if (!b || !b.width) { el.style.setProperty('--ob-dx', '0px'); el.style.setProperty('--ob-dy', '-12px'); return; }
-    el.style.setProperty('--ob-dx', `${b.left + b.width / 2 - (r.left + r.width / 2)}px`);
-    el.style.setProperty('--ob-dy', `${b.top + b.height / 2 - (r.top + r.height / 2)}px`);
-  }, [state]);
-
   if (state === 'off') return null;
   return (
-    <div className="tl-ob" ref={ref} role="dialog" aria-modal="false" aria-labelledby="obTitle"
-      aria-describedby="obLede" data-anim={state}>
-      <button type="button" className="tl-iconbtn tl-ob__x" aria-label="Skip the introduction" title="Skip  Esc"
-        onClick={onClose}>
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
-      </button>
-      <h2 className="tl-ob__title" id="obTitle">History, laid out as a place.</h2>
-      <p className="tl-ob__lede" id="obLede">Five thousand years of empires, people and ideas. Four moves reach all of it.</p>
+    <section className="tl-ob" role="region" aria-label="How to explore" data-anim={state}>
       <ul className="tl-ob__moves">
         {MOVES.map((m, i) => (
-          <li key={i}>
+          <li key={i} title={m.what}>
             <Glyph g={m.g} />
             <span className="tl-ob__verb">{m.verb}</span>
-            <span className="tl-ob__what">{m.what}</span>
+            <span className="tl-sr">{m.what}</span>
           </li>
         ))}
       </ul>
-      <div className="tl-ob__ft">
-        <p className="tl-ob__hint">
-          <svg className="tl-ob__q" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><circle cx="8" cy="8" r="6.2" /><path d="M6.15 6.1a1.95 1.95 0 1 1 2.15 2.72v1.05" strokeLinecap="round" /><path d="M8.3 11.9v.5" strokeLinecap="round" /></svg>
-          <span>Each view has its own notes under <b>?</b></span>
-        </p>
-        <button type="button" ref={go} className="tl-btn tl-btn--primary tl-ob__go" onClick={onClose}>Start exploring</button>
-      </div>
-    </div>
+      <button type="button" className="tl-btn tl-btn--primary tl-ob__go" title="Got it  Esc" onClick={onClose}>Got it</button>
+    </section>
   );
 }

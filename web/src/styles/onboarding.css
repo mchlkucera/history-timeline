@@ -63,94 +63,60 @@
 .tl-pop__hd .tl-ob-basics:hover { color: var(--tl-ink); }
 .tl-pop__hd .tl-pop__title { margin-top: 0; padding-top: 5px; }
 
-/* ── Welcome ──────────────────────────────────────────────────────────────── */
+/* ── Welcome: a strip docked on the year rail, not a modal ──────────────────
+   ROUND 3 · G. "this is too big! All UI should be condensed, image/icon-first,
+   easy to understand, keeping place for the actual information" (owner,
+   10. 12. 2026). Four icon tiles and "Got it", one line, 44px, growing out of
+   the top edge of the year rail like a tab; the board above it stays visible
+   and live. Each tile's sentence is its tooltip. On a phone the tiles fold
+   2×2 beside the button, under 90px. */
 .tl-ob {
   position: absolute;
-  inset: 0;
-  margin: auto;
+  left: 50%;
+  bottom: 0;
+  translate: -50% 0;
   z-index: calc(var(--tl-z-pop) + 1);
-  width: min(452px, calc(100% - var(--tl-space-8)));
-  height: fit-content;
-  max-height: calc(100% - var(--tl-space-8));
-  overflow-y: auto;
-  padding: var(--tl-space-9) var(--tl-space-8) var(--tl-space-7);
+  display: flex;
+  align-items: center;
+  gap: var(--tl-space-3);
+  max-width: calc(100% - var(--tl-space-6));
+  height: 44px;
+  padding: 0 var(--tl-space-3) 0 var(--tl-space-2);
   background: var(--tl-surface);
-  border: var(--tl-border) solid var(--tl-rule);
-  border-radius: var(--tl-radius-lg);
-  box-shadow: var(--tl-shadow-pop);
-  color: var(--tl-ink);
+  border: var(--tl-hairline);
+  border-bottom: 0;
+  border-radius: var(--tl-radius-panel) var(--tl-radius-panel) 0 0;
+  box-shadow: 0 -2px 10px rgba(0, 0, 0, .06);
 }
-.tl-ob__x { position: absolute; top: var(--tl-space-4); right: var(--tl-space-4); }
-
-.tl-ob__title {
-  font-family: var(--tl-font-ui);
-  font-weight: var(--tl-w-semi);
-  font-size: var(--tl-text-num);
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-  color: var(--tl-ink);
-  text-wrap: balance;
-  padding-right: var(--tl-space-9);
-}
-.tl-ob__lede {
-  margin-top: var(--tl-space-4);
-  font-size: var(--tl-text-prose);
-  line-height: var(--tl-lh-ui);
-  color: var(--tl-ink-2);
-  text-wrap: pretty;
-}
-
 .tl-ob__moves {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 0 var(--tl-space-3) 0 0;
   list-style: none;
-  margin: var(--tl-space-7) 0 0;
-  padding: 0;
-  border-top: var(--tl-border) solid var(--tl-rule);
-  border-bottom: var(--tl-border) solid var(--tl-rule);
+  border-right: var(--tl-border) solid var(--tl-rule-soft);
+  min-width: 0;
 }
 .tl-ob__moves li {
-  display: grid;
-  grid-template-columns: 32px 1fr;
-  grid-template-areas: "g verb" "g what";
-  column-gap: var(--tl-space-6);
-  row-gap: 1px;
+  display: inline-flex;
   align-items: center;
-  padding: var(--tl-space-5) 0;
-}
-.tl-ob__moves li + li { border-top: var(--tl-border) solid var(--tl-rule-soft); }
-.tl-ob__moves .tl-ob-glyph { grid-area: g; color: var(--tl-ink); }
-.tl-ob__verb {
-  grid-area: verb;
-  font-size: var(--tl-text-md);
-  font-weight: var(--tl-w-semi);
-  line-height: var(--tl-lh-tight);
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px 0 4px;
+  border-radius: var(--tl-radius-control);
+  font-size: var(--tl-text-body);
+  font-weight: var(--tl-w-medium);
+  line-height: 1;
   color: var(--tl-ink);
+  white-space: nowrap;
+  cursor: help;
 }
-.tl-ob__verb .tl-kbd { margin-right: var(--tl-space-2); vertical-align: 1px; }
-.tl-ob__what {
-  grid-area: what;
-  font-size: var(--tl-text-base);
-  line-height: var(--tl-lh-ui);
-  color: var(--tl-ink-2);
-}
-
-.tl-ob__ft {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--tl-space-6);
-  margin-top: var(--tl-space-7);
-}
-.tl-ob__hint {
-  display: flex;
-  align-items: center;
-  gap: var(--tl-space-4);
-  font-size: var(--tl-text-sm);
-  line-height: var(--tl-lh-ui);
-  color: var(--tl-ink-3);
-}
-.tl-ob__hint b { color: var(--tl-ink-2); font-weight: var(--tl-w-semi); }
-.tl-ob__q { width: 16px; height: 16px; flex: none; color: var(--tl-ink-2); }
-.tl-ob__go { height: var(--tl-ctl); padding: 0 12px; font-size: var(--tl-text-body); flex: none; }
+.tl-ob__moves li:hover { background: var(--tl-hover); }
+.tl-ob__moves .tl-ob-glyph { width: 28px; height: 18px; color: var(--tl-ink-2); }
+.tl-ob__verb { display: inline-flex; align-items: center; gap: 4px; }
+.tl-ob__verb .tl-kbd { font-size: var(--tl-text-meta); }
+.tl-ob__go { flex: none; height: var(--tl-ctl); padding: 0 12px; font-size: var(--tl-text-body); }
 
 /* Pointer-specific copy. */
 .tl-ob-coarse { display: none; }
@@ -159,24 +125,19 @@
   .tl-ob-coarse { display: inline; }
 }
 
-/* ── Motion: rises in; folds into the "?" button on the way out ──────────── */
+/* ── Motion: rises out of the rail; sinks back into it ───────────────────── */
 .tl-ob[data-anim="in"] { animation: tl-ob-in var(--tl-dur-slow) var(--tl-ease) both; }
-.tl-ob[data-anim="out"] {
-  animation: tl-ob-fold 300ms cubic-bezier(.55, 0, .75, .3) both;
-  pointer-events: none;
-  transform-origin: center;
-}
+.tl-ob[data-anim="out"] { animation: tl-ob-out 220ms var(--tl-ease) both; pointer-events: none; }
 @keyframes tl-ob-in {
-  from { opacity: 0; transform: translateY(10px) scale(.985); filter: blur(2px); }
-  to   { opacity: 1; transform: none; filter: none; }
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: none; }
 }
-@keyframes tl-ob-fold {
-  0%   { opacity: 1; transform: none; border-radius: var(--tl-radius-lg); }
-  70%  { opacity: .9; }
-  100% { opacity: 0; transform: translate(var(--ob-dx, 0px), var(--ob-dy, -12px)) scale(.06); border-radius: 40%; }
+@keyframes tl-ob-out {
+  from { opacity: 1; transform: none; }
+  to   { opacity: 0; transform: translateY(12px); }
 }
 
-/* The "?" button pings once when the welcome folds into it. ::after is the
+/* The "?" button pings once when the welcome is put away. ::after is the
    unread dot, so the ring is ::before. Accent, because it is the same signal
    as the dot: "something here for you". */
 #notesBtn[data-ping]::before {
@@ -198,17 +159,21 @@
   .tl-ob[data-anim], #notesBtn[data-ping]::before { animation-duration: 0.01ms !important; }
 }
 
-/* ── Phone ────────────────────────────────────────────────────────────────── */
+/* ── Phone: 2×2 tiles beside the button ─────────────────────────────────── */
 @media (max-width: 759px) {
   .tl-ob {
-    inset: var(--tl-space-4) var(--tl-space-4) auto;
-    width: auto;
-    max-height: calc(100% - var(--tl-space-6));
-    padding: var(--tl-space-8) var(--tl-space-7) var(--tl-space-6);
+    left: var(--tl-space-3);
+    right: var(--tl-space-3);
+    translate: none;
+    max-width: none;
+    height: auto;
+    padding: var(--tl-space-3);
   }
-  .tl-ob__title { font-size: var(--tl-text-num); }
-  .tl-ob__moves li { padding: var(--tl-space-4) 0; }
-  .tl-ob__ft { flex-direction: column-reverse; align-items: stretch; gap: var(--tl-space-5); }
-  .tl-ob__go { width: 100%; height: 40px; }
-  .tl-ob__hint { justify-content: center; }
+  .tl-ob__moves {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .tl-ob__moves li { height: 36px; }
+  .tl-ob__go { height: 36px; }
 }
