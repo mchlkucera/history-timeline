@@ -146,6 +146,8 @@ export function deepParts(y: number): [string, string] | null {
   return [String(Math.round(a / 1e6)), 'million years ago'];
 }
 /** One moment, written the way the map's readout and Reading say it. */
+/** px the pointer must travel from a press before the hover tip returns. */
+const TIP_QUIET = 48;
 export const fmtMapYear = (y: number) => { const d = deepParts(y); return d ? `${d[0]} ${d[1]}` : fmtY(y); };
 
 /**
@@ -788,6 +790,11 @@ export const WorldMap = {
    *  the click was until the next click or step — no polity card, because
    *  there is no polity. */
   _eraPinned: false,
+  /** THE TIP IS QUIET WHERE THE CLICK WAS (audit D3, 10. 12. 2026): "the
+   *  territory tooltip stays after a click and sits over the card". A press
+   *  hides it, and it stays hidden until the pointer has moved TIP_QUIET px
+   *  from the press — the card that click opened lands right there. */
+  _tipQuiet: null as { x: number; y: number } | null,
   openEraCard(n: DeepName, x: number, y: number) {
     showTip(x, y, `<div class=t>${n.name}</div><div>${n.card}</div><div class=m>${fmtMapYear(this.year())} · reconstruction: Merdith et al. 2021</div>`);
     this._eraPinned = true;
@@ -1074,6 +1081,7 @@ export const WorldMap = {
     });
     cv.addEventListener('pointerdown', e => {
       if (P.multi) { drag = null; hideTip(); return; }   // second finger: a pinch, not a pan
+      if (!this._eraPinned) { hideTip(); this._tipQuiet = { x: e.clientX, y: e.clientY }; }
       startDrag(e);
       // A pointer that has already ended — or a synthetic one — has no active
       // id, and setPointerCapture THROWS on it rather than returning false.
@@ -1088,6 +1096,8 @@ export const WorldMap = {
         this.tx = drag.tx + dx; this.ty = drag.ty + dy; this._fade = null; this.clampPan(); this.render();
       } else if (e.pointerType === 'mouse') {
         // hover is a mouse affordance; on touch the tap opens the card instead
+        const q = this._tipQuiet;
+        if (q) { if (Math.hypot(e.clientX - q.x, e.clientY - q.y) < TIP_QUIET) return; this._tipQuiet = null; }
         if (this.deep()) {                               // before history: only the deep names
           if (this._eraPinned) return;
           const r0 = cv.getBoundingClientRect();
