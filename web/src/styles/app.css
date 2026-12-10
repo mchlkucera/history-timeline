@@ -194,7 +194,7 @@
 .tl-lchev {
   appearance: none; border: 0; background: none; padding: 0;
   flex: none; width: 13px; height: 20px;
-  color: var(--tl-ink-3); cursor: pointer; font-size: 10px; line-height: 20px;
+  color: var(--tl-ink-3); cursor: pointer; font-size: 12px; line-height: 20px;
 }
 .tl-lchev:hover { color: var(--tl-ink); }
 
@@ -712,16 +712,16 @@ body.tl-dragging { cursor: grabbing; }
      (Lab.tsx sizeRenderers publishes --tl-sheet-h). Zero everywhere else, so
      this rule costs nothing at any other width. */
   .tl-layers__bar { bottom: calc(var(--tl-sheet-h, 0px) + var(--tl-space-3)); }
-  .tl-view[data-view="zoom"][data-active="true"] { flex-direction: column; }
+  /* AUDIT N12 · ON A PHONE THE COLUMN PUSHES THE PLOT, IT DOES NOT COVER IT.
+     Floated over the plot, the drawer took 184 of 390px and sliced every
+     board label under it ("Re…", "icas"). It is back in flow — the same
+     column as on a desktop, so the geometry lock holds unchanged — at 148px,
+     which seats "States & empires" and "Middle East & Africa" whole, and the
+     plot keeps the rest. Closed (the phone's default) it is gone entirely and
+     the canvas names its own bands, as before. */
+  .tl-app { --tl-layers-w: 148px; }
   .tl-view[data-view="zoom"] > .tl-canvasbox { flex: 1 1 auto; }
-  .tl-layers {
-    position: absolute;
-    left: 0;
-    top: 0;
-    z-index: var(--tl-z-panel);
-    border-right: var(--tl-border) solid var(--tl-rule);
-    box-shadow: var(--tl-shadow-panel);
-  }
+  .tl-layers { box-shadow: inset -1px 0 0 var(--tl-rule-soft); }
 }
 
 
@@ -1912,9 +1912,14 @@ body.tl-dragging { cursor: grabbing; }
    So on a touch pointer they are simply present, at a reduced weight that keeps
    the row reading as a name rather than as a toolbar. This is the general shape
    of the answer wherever hover carried information: on touch, show it. */
+/* AUDIT N12 · …BUT ONLY ON THE LANE YOU CHOSE. Present on every row, nineteen
+   sliders and nineteen × made the column a toolbar and cut every name short.
+   A tap on a lane's name chooses it (layerpanel.ts, `is-on`), and only that
+   row shows its two controls; a temporary lane's answers stay in view. */
 @media (hover: none) {
-  .tl-licon { opacity: .55; }
-  .tl-licon:active { opacity: 1; }
+  .tl-lrow:not(.is-on):not(.tl-lrow--temp) .tl-licon { display: none; }
+  .tl-lrow.is-on .tl-licon { opacity: 1; }
+  .tl-lrow.is-on { background: var(--tl-hover); }
 }
 
 /* ── 7. WHAT A FINGER CAN HIT IN THE PANEL ────────────────────────────────────
@@ -1928,6 +1933,18 @@ body.tl-dragging { cursor: grabbing; }
 @media (pointer: coarse) {
   .tl-licon { width: 28px; }
   .tl-lchev { width: 22px; }
+  /* 36px TARGETS, ZERO PIXELS OF LAYOUT (chrome audit, 10. 12. 2026). Each
+     small control grows an invisible hit area round itself; what is painted
+     does not change. A row clips its children, so inside a row the area is as
+     tall as the row allows — the width is where a thumb misses anyway. */
+  .tl-licon, .tl-lchev, .tl-ltemp, .tl-lbtn { position: relative; }  /* .tl-lgrp, .tl-lthemes, .tl-lswitch are positioned already */
+  .tl-licon::after, .tl-lchev::after, .tl-ltemp::after {
+    content: ""; position: absolute; inset: -8px -4px;
+  }
+  .tl-lgrp::after { content: ""; position: absolute; inset: -12px 0 -4px; }
+  .tl-lthemes::after { content: ""; position: absolute; inset: -12px 0 0; }
+  .tl-lbtn::after { content: ""; position: absolute; inset: -4px 0; }
+  .tl-lswitch { min-width: var(--tl-tap); justify-content: center; }
 }
 
 /* ── 7b. THE PANEL CHEVRON IS A THUMB TARGET ──────────────────────────────────
