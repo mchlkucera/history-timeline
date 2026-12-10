@@ -50,17 +50,20 @@
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
 }
 .tl-globe__play, .tl-globe__into {
-  flex: none; height: 30px; padding: 0 var(--tl-space-4);
+  flex: none; height: var(--tl-ctl, 28px); padding: 0 var(--tl-space-4);
   font-family: var(--tl-font-ui); font-size: var(--tl-text-sm); font-weight: var(--tl-w-medium);
   color: var(--tl-ink); background: var(--tl-surface-2);
   border: 1px solid var(--tl-rule); border-radius: var(--tl-radius-sm); cursor: pointer;
 }
-.tl-globe__play { min-width: 64px; }
+.tl-globe__play { display: inline-grid; place-items: center; width: var(--tl-ctl, 28px); min-width: 0; padding: 0; border-color: transparent; background: transparent; }
+.tl-globe__play svg { width: 14px; height: 14px; }
 .tl-globe__play:hover, .tl-globe__into:hover { background: var(--tl-surface-3); }
+.tl-globe__into { border-radius: var(--tl-radius-control, 6px); font-size: var(--tl-text-body, 13px); }
+/* the bridge to history is the one primary action: the shared ink fill, not coral (audit D10) */
 .tl-globe__into[data-near="true"] {
-  background: var(--tl-accent); border-color: var(--tl-accent); color: var(--tl-ink-on-accent);
+  background: var(--tl-ink); border-color: var(--tl-ink); color: var(--tl-ink-invert); font-weight: var(--tl-w-semi);
 }
-.tl-globe__into[data-near="true"]:hover { background: var(--tl-accent-hover, var(--tl-accent)); }
+.tl-globe__into[data-near="true"]:hover { background: var(--tl-ink); box-shadow: inset 0 0 0 999px rgba(128, 128, 128, .16); }
 .tl-globe__track { position: relative; flex: 1; min-width: 0; height: 52px; }
 .tl-globe__bands {
   position: absolute; left: 0; right: 0; bottom: 0; height: 18px;
@@ -96,25 +99,30 @@
 }
 .tl-globe__tick[data-label="false"] .tl-globe__ticklabel { display: none; }
 .tl-globe__tick:hover .tl-globe__ticklabel { display: block; color: var(--tl-ink); }
+/* the last moment ("Today") sits at the right end: its label ends at its tick, inside the bar */
+.tl-globe__tick:last-child .tl-globe__ticklabel { left: 9px; transform: translateX(-100%); }
+/* the first moment starts at its tick, inside the bar */
+.tl-globe__tick:first-child .tl-globe__ticklabel { left: 5px; transform: none; }
 /* the input lies over the bands; its thumb is the needle */
 .tl-globe__range {
   position: absolute; left: 0; right: 0; bottom: -4px; width: 100%; height: 26px; margin: 0;
   background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; z-index: 1;
 }
-.tl-globe__range::-webkit-slider-runnable-track { background: transparent; height: 26px; }
-.tl-globe__range::-moz-range-track { background: transparent; height: 26px; }
-.tl-globe__range::-webkit-slider-thumb {
+.tl-globe__track .tl-globe__range::-webkit-slider-runnable-track { background: transparent; height: 26px; }
+.tl-globe__track .tl-globe__range::-moz-range-track { background: transparent; height: 26px; }
+.tl-globe__track .tl-globe__range::-webkit-slider-thumb {
   -webkit-appearance: none; width: 4px; height: 26px; border-radius: 2px;
   background: var(--tl-accent); box-shadow: 0 0 0 2px var(--tl-surface);
 }
-.tl-globe__range::-moz-range-thumb {
+.tl-globe__track .tl-globe__range::-moz-range-thumb {
   width: 4px; height: 26px; border: 0; border-radius: 2px;
   background: var(--tl-accent); box-shadow: 0 0 0 2px var(--tl-surface);
 }
 .tl-globe__range:focus-visible { outline: none; }
 .tl-globe__range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--tl-surface), 0 0 0 4px var(--tl-focus-ring, var(--tl-accent)); }
 
-.tl-globe__credit {
+.tl-globe__credit { display: none; }
+.tl-globe__credit--unused {
   position: absolute; right: var(--tl-space-7); bottom: var(--tl-space-3);
   font-family: var(--tl-font-ui); font-size: var(--tl-text-meta); color: var(--tl-ink-3);
   pointer-events: none; text-align: right;

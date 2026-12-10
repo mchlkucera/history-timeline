@@ -25,6 +25,10 @@ import { ERAS, MOMENTS, posOf, maOf, eraAt, momentNear, fmtMa, DATA_MAX } from '
 import type { GlobeEngine } from './globe/engine';
 import '../styles/globe.css';
 
+// the rail's own Play / Pause glyphs (Lab.tsx I.play / I.pause): one play button app-wide
+const PLAY_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.4v9.2a.5.5 0 0 0 .76.43l7.3-4.6a.5.5 0 0 0 0-.86l-7.3-4.6A.5.5 0 0 0 5 3.4z" fill="currentColor"/></svg>';
+const PAUSE_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="3.5" width="2.6" height="9" rx=".8" fill="currentColor"/><rect x="9.4" y="3.5" width="2.6" height="9" rx=".8" fill="currentColor"/></svg>';
+
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
   const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e;
 };
@@ -72,8 +76,9 @@ export const Globe = {
 
     // the deep-time scrubber
     const bar = el('div', 'tl-globe__bar');
-    const play = el('button', 'tl-globe__play', 'Play') as HTMLButtonElement;
-    play.type = 'button'; play.title = 'Play 4.5 billion years';
+    const play = el('button', 'tl-globe__play') as HTMLButtonElement;
+    play.type = 'button'; play.title = 'Play 4.5 billion years'; play.setAttribute('aria-label', 'Play through time');
+    play.innerHTML = PLAY_SVG;
     const track = el('div', 'tl-globe__track');
     const bands = el('div', 'tl-globe__bands');
     for (const e of ERAS) {
@@ -160,7 +165,7 @@ export const Globe = {
   startPlay() {
     if (this.pos > 0.995) this.setPos(0);
     this.playing = true;
-    if (this.ui.play) { this.ui.play.textContent = 'Pause'; this.ui.play.setAttribute('aria-pressed', 'true'); }
+    if (this.ui.play) { this.ui.play.innerHTML = PAUSE_SVG; this.ui.play.setAttribute('aria-pressed', 'true'); }
     let last = performance.now();
     const step = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -176,7 +181,7 @@ export const Globe = {
     this.playRaf = 0;
     if (!this.playing) return;
     this.playing = false;
-    if (this.ui.play) { this.ui.play.textContent = 'Play'; this.ui.play.setAttribute('aria-pressed', 'false'); }
+    if (this.ui.play) { this.ui.play.innerHTML = PLAY_SVG; this.ui.play.setAttribute('aria-pressed', 'false'); }
   },
 
   // ── the frame the shell calls ─────────────────────────────────────────────
