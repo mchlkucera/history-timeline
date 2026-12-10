@@ -46,7 +46,7 @@
    ============================================================================= */
 
 import { Layers, layerDefs } from './layers';
-import { relDir, type DirEntry } from './relations';
+import { REL, relDir, type DirEntry } from './relations';
 import { bandLabel, describe } from './subject';
 
 /* ── WHAT A MATCHER CAN READ ────────────────────────────────────────────────
@@ -213,6 +213,56 @@ export interface Hit {
   lane: string | null;    // the band it lives in, spelled the way the canvas spells it
   kind: string;           // polity | spread | belief | life | moment | episode …
   lvl: number;            // 1..5, the importance ladder — the tie-break
+  inside: number;         // how many of this query's hits folded into this row (see ONE ROW PER THING)
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   ONE ROW PER THING.
+
+   The owner (10. 12. 2026): "searching for mozart should not give me two items
+   which is mozart!" — and it gave twelve: the lifespan, then "Born in
+   Salzburg", "First compositions, age 5", "The Marriage of Figaro"… each a
+   member of the Mozart study lane, each reached only because its TAGS say
+   "mozart". They are not other answers to the word. They are HIS CONTENTS, and
+   his row is the way to them (the card, the pocket, his own row).
+
+   WHEN DOES A QUERY NAME A THING? When the thing's NAME answers it at word
+   strength or better — every token starts a word of the name (S_NAME_WORD:
+   "mozart" → Wolfgang Amadeus Mozart, "habsburg" → Habsburg Monarchy), the
+   name starts with it, or the name is it. A mention in a note or a tag is not
+   naming. A year is never naming: "1815" asks about time, not about a thing.
+
+   WHAT FOLDS INTO IT? Only its CONTENTS, and only those the query reached
+   through words filed under them rather than through their own name:
+     · the members of a person study anchored to it (the Mozart lane's band);
+     · its curated children (children.json refs — passed in by the caller,
+       which owns the pocket data);
+     · what is linked to it as `part-of` or `about` in relations.json.
+   So "magic flute" still gets its own row — the query is about the event, its
+   name says so — while "mozart" folds it into him.
+   ═══════════════════════════════════════════════════════════════════════════ */
+const CONTENT_KINDS = new Set(['part-of', 'about']);
+/** The person studies anchored to an id: the bands whose members are its life. */
+function lifeBands(id: string): Set<string> {
+  const out = new Set<string>();
+  for (const d of layerDefs()) if (d.kind === 'person' && d.anchors && d.anchors.includes(id)) out.add(d.subject);
+  return out;
+}
+/* relIndex is symmetric (it pushes both ends), so it cannot tell the part from
+   the whole. The links themselves can: `a part-of b`, `a about b` — a is in b.
+   Built once per relations load. */
+let _cKey = -1;
+const CONTENTS = new Map<string, Set<string>>();
+function linkedContents(id: string): Set<string> {
+  if (_cKey !== REL.links.length) {
+    _cKey = REL.links.length; CONTENTS.clear();
+    for (const L of REL.links) {
+      if (!L || !L.a || !L.b || L.a === L.b || !CONTENT_KINDS.has(L.kind)) continue;
+      let c = CONTENTS.get(L.b); if (!c) CONTENTS.set(L.b, c = new Set());
+      c.add(L.a);
+    }
+  }
+  return CONTENTS.get(id) || new Set();
 }
 
 /* WHAT relDir CALLS A NOTE IS SOMETIMES TAGS. The directory carries one text
@@ -245,22 +295,31 @@ function hayOf(d: DirEntry): Haystack {
  * whatever the directory happens to iterate first. Ties break alphabetically so
  * the list is stable between keystrokes rather than shuffling under the cursor.
  */
-export function searchCorpus(query: string, cap: number): { hits: Hit[]; total: number } {
-  if (!parseQ(query)) return { hits: [], total: 0 };
+export function searchCorpus(
+  query: string, cap: number,
+  /** The curated children of an id (pocket.ts owns them; search.ts cannot import
+   *  it without a cycle through timeline.ts). Optional: without it only person
+   *  studies and relations fold. */
+  kidsOf?: (id: string) => Iterable<string>,
+): { hits: Hit[]; total: number } {
+  const pq = parseQ(query);
+  if (!pq) return { hits: [], total: 0 };
 
-  const scored: { h: Hit; s: number }[] = [];
+  const scored: { h: Hit; s: number; band: string | null }[] = [];
   for (const [id, d] of relDir) {
     const s = queryMatch(hayOf(d), query);
     if (!s) continue;
     const sub = describe(id);
     scored.push({
       s,
+      band: sub ? sub.band : null,
       h: {
         id, name: d.name || '', start: d.start, end: d.end,
         cat: sub ? sub.cat : 'power',
         lane: sub ? bandLabel(sub) : null,
         kind: sub ? sub.type : d.kind,
         lvl: sub ? sub.lvl : 3,
+        inside: 0,
       },
     });
   }
@@ -277,12 +336,39 @@ export function searchCorpus(query: string, cap: number): { hits: Hit[]; total: 
      the survivor is the better-ranked of the pair (the polity, which carries
      the map and cube joins, over the bare event). */
   const seen = new Set<string>();
-  const hits: Hit[] = [];
-  let total = 0;
+  const kept: typeof scored = [];
   for (const x of scored) {
     const k = x.h.name.toLowerCase();
     if (seen.has(k)) continue;
     seen.add(k);
+    kept.push(x);
+  }
+
+  /* ONE ROW PER THING, the fold (see the block above Hit). The leads are the
+     hits whose NAME answers the query; each is asked for its contents once, and
+     a later hit that only a tag or a note brought in, and that is one of those
+     contents, becomes a count on its lead instead of a row of its own. */
+  type Lead = { h: Hit; s: number };
+  const owner = new Map<string, Lead>();         // folded id → the row it goes into
+  const bandOwner = new Map<string, Lead>();     // a life study's band → its person
+  if (pq.year === null) {
+    for (const x of kept) {
+      // A NAME MATCH THAT IS ITSELF SOMEBODY'S CONTENTS IS NOT A LEAD: walking in
+      // rank order, the first thing named claims its parts before they can.
+      if (x.s < S_NAME_WORD || owner.has(x.h.id) || (x.band && bandOwner.has(x.band))) continue;
+      const L: Lead = { h: x.h, s: x.s };
+      for (const b of lifeBands(x.h.id)) if (!bandOwner.has(b)) bandOwner.set(b, L);
+      for (const c of linkedContents(x.h.id)) if (!owner.has(c)) owner.set(c, L);
+      if (kidsOf) for (const c of kidsOf(x.h.id)) if (!owner.has(c)) owner.set(c, L);
+    }
+  }
+  const hits: Hit[] = [];
+  let total = 0;
+  for (const x of kept) {
+    // It folds when it is the named thing's part AND the query did not name it
+    // more strongly than its whole ("magic flute" names the event, not Mozart).
+    const lead = owner.get(x.h.id) || (x.band ? bandOwner.get(x.band) : undefined);
+    if (lead && lead.h !== x.h && x.s <= lead.s) { lead.h.inside++; continue; }
     total++;
     if (hits.length < cap) hits.push(x.h);
   }
@@ -377,6 +463,11 @@ export function searchLayers(query: string, cap: number): LayerHit[] {
   const scored: { h: LayerHit; tier: number }[] = [];
   for (const d of layerDefs()) {
     if (!d.n) continue;                                     // nothing to draw — not an answer
+    // A PERSON STUDY IS NOT A LANE TO OFFER. "Mozart · add as a lane" was the
+    // second Mozart in a list that should hold one (the owner, 10. 12. 2026).
+    // The study stays in the data model for saved boards; in search it is the
+    // person's row, whose context menu offers "on its own row" instead.
+    if (d.kind === 'person') continue;
     const name = d.name.toLowerCase();
     let tier = -1;
     if (name === q) tier = 0;
