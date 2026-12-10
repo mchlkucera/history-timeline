@@ -1058,3 +1058,36 @@
   .tl-selcard { padding-left: 16px; padding-right: 16px; }
   .tl-selcard__open { height: 36px; }
 }
+
+/* ── ROUND 3 · EXPAND — the card's primary act ───────────────────────────────
+   Full width, 36px, a quiet accent tint with accent words: the one control on
+   the card that changes the board in place. "Expand · 8 dynasties · 6 rulers ·
+   8 events"; open, it says Collapse, the chevron turns and it reads pressed. */
+.tl-selcard .tl-selcard__inside {
+  width: 100%;
+  height: 36px;
+  margin: 0;
+  padding: 0 12px 0 10px;
+  gap: 6px;
+  border: var(--tl-border) solid color-mix(in oklab, var(--tl-accent) 22%, transparent);
+  border-radius: var(--tl-radius-control);
+  background: color-mix(in oklab, var(--tl-accent) 8%, var(--tl-surface));
+  color: color-mix(in oklab, var(--tl-accent) 60%, var(--tl-ink-2));
+  font-size: var(--tl-text-body);
+}
+.tl-selcard .tl-selcard__inside:hover {
+  background: color-mix(in oklab, var(--tl-accent) 13%, var(--tl-surface));
+  border-color: color-mix(in oklab, var(--tl-accent) 35%, transparent);
+}
+.tl-selcard .tl-selcard__inside:focus-visible { outline: 2px solid var(--tl-accent); outline-offset: 1px; }
+.tl-selcard .tl-selcard__inside-k { font-weight: var(--tl-w-semi); color: var(--tl-accent); }
+.tl-selcard .tl-selcard__inside-k::after { content: " ·"; font-weight: var(--tl-w-regular, 400); opacity: .6; }
+.tl-selcard .tl-selcard__inside-i { width: 16px; height: 16px; color: var(--tl-accent); }
+.tl-selcard .tl-selcard__inside:hover .tl-selcard__inside-i { color: var(--tl-accent); }
+.tl-selcard .tl-selcard__inside[aria-expanded="true"] {
+  background: color-mix(in oklab, var(--tl-accent) 16%, var(--tl-surface));
+  border-color: color-mix(in oklab, var(--tl-accent) 40%, transparent);
+  box-shadow: inset 0 1px 2px color-mix(in oklab, var(--tl-accent) 18%, transparent);
+}
+.tl-selcard .tl-selcard__inside[aria-expanded="true"] .tl-selcard__inside-i { transform: rotate(180deg); color: var(--tl-accent); }
+.tl-selcard .tl-selcard__inside-v { font-size: var(--tl-text-meta); }
