@@ -1787,15 +1787,16 @@ export const TL = {
       }
       /* §6 ROUND 2 · THE HEADER ROW. The open pocket's block, the first time a
          live band draws it, is lifted onto a row of its own right under the row
-         it packed into; every later row moves one index down. Its demand goes
-         to that row while the pocket is open and back to its own row once it
-         folds, so the two rows trade height at one rate and the block glides
-         — down into its header when it opens, back up as it closes. */
+         it packed into; every later row moves one index down. The header row
+         grows while the pocket is open and closes once it folds, and the block
+         stands on its bottom edge — so it glides down one row as it opens and
+         back up as it closes. */
       if (this.pocket && !this._hd.has(this.pocket) && !dying && !isGrp && !def.hidden) {
         const pv = vis.find(v => v.it.id === this.pocket);
-        const taken = [...this._hd.values()].some(h => h.lane === laneId && pv && h.r === pv.it.row);
-        if (pv && !taken && !this._pkAt.has(this.pocket) && kidsOf(this.pocket)) {
-          const before = this.splitsIn(laneId).filter(x => x.r < pv.it.row).length;
+        // another block's header row may still be folding on this very row: the
+        // new one goes in under it (splitsIn keeps insertion order on a tie)
+        if (pv && !this._pkAt.has(this.pocket) && kidsOf(this.pocket)) {
+          const before = this.splitsIn(laneId).filter(x => x.r <= pv.it.row).length;
           this._hd.set(this.pocket, { lane: laneId, r: pv.it.row });
           this.spliceRow(laneId, pv.it.row + 1 + before, true);
         }
@@ -1811,9 +1812,12 @@ export const TL = {
           const h = hdOf.get(v.it.id);
           const own = nr(v.it.row);
           if (h !== undefined) { v.row = h; v.head = true; } else v.row = own;
-          // open → the header row asks; folding → its own row asks again
-          const ask = h !== undefined && v.it.id === this.pocket ? h : own;
-          if (wants[i] > gRaw[ask]) gRaw[ask] = wants[i];
+          // open → the header row asks; folding → its own row asks again. Its
+          // own row KEEPS asking while it is open, so the block always moves
+          // exactly one row down and its header never lands on the band's top
+          // edge, where the panel writes the lane's name
+          if (wants[i] > gRaw[own]) gRaw[own] = wants[i];
+          if (h !== undefined && v.it.id === this.pocket && wants[i] > gRaw[h]) gRaw[h] = wants[i];
           if (v.isMatch || v.it.id === sel) spare[v.row] = true;
         });
       }
@@ -3415,20 +3419,49 @@ export const TL = {
         const [col] = varyColor(catColor(it.cat, T), it.id, isLight);
         const x0 = p ? v.x0 + (Math.min(v.x0, p.geom.x0) - v.x0) * k : v.x0;
         const x1 = p ? v.x1 + (Math.max(v.x1, Math.min(cw + 8, p.geom.x1)) - v.x1) * k : v.x1;
-        paintPocketShell(ctx, T, col, x0, Math.max(x0 + 2, x1), yT, hBar, body, k, a, it.id === sel || v.isMatch && !!q);
-        // the title, at the left — inside the head while it has room, else just past it
+        // selected and open: a 1px ACCENT ring round the whole object (the
+        // closed bar's 1.6px ink ring would make it the heaviest thing on screen)
+        const ring = it.id === sel ? T.accent : v.isMatch && q ? T.accent2 : null;
+        paintPocketShell(ctx, T, col, x0, Math.max(x0 + 2, x1), yT, hBar, body, k, a, ring);
+        // THE HEADER: the title keeps to the left, sticky at the plot's edge.
+        // Closed it is the bar's own label; open, a 6px colour dot, the title at
+        // 13/600 in ink and the dates at 12 in ink-3, on no fill at all — the
+        // two cross-fade as the object opens.
         const gl = POCKET_GLYPH ? 18 : 0;
-        const tx = Math.max(x0, G) + 8, room = Math.min(x1, cw - 4) - 8 - gl - tx;
-        ctx.font = inF;
-        let txt = '', inside = true;
-        if (room >= 36) txt = ellipsize(ctx, it.name, room, inF);
-        else { inside = false; txt = ellipsize(ctx, it.name, Math.max(0, cw - 8 - (x1 + 7)), uiF); }
-        if (txt) {
-          ctx.globalAlpha = Math.min(1, a + 0.2);
-          if (inside) { ctx.fillStyle = inkFor(col, T.panel, a, a, T.ink, T.panel); ctx.fillText(txt, tx, yC + 3.5); }
-          else { ctx.font = uiF; ctx.fillStyle = T.ink; ctx.fillText(txt, x1 + 7, yC + 4); }
-          ctx.globalAlpha = 1;
+        const xl = Math.max(x0, G) + 8, xr = Math.min(x1, cw - 4) - 8 - gl;
+        const kt = clamp((k - 0.3) / 0.4, 0, 1);
+        if (kt < 1) {                                   // the closed bar's label
+          ctx.font = inF;
+          const room = xr - xl;
+          const txt = room >= 36 ? ellipsize(ctx, it.name, room, inF) : '';
+          if (txt) {
+            ctx.globalAlpha = Math.min(1, a + 0.2) * (1 - kt);
+            ctx.fillStyle = inkFor(col, T.panel, a, a, T.ink, T.panel); ctx.fillText(txt, xl, yC + 3.5);
+          }
         }
+        if (kt > 0) {                                   // the open object's header
+          const fT = fontUI(13, 600), fD = fontUI(12);
+          const tx = xl + 11, room = xr - tx;
+          ctx.globalAlpha = kt * Math.max(a, 0.6);
+          if (room >= 30) {
+            ctx.fillStyle = col;
+            ctx.beginPath(); ctx.arc(xl + 3, yC, 3, 0, Math.PI * 2); ctx.fill();
+            const name = ellipsize(ctx, it.name, room, fT);
+            ctx.font = fT; ctx.fillStyle = T.ink; ctx.fillText(name, tx, yC + 4.5);
+            const nw = ctx.measureText(name).width;
+            const dates = pocketYears(it.start, it.end, fmtY);
+            ctx.font = fD;
+            const dw = ctx.measureText(dates).width;
+            if (name === it.name && nw + 8 + dw <= room) {
+              ctx.font = fD; ctx.fillStyle = T.ink3; ctx.fillText(dates, tx + nw + 8, yC + 4.5);
+            }
+          } else {
+            // too narrow for a header: the name runs on just past the object
+            const t2 = ellipsize(ctx, it.name, Math.max(0, cw - 8 - (x1 + 7)), uiF);
+            ctx.font = uiF; ctx.fillStyle = T.ink; if (t2) ctx.fillText(t2, x1 + 7, yC + 4);
+          }
+        }
+        ctx.globalAlpha = 1;
         this.boxes.push({
           x: x0 - 2, y: yT - 2, w: x1 - x0 + 4, h: hBar + 4,
           kind: 'spread', id: it.id, it, band: L.label, isMatch: v.isMatch, row: v.row,
@@ -3436,7 +3469,7 @@ export const TL = {
         if (POCKET_GLYPH) {
           const cx = Math.min(x1, cw - 16) - 10;
           if (cx > G + 6) {
-            const hb = paintGlyph(ctx, inkFor(col, T.panel, a, a, T.ink, T.panel), cx, yC, this.pocket === it.id, 0.7 * a);
+            const hb = paintGlyph(ctx, kt > 0.5 ? T.ink2 : inkFor(col, T.panel, a, a, T.ink, T.panel), cx, yC, this.pocket === it.id, 0.7 * a);
             this.boxes.push({ ...hb, kind: 'chev', id: it.id, it, band: L.label, isMatch: true });
           }
         }
@@ -3453,7 +3486,7 @@ export const TL = {
         const yBar = rowTop + slot / 2 + hBar / 2;
         const body = (rowTop + slot - yBar) + p.h;
         paintPocketShell(ctx, T, catColor(p.cat, T), p.geom.x0, Math.min(cw + 8, p.geom.x1), yBar, 0, body,
-          clamp(p.h / Math.max(1, p.geom.h), 0, 1), 1, false);
+          clamp(p.h / Math.max(1, p.geom.h), 0, 1), 1, null);
         paintPocket(ctx, T, p.geom, p.cat, yBar, body, G, cw, sel, this.boxes);
       }
 

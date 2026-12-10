@@ -27,11 +27,24 @@ let bound = false;
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
-/** "Rulers" → "9 rulers", "Eras" (1) → "1 era", "Dynasties" (1) → "1 dynasty". */
+/* WHAT A GROUP'S ITEMS ARE CALLED, one and many. children.json names a group
+   by its heading ("Career", "Spans", "Travels"), which is not always a count
+   noun — "6 career", "1 span" and "3 travels" were the result. Known headings
+   get a reader's word; anything else is lower-cased and pluralised plainly. */
+const NOUNS: Record<string, [string, string]> = {
+  career: ['career stage', 'career stages'],
+  spans: ['period', 'periods'],
+  travels: ['journey', 'journeys'],
+  eras: ['era', 'eras'],
+  dynasties: ['dynasty', 'dynasties'],
+};
 function counted(n: string, c: number): string {
-  let w = n.trim().toLowerCase();
-  if (c === 1) w = w.endsWith('ies') ? w.slice(0, -3) + 'y' : w.endsWith('s') ? w.slice(0, -1) : w;
-  return `${c} ${w}`;
+  const key = n.trim().toLowerCase();
+  const known = NOUNS[key];
+  if (known) return `${c} ${known[c === 1 ? 0 : 1]}`;
+  const many = key.endsWith('s') ? key : key.endsWith('y') ? key.slice(0, -1) + 'ies' : key + 's';
+  const one = many.endsWith('ies') ? many.slice(0, -3) + 'y' : many.slice(0, -1);
+  return `${c} ${c === 1 ? one : many}`;
 }
 
 /** The Timeline plugs itself in (timeline.ts init). */

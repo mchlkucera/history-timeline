@@ -370,39 +370,42 @@ export function paintPocket(ctx: CanvasRenderingContext2D, T: Tokens, P: PocketG
 }
 
 /**
- * §6 ROUND 2 · ONE OBJECT. The owner: "keep it very high design standard" —
- * so the open block and its pocket read as ONE thing: one rounded outline
- * (radius 10 when open), one colour family, no double borders. The block's
- * own bar is the head (`hHead` tall from `yHead`, solid, at `a`); the pocket
- * is the body under it, a ~8% tint of the same colour. `k` is how open it is
- * (0..1): the corners round from the bar's 3px to 10 and the outline comes
- * up with it, so a fold ends on the plain bar it started from. `ring` is the
- * selection, in ink, round the whole object. hHead 0 = a body only.
+ * §6 ROUND 2 · ONE OBJECT, AND A LIGHT ONE. The owner, on the first pass's
+ * solid indigo header: "this is still unmodern or not good enough visual
+ * hierarchy". So the open block and its pocket are one LIGHT CONTAINER: the
+ * sheet's ground, the block's colour at 7% over it, a 1px border of that colour
+ * at ~35%, radius 10 — lighter than a closed bar, never heavier. The block is
+ * its header row (`hHead` tall from `yHead`): no fill behind the title once it
+ * is open; timeline.ts writes the title, the dot and the dates on it.
+ * `k` is how open it is (0..1): the closed bar's solid fill fades out as the
+ * container comes in and the corners round from 3px to 10, so opening and
+ * folding both start and end on the plain bar. `ring` is the selection's (or
+ * a search hit's) colour: a 1px ring round the whole object. hHead 0 = a body
+ * only (a pocket whose block could not take a header row).
  */
 export function paintPocketShell(ctx: CanvasRenderingContext2D, T: Tokens, col: string,
-  x0: number, x1: number, yHead: number, hHead: number, hBody: number, k: number, a: number, ring: boolean) {
+  x0: number, x1: number, yHead: number, hHead: number, hBody: number, k: number, a: number, ring: string | null) {
   const w = x1 - x0, h = hHead + Math.max(0, hBody);
   if (w < 1 || h < 0.5) return;
   const r = Math.max(0, Math.min(3 + 7 * k, w / 2, h / 2));
   const rr = hHead > 0 ? r : [0, 0, r, r];
   ctx.save();
   ctx.beginPath(); ctx.roundRect(x0, yHead, w, h, rr);
-  ctx.globalAlpha = 1;
-  // the body is SOLID: the sheet's own ground, then the tint — a hatched
-  // temporary lane or a gridline never shows through the object
-  if (hBody > 0.5) {
-    ctx.fillStyle = T.panel; ctx.fill();
-    ctx.fillStyle = withA(col, 0.08 * Math.max(a, 0.5)); ctx.fill();
-  }
-  if (hHead > 0) {
+  // SOLID UNDER THE TINT: a hatched temporary lane or a gridline never shows
+  // through the object
+  ctx.globalAlpha = 1; ctx.fillStyle = T.panel; ctx.fill();
+  ctx.fillStyle = withA(col, 0.07 * Math.max(a, 0.5)); ctx.fill();
+  const solid = a * Math.pow(1 - k, 1.6);              // the closed bar, fading out
+  if (hHead > 0 && solid > 0.01) {
     ctx.save(); ctx.clip();
-    ctx.globalAlpha = a; ctx.fillStyle = col;
+    ctx.globalAlpha = solid; ctx.fillStyle = col;
     ctx.fillRect(x0, yHead, w, hHead);
     ctx.restore();
   }
   ctx.beginPath(); ctx.roundRect(x0 + 0.5, yHead + 0.5, w - 1, h - 1, rr);
-  if (ring) { ctx.globalAlpha = 1; ctx.strokeStyle = T.ink; ctx.lineWidth = 1.6; ctx.stroke(); }
-  else if (k > 0.01) { ctx.globalAlpha = k * a; ctx.strokeStyle = withA(col, 0.34); ctx.lineWidth = 1; ctx.stroke(); }
+  ctx.lineWidth = 1;
+  if (ring) { ctx.globalAlpha = 1; ctx.strokeStyle = ring; ctx.stroke(); }
+  else if (k > 0.01) { ctx.globalAlpha = Math.min(1, k * 1.5) * Math.max(a, 0.5); ctx.strokeStyle = withA(col, 0.35); ctx.stroke(); }
   ctx.restore();
 }
 

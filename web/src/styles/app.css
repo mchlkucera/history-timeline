@@ -242,21 +242,21 @@
 
 /* ── §6 · THE CARD'S "INSIDE" ROW (inside.ts) — the expansion, in the window.
    The owner: "I think expansion can be not on the timeline itself but maybe in
-   the window instead". One control in the system's default look (the search
-   field's): 28px, 13px sans, a hairline, the surface-2 fill, radius 6, a 14px
-   chevron that turns when the pocket is open. Sentence case, no caps. */
+   the window instead". SPEC-2 D.4: full width, NO BORDER AT REST, the surface-2
+   fill on hover is the affordance; "Inside" at 600 in ink, the counts in ink-3,
+   the chevron on the right, turned when the pocket is open. The row bleeds 8px
+   past the card's text column so its words line up with the description above
+   while the hover fill still has air round them. */
 .tl-selcard__inside {
   appearance: none; display: flex; align-items: center; gap: 6px;
-  width: 100%; height: 28px; margin: 0; padding: 0 6px 0 10px;
-  font: 400 13px/1.35 var(--tl-font-ui); text-align: left; color: var(--tl-ink-2);
-  background: var(--tl-surface-2); border: 1px solid var(--tl-rule); border-radius: 6px;
+  width: calc(100% + 16px); height: 28px; margin: 0 -8px; padding: 0 6px 0 8px;
+  font: 400 13px/1.35 var(--tl-font-ui); text-align: left; color: var(--tl-ink-3);
+  background: transparent; border: 0; border-radius: 6px;
   cursor: pointer;
-  transition: background-color var(--tl-dur-fast, 120ms) var(--tl-ease, ease),
-    border-color var(--tl-dur-fast, 120ms) var(--tl-ease, ease);
+  transition: background-color var(--tl-dur-fast, 120ms) var(--tl-ease, ease);
 }
-.tl-selcard__inside:hover { border-color: var(--tl-rule-strong); color: var(--tl-ink); }
-.tl-selcard__inside:focus-visible { outline: 2px solid var(--tl-ink-3); outline-offset: 1px; }
-.tl-selcard__inside[aria-expanded="true"] { border-color: var(--tl-rule-strong); color: var(--tl-ink); }
+.tl-selcard__inside:hover { background: var(--tl-surface-2); }
+.tl-selcard__inside:focus-visible { outline: 2px solid var(--tl-ink-3); outline-offset: -2px; }
 .tl-selcard__inside-k { flex: none; font-weight: 600; color: var(--tl-ink); }
 .tl-selcard__inside-v {
   flex: 1; min-width: 0; font-variant-numeric: tabular-nums;
@@ -267,7 +267,7 @@
   transition: transform var(--tl-dur-fast, 120ms) var(--tl-ease, ease);
 }
 .tl-selcard__inside:hover .tl-selcard__inside-i { color: var(--tl-ink); }
-.tl-selcard__inside[aria-expanded="true"] .tl-selcard__inside-i { transform: rotate(180deg); color: var(--tl-ink); }
+.tl-selcard__inside[aria-expanded="true"] .tl-selcard__inside-i { transform: rotate(180deg); color: var(--tl-ink-2); }
 @media (prefers-reduced-motion: reduce) {
   .tl-selcard__inside, .tl-selcard__inside-i { transition: none; }
 }
