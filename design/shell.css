@@ -2148,6 +2148,30 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
 .tl-subview__chev svg { display: block; width: 100%; height: 100%; }
 .tl-subview[aria-expanded="true"] .tl-subview__chev { transform: rotate(180deg); }
 
+/* ── Panels: a title and its content, no inner boxes ───────────────────────── */
+.tl-panel__hd { border-bottom-color: transparent; height: 30px; }
+.tl-panel__bd { padding-top: 0; }
+.tl-label { color: var(--tl-ink-3); font-weight: var(--tl-w-medium); }
+.tl-group + .tl-group, .tl-field-group + .tl-group { border-top: 0; padding-top: 2px; }
+.tl-disc { border-top: 0; padding-top: 0; }
+/* buttons in a panel are subtle; the one primary action keeps its ink */
+.tl-panel :is(.tl-btn:not(.tl-btn--primary), .btn:not(.hero)) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--tl-ink-2);
+  padding: 0 8px;
+}
+.tl-panel :is(.tl-btn:not(.tl-btn--primary), .btn:not(.hero)):hover { background: var(--tl-hover); color: var(--tl-ink); }
+.tl-panel .tl-transport { gap: 0; }
+.tl-panel :is(.chip, .tl-chip) { border-color: transparent; }
+.tl-panel :is(.chip.on, .tl-chip[aria-pressed="true"]) { background: var(--tl-surface-3); border-color: transparent; }
+/* every segmented control is the switcher's sunken track with a raised thumb */
+.tl-seg { border: 0; box-shadow: inset 0 1px 1px rgba(18, 24, 26, .05); }
+.tl-seg__item[aria-pressed="true"], .tl-seg__item[aria-checked="true"],
+.tl-menu__theme .tl-seg__item[aria-checked="true"] {
+  box-shadow: 0 0 0 var(--tl-border) var(--tl-rule-soft), 0 1px 2px rgba(18, 24, 26, .10);
+}
+
 /* ONE TYPE LADDER: nothing changes size, family or weight on hover or
    selection ("i dont like the font change", Michal, 10. 12. 2026) — the
    thumb, the fill and the ink carry the state. */

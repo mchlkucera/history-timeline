@@ -1164,6 +1164,7 @@ export default function Lab() {
   // wiring closure reads the ref, so it can never be holding a stale copy.
   const goToRef = useRef<((id: string) => void) | null>(null);
   const showTlRef = useRef<((id: string) => void) | null>(null);
+  const flashRef = useRef<((lane: string) => void) | null>(null);
 
   const meta = VIEWS[view];
   // A HIDDEN view (Concepts, and a deep link to Connections or the Cube) is
@@ -1407,6 +1408,8 @@ export default function Lab() {
           // observer below turns the new window into the new moment, once, in
           // one place.
           showOnTimeline: (id) => { showTlRef.current?.(id); },
+          // the card's context line: land on the subject, then light its lane
+          showLane: (id, lane) => { showTlRef.current?.(id); flashRef.current?.(lane); },
           goTo: (id) => { goToRef.current?.(id); },
           // AT THE CURRENT GLOBAL YEAR — syncToYear moves the map to the nearest
           // snapshot without writing TimeStore back, so the rail keeps reading
@@ -2592,6 +2595,7 @@ export default function Lab() {
     });
   }, [landingFor]);
   useEffect(() => { goToRef.current = goHere; }, [goHere]);
+  useEffect(() => { flashRef.current = (lane: string) => flashLayer(lane, false); }, [flashLayer]);
 
   /* ── "ALL N →" IS THE SAME LIST, SO IT IS THE SAME GESTURE ─────────────────
      The card shows the top four connections; "All 23 →" opens the docked
