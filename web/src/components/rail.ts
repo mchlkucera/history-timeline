@@ -50,7 +50,7 @@ export const SNAPSHOTS = [
   -3000, -1000, -323, 1, 400, 800, 1000, 1279, 1492, 1600, 1715, 1783, 1815, 1880, 1914, 1938, 1960, 1994,
 ];
 
-/** "1776" / "3000" — the numeral alone, NO thousands separator (a year is not a
- *  quantity); the era caption carries BCE/CE. */
-export const railNum = (y: number) => String(Math.abs(Math.round(y)));
-export const railEraOf = (y: number) => (y < 0 ? 'BCE' : 'CE');
+/** The caption under a live readout that map.ts / population.ts paint with fmtY
+ *  ("1783", "1000 BCE", "500"): it says only what fmtY leaves unsaid, so the
+ *  pair reads as shared.ts fmtYear ("500 CE") and never "1000 BCE / BCE". */
+export const ceOf = (y: number) => (y >= 1 && y < 1000 ? 'CE' : '');

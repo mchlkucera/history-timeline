@@ -23,7 +23,7 @@
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  catColor, clampDomain, fmtBig, fmtSpan, fmtY, hideTip, initData, onAtlas, setGotoTab, setLanes, SelStore,
+  catColor, clampDomain, fmtBig, fmtRange, fmtSpan, fmtY, fmtYear, hideTip, initData, onAtlas, setGotoTab, setLanes, SelStore,
   TimeStore, tokens, warmAtlas, YMAX, YMIN, YREF,
   type Datasets,
 } from '@/render/shared';
@@ -46,7 +46,7 @@ import { searchCorpus, searchLayers, queryMatch, setSearchAliases, yearOf, type 
 import { Layers, layerDef, lanesOf, pickLane, planReveal, reveal, type RevealPlan } from '@/render/layers';
 import { kidsOf } from '@/render/pocket';
 import { describe, perspectiveSpan, setPolityAliases, type Subject } from '@/render/subject';
-import { railPos, railYear, railNum, railEraOf, SNAPSHOTS } from './rail';
+import { railPos, railYear, ceOf, SNAPSHOTS } from './rail';
 import { ViewNotes, VIEW_NOTES, Welcome, type WelcomeState } from './Onboarding';
 import { AnchoredMenu } from './TopMenu';
 
@@ -1823,7 +1823,7 @@ export default function Lab() {
       if (span) span.hidden = true;
       if (index) index.hidden = true;
       if (line) line.hidden = true;
-      txt('railYear', '3000 BCE → 1994'); txt('railEra', 'the block’s third axis');
+      txt('railYear', fmtRange(-3000, 1994)); txt('railEra', 'the block’s third axis');
       return;
     }
     if (index) index.hidden = false;
@@ -1841,21 +1841,21 @@ export default function Lab() {
         const shot = WorldMap.year();
         // BEFORE HISTORY the numeral is millions of years and the caption says
         // so: "300" over "million years ago". The snapshot only earns a mention
-        // when it is not the moment — fmtY/fmtMapYear, not railNum, because
+        // when it is not the moment — fmtY/fmtMapYear, not the bare numeral, because
         // the era decides the meaning there ("1 BCE" is not "1").
         const dp = deepParts(year);
-        const eraWord = dp ? dp[1] : railEraOf(year);
+        const eraWord = dp ? dp[1] : ceOf(year);
         // by STEP before history: the moment and its snapshot are never the
         // same number to the year there, and "million years ago · map of 250
         // million years ago" repeats itself
         const same = dp ? WorldMap.nearest(year) === WorldMap.ix : shot === year;
-        era = same ? eraWord : `${eraWord} · map of ${fmtMapYear(shot)}`;
+        era = same ? eraWord : [eraWord, `map of ${fmtMapYear(shot)}`].filter(Boolean).join(' · ');
       } else if (v === 'pop') {
         year = Pop.year();
-        era = railEraOf(year);
+        era = ceOf(year);
       } else {
         year = Horizon.year;
-        era = `${railEraOf(year)} · standing still`;
+        era = 'standing still';
       }
       const pct = rp(year);
       setIndex(pct);
@@ -1863,7 +1863,7 @@ export default function Lab() {
       // before history the flag carries the deep numeral ("300 million years
       // ago" reads "300 Ma"); the Map's stub gives the index a place there
       const deepHere = v === 'map' && !!deepParts(year);
-      if (flag) flag.textContent = deepHere ? fmtBig(year) : railNum(year);
+      if (flag) flag.textContent = deepHere ? fmtBig(year) : fmtYear(year);
       // an era name shows only where its band is wide enough to hold it
       if (v === 'map' && scale.dataset.bw !== String(scale.offsetWidth)) {
         scale.dataset.bw = String(scale.offsetWidth);
@@ -1875,7 +1875,7 @@ export default function Lab() {
         const roomy = scale.offsetWidth * DEEP_RAIL / 100 >= 170;
         scale.querySelectorAll<HTMLElement>('[data-deeplab]').forEach(l => { l.style.visibility = roomy ? '' : 'hidden'; });
       }
-      if (v !== 'map' && v !== 'pop') { txt('railYear', railNum(year)); txt('railEra', era); }
+      if (v !== 'map' && v !== 'pop') { txt('railYear', fmtYear(year)); txt('railEra', era); }
       else { txt(v === 'map' ? 'mapEra' : 'popEra', era); }
       stops.forEach(s => { s.dataset.here = String((v === 'map' || !deepHere) && Math.abs(rp(+s.dataset.year!) - pct) < 0.35); });
       if (v === 'horizon' && generic && document.activeElement !== generic) generic.value = String(Math.round(pct * 10));
@@ -1915,8 +1915,8 @@ export default function Lab() {
     if (span) { span.hidden = false; span.style.left = a + '%'; span.style.width = Math.max(0.4, b - a) + '%'; }
     stops.forEach(s => s.dataset.here = 'false');
     const flag = document.getElementById('railFlag');
-    if (flag) flag.textContent = fmtBig(at);
-    txt('railYear', `${fmtBig(d0)} – ${fmtBig(d1)}`);
+    if (flag) flag.textContent = fmtYear(at);
+    txt('railYear', fmtRange(d0, d1, { ongoing: false }));
     // The era word is gone from this caption: the range above carries BCE/CE on
     // each end already, and the one it used to print was the CENTRE's — the very
     // year this pass exists to stop reporting. What is left is the fact the
@@ -4753,17 +4753,18 @@ export default function Lab() {
             {view === 'map'
               ? <>
                 <span className="tl-scale__label tl-scale__label--start" data-edge>1 Ga</span>
-                <span className="tl-scale__label" style={{ left: DEEP_RAIL + '%' }}>3000 BCE</span>
+                <span className="tl-scale__label" style={{ left: DEEP_RAIL + '%' }}>{fmtYear(-3000, 'axis')}</span>
               </>
-              : <span className="tl-scale__label tl-scale__label--start" data-edge>3000 BCE</span>}
-            {([[-1000, '1000 BCE', true], [1, '1 CE', false], [500, '500', true], [1000, '1000', true],
-            [1500, '1500', true], [1800, '1800', false], [1900, '1900', true]] as [number, string, boolean][])
+              : <span className="tl-scale__label tl-scale__label--start" data-edge>{fmtYear(-3000, 'axis')}</span>}
+            {([[-1000, true], [1, false], [500, true], [1000, true],
+            [1500, true], [1800, false], [1900, true]] as [number, boolean][])
+              .map(([y, minor]) => [y, fmtYear(y, 'axis'), minor] as [number, string, boolean])
               .filter(([y]) => view !== 'map' || y > -1000)
               .map(([y, lab, minor]) => (
                 <span key={lab} className="tl-scale__label" style={{ left: posFor(view)(y) + '%' }}
                   {...(minor ? { 'data-minor': true } : {})}>{lab}</span>
               ))}
-            <span className="tl-scale__label tl-scale__label--end" data-edge>2000</span>
+            <span className="tl-scale__label tl-scale__label--end" data-edge>{fmtYear(2000, 'axis')}</span>
 
             <div className="tl-scale__ticks" aria-hidden="true" />
             <div className="tl-scale__ticks tl-scale__ticks--major" aria-hidden="true" />
