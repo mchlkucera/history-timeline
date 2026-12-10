@@ -1578,6 +1578,9 @@ export default function Lab() {
               WorldMap.syncToYear(year);
               TimeStore.set((WorldMap as any).year(), 'map');
               WorldMap.render();
+              // the card's jump is not the reader moving time on the map: the
+              // timeline does not chase it on the way back
+              tlSeenYear = TimeStore.year;
             } else {
               WorldMap.syncToYear(TimeStore.year);
             }
@@ -1909,7 +1912,9 @@ export default function Lab() {
     // with its own _holdYear, and calling both would be two courtesies arguing.
     // Arriving on a map that stands in deep time closes a polity's card the
     // same way stepping into it does (WorldMap.dropMapSelection).
-    if (ready) { renderTab(view); arriveAtMoment(view, spanHome.current[view]); syncRail(); if (view === 'map' && WorldMap.deep()) WorldMap.dropMapSelection(); SelCard.setView(view); }
+    // (a selection is never dropped by a view switch, not even onto a map in
+    // deep time: the map clears it only when IT steps into deep time)
+    if (ready) { renderTab(view); arriveAtMoment(view, spanHome.current[view]); syncRail(); SelCard.setView(view); }
   }, [view, ready, syncRail, writeUrl]);
 
   // Selecting something else closes the full list again — the dock is a place
