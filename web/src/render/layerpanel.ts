@@ -337,8 +337,9 @@ export const LayerPanel = {
       const nm = el('div', 'tl-lname tl-lname--group'); nm.textContent = g.name; nm.dataset.a = 'gdrag';
       if (isFold) gh.title = `${g.name}: ${folded.map(shortName).join(' · ')} — click to open`;
       const ct = el('div', 'tl-lcnt'); ct.textContent = String(g.kids.length);
-      const x = el('button', 'tl-lx', '×') as HTMLButtonElement;
+      const x = el('button', 'tl-lx tl-licon') as HTMLButtonElement;
       x.type = 'button'; x.dataset.a = 'ungroup'; x.title = 'Ungroup — the layers stay, the group goes';
+      x.innerHTML = ICON_X; x.setAttribute('aria-label', 'Ungroup ' + g.name);
       gh.append(chev, nm, ct, x);
       host.append(gh);
       this.rows.push({ el: gh, key: 'g:' + g.id, type: 'group', g });
@@ -401,10 +402,11 @@ export const LayerPanel = {
     let prev: string | null | undefined;
     rows.forEach((r, i) => {
       const d = layerDef(r.key); if (!d) return;
-      const p = laneParts(d.name);
+      // a lane for now stands alone, so it keeps its whole name ("Europe · Science")
+      const p = r.el.classList.contains('tl-lrow--temp') ? { group: null, lane: d.name } : laneParts(d.name);
       const nm = r.el.querySelector('.tl-lname') as HTMLElement | null;
       const first = p.group === null || p.group !== prev;
-      const nx = rows[i + 1] ? layerDef(rows[i + 1].key) : null;
+      const nx = rows[i + 1] && !rows[i + 1].el.classList.contains('tl-lrow--temp') ? layerDef(rows[i + 1].key) : null;
       const cont = p.group !== null && !!nx && laneParts(nx.name).group === p.group;
       r.el.classList.toggle('tl-lrow--b', p.group !== null);
       r.el.classList.toggle('is-first', p.group !== null && first);
@@ -433,24 +435,36 @@ export const LayerPanel = {
     dot.style.background = d.si === null ? 'var(--tl-ink-3)' : `var(--s${d.si + 1})`;
     const nm = el('div', 'tl-lname'); nm.textContent = d.name; nm.dataset.a = 'drag';
     nm.title = d.name + ' — drag to reorder';
-    const lv = el('button', 'tl-ldetail') as HTMLButtonElement;
+    /* QUIET ICON BUTTONS, NOT BOXED WORDS. The owner (10. 12. 2026) on the
+       lane row's boxed "detail" chip and its ×: "these are horrible design".
+       The two controls are 24px icons with no border and no fill at rest,
+       shown on the row's hover or focus (on touch: always, at reduced weight),
+       and the words live in their names and tooltips. */
+    const lv = el('button', 'tl-ldetail tl-licon') as HTMLButtonElement;
     lv.type = 'button'; lv.dataset.a = 'detail';
-    // IN WORDS, NOT A SETTING'S VALUE. A bare mono "normal" appearing on hover
-    // read as a status code; "detail" says what the button is about.
-    lv.textContent = DIAL_WORDS[Layers.detail(id)];
-    lv.title = `How much of this layer to show (now: ${DETAIL_WORDS[Layers.detail(id)]}) — click to choose`;
-    const x = el('button', 'tl-lx', '×') as HTMLButtonElement;
+    lv.innerHTML = ICON_DETAIL;
+    lv.title = `How much of this lane to show (now: ${DETAIL_WORDS[Layers.detail(id)]}) — click to choose`;
+    lv.setAttribute('aria-label', `${DIAL_WORDS[Layers.detail(id)]} — ${d.name}`);
+    const x = el('button', 'tl-lx tl-licon') as HTMLButtonElement;
     x.type = 'button'; x.dataset.a = 'remove'; x.title = 'Remove — it goes back to the library';
+    x.innerHTML = ICON_X; x.setAttribute('aria-label', 'Remove ' + d.name);
     if (Layers.tempOf(id)) {
-      // A TEMPORARY LANE answers with Keep and ✕, on the name's own line.
+      /* A TEMPORARY LANE CARRIES ITS OWN MESSAGE. The landing toast that used
+         to say "Opened Music for now" is gone, so the row says it, on one line
+         and in full view from the moment of the landing: "Music · for now",
+         then a quiet Keep and a ✕. */
       r.classList.add('tl-lrow--temp');
       nm.title = d.name + ' — opened for now. Keep it, or ✕ to let it go';
+      const fn = el('span', 'tl-lfor', '· for now');
       const keep = el('button', 'tl-ltemp', 'Keep') as HTMLButtonElement;
       keep.type = 'button'; keep.dataset.a = 'keep'; keep.title = 'Keep this lane on your board';
-      const no = el('button', 'tl-ltemp tl-ltemp--x', '✕') as HTMLButtonElement;
+      const no = el('button', 'tl-ltemp--x tl-licon') as HTMLButtonElement;
       no.type = 'button'; no.dataset.a = 'dismiss'; no.title = 'Dismiss — the board goes back to what it was';
+      no.innerHTML = ICON_X;
       no.setAttribute('aria-label', 'Dismiss ' + d.name);
-      r.append(dot, nm, keep, no);
+      // the three travel together: when the name is long they wrap as one line
+      const bar = el('span', 'tl-ltempbar'); bar.append(fn, keep, no);
+      r.append(dot, nm, bar);
     } else r.append(dot, nm, lv, x);
     host.append(r);
     this.rows.push({ el: r, key: id, type: 'layer' });
@@ -706,6 +720,10 @@ export const LayerPanel = {
 
 /** The detail dial's own label, said as a phrase. */
 const DIAL_WORDS: readonly string[] = ['less detail', 'detail', 'more detail'];
+const svgI = (d: string) => `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">${d}</svg>`;
+/** three sliders: how much of the lane to show */
+const ICON_DETAIL = svgI('<path d="M3 4.5h10M3 8h10M3 11.5h10"/><circle cx="6" cy="4.5" r="1.6" fill="currentColor" stroke="none"/><circle cx="10.5" cy="8" r="1.6" fill="currentColor" stroke="none"/><circle cx="7.5" cy="11.5" r="1.6" fill="currentColor" stroke="none"/>');
+const ICON_X = svgI('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>');
 
 // ── opening and folding a group ─────────────────────────────────────────────
 /** The selection does not outlive the only lane that was drawing it — the

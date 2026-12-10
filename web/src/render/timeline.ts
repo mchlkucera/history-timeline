@@ -924,6 +924,20 @@ export const TL = {
     this._pkReveal = this.pocket;
     this.ease(); this.paint();
   },
+  /** SPEC-2 F · LAND AN ENTITY WITH ITS CONTENTS OPEN — search's "with his
+   *  life, on its own row". Today's landing (home lane, selected, card open),
+   *  and the block's pocket opens the moment the block is drawn (a temporary
+   *  lane may still be arriving; it waits up to 4 s). Returns false, and lands
+   *  plainly, when the thing has no contents. */
+  _pkWant: null as null | { id: string; at: number },
+  landWithPocket(id: string): boolean {
+    const w = SelCard.wiring;
+    if (!kidsOf(id)) { if (w) w.showOnTimeline(id); return false; }
+    this._pkWant = { id, at: performance.now() };
+    if (w) w.showOnTimeline(id);
+    this.paint();
+    return true;
+  },
   /** Header rows in lane `lane`, ascending by permanent row. */
   splitsIn(lane: string) {
     const out: { id: string; r: number }[] = [];
@@ -2028,10 +2042,10 @@ export const TL = {
     // share a region prefix are one group (no nesting in the data model)
     for (let i = 0; i < drafts.length; i++) {
       const L = drafts[i].L;
-      if (L.isGroupHead || L.grp || L.dying) continue;
+      if (L.isGroupHead || L.grp || L.dying || L.temp) continue;   // a lane for now stands alone
       const g = laneParts(L.label).group;
       const prev = i > 0 ? drafts[i - 1].L : null, next = i + 1 < drafts.length ? drafts[i + 1].L : null;
-      const same = (o: LaneLayout | null) => !!o && !o.isGroupHead && !o.grp && !o.dying && g !== null && laneParts(o.label).group === g;
+      const same = (o: LaneLayout | null) => !!o && !o.isGroupHead && !o.grp && !o.dying && !o.temp && g !== null && laneParts(o.label).group === g;
       L.gFirst = g !== null && !same(prev);
       L.gCont = same(next);
     }
@@ -3261,10 +3275,10 @@ export const TL = {
         ctx.globalAlpha = hs;
         ctx.fillStyle = L.si === null ? T.ink2 : T.s[L.si];
         // one dot per GROUP, none per lane
-        if (!laneParts(L.label).group || L.gFirst) { ctx.beginPath(); ctx.arc(10, L.top + 13 * g2, 4 * g2, 0, 7); ctx.fill(); }
+        if (!laneParts(L.label).group || L.gFirst || L.temp) { ctx.beginPath(); ctx.arc(10, L.top + 13 * g2, 4 * g2, 0, 7); ctx.fill(); }
         // the phone's tags: the group in 600 ink, the lane after it in ink-3 —
         // the region is said once per group, not on every lane
-        const pp = laneParts(L.label);
+        const pp = L.temp ? { group: null, lane: L.label } : laneParts(L.label);
         let tx = 20;
         ctx.textAlign = 'left';
         if (!pp.group || L.gFirst) {
@@ -3745,7 +3759,17 @@ export const TL = {
     // then stops. this.render(), never this.paint(): the vertical projection has its
     // own layout and must not be dragged through 60 repaints for a band it does not
     // draw. A canvas with no width paints nothing, so a hidden tab parks the loop.
-    if (lay.anim) { if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = 0; this.render(); }); }
+    // a landing waiting to open its pocket (landWithPocket) keeps the frames coming
+    let want = false;
+    const pw = this._pkWant;
+    if (pw) {
+      if (performance.now() - pw.at > 4000) this._pkWant = null;
+      else if (this.markBox(pw.id)) {
+        this._pkWant = null;
+        if (this.pocket !== pw.id) requestAnimationFrame(() => { if (this.pocket !== pw.id) this.togglePocket(pw.id); });
+      } else want = true;
+    }
+    if (lay.anim || want) { if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = 0; this.render(); }); }
     else if (this._raf) { cancelAnimationFrame(this._raf); this._raf = 0; }
   },
 
