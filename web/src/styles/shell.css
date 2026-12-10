@@ -606,6 +606,11 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   pointer-events: none;
   z-index: var(--tl-z-index);
 }
+/* THE NEEDLE STAYS IN THE RAIL (audit 10 Dec, N23 / D10). This 22px stub stood
+   on the stage above the rail, so it poked into the map and, on Deep time
+   (no rail), stood alone under the globe's own scrubber. The rail's own index
+   (.tl-index) already marks the moment; the stub is not drawn. */
+.tl-app .tl-index-line { display: none; }
 .tl-index-line--full {
   top: 0;
   height: auto;
