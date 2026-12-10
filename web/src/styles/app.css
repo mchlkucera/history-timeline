@@ -664,8 +664,9 @@ body.tl-dragging { cursor: grabbing; }
    Verify with: getComputedStyle(document.body).fontFamily                    */
 :root {
   --tl-font-ui:   var(--font-tl-sans), "Helvetica Neue", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --tl-font-mono: var(--font-tl-mono), ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
-  --tl-font-mark: var(--font-tl-mark), "Iowan Old Style", Charter, Georgia, serif;
+  /* one family: mono and the mark are the sans (tokens.css, round 2) */
+  --tl-font-mono: var(--tl-font-ui);
+  --tl-font-mark: var(--tl-font-ui);
 }
 
 /* ── The ten views ────────────────────────────────────────────────────────────
@@ -1053,7 +1054,6 @@ body.tl-dragging { cursor: grabbing; }
 .tl-scale[data-inert="true"] { cursor: default; }
 .tl-timerail__year[data-legend="true"] .tl-year {
   font-size: var(--tl-text-md);
-  letter-spacing: var(--tl-track-xs);
   color: var(--tl-ink-2);
 }
 
@@ -1173,7 +1173,7 @@ body.tl-dragging { cursor: grabbing; }
 /* The dates are the disambiguator — two "Alexandria"s are told apart by them —
    so they are quiet but never dropped. */
 .tl-sugg__meta {
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xs);
   font-variant-numeric: tabular-nums;
   color: var(--tl-ink-3);
@@ -1202,10 +1202,8 @@ body.tl-dragging { cursor: grabbing; }
    in the arrow-key order. */
 .tl-sugg__group {
   padding: var(--tl-space-3) var(--tl-space-3) var(--tl-space-2);
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xs);
-  letter-spacing: var(--tl-track-caps);
-  text-transform: uppercase;
   color: var(--tl-ink-3);
 }
 .tl-sugg__group:not(:first-child) {
@@ -1384,13 +1382,13 @@ body.tl-dragging { cursor: grabbing; }
 /* --tl-chip-h is the chip height AS A NUMBER anything else can do arithmetic
    with. #cubeChain's well has to end on a row boundary, and it cannot if the
    only place the height exists is a literal inside a media query. */
-.tl-panel__bd { --tl-chip-h: var(--tl-ctl-sm); --tl-chip-gap: var(--tl-space-3); }
+.tl-panel__bd { --tl-chip-h: 24px; --tl-chip-gap: 4px; }
 
 @media (max-height: 820px) {
   .tl-panel__bd {
     gap: var(--tl-space-3);
     padding: var(--tl-space-4) var(--tl-space-5);
-    --tl-chip-h: 25px;
+    --tl-chip-h: 24px;
     --tl-chip-gap: var(--tl-space-2);
   }
   .tl-panel__bd .tl-field-group { gap: var(--tl-space-2); }
@@ -1522,7 +1520,7 @@ body.tl-dragging { cursor: grabbing; }
 }
 .tl-cube-readout[hidden] { display: none; }
 .tl-cube-readout__y {
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xl);
   font-weight: var(--tl-w-semi);
   letter-spacing: var(--tl-track-num);
@@ -1533,8 +1531,6 @@ body.tl-dragging { cursor: grabbing; }
 .tl-cube-readout__s {
   font-family: var(--tl-font-ui);
   font-size: var(--tl-text-2xs);
-  letter-spacing: var(--tl-track-caps);
-  text-transform: uppercase;
   color: var(--tl-ink-3);
 }
 
@@ -1560,7 +1556,7 @@ body.tl-dragging { cursor: grabbing; }
    because every one of them is a measurement. */
 .tl-label__v {
   float: right;
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xs);
   font-variant-numeric: tabular-nums;
   letter-spacing: var(--tl-track-0);
@@ -1634,7 +1630,7 @@ body.tl-dragging { cursor: grabbing; }
 /* The frame meter, flush right in the Reading panel's header. A measurement,
    so mono; tabular figures so the numbers do not jitter at 60 Hz. */
 .tl-cube-stats {
-  font-family: var(--tl-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tl-text-2xs);
   font-variant-numeric: tabular-nums;
   color: var(--tl-ink-3);
@@ -1844,49 +1840,19 @@ body.tl-dragging { cursor: grabbing; }
    so width is moot there; and control HEIGHTS only shrink under a fine pointer
    — on a finger the tap floor tokens.css sets (36/32) still wins, because a
    22px chip is a smaller panel for a mouse and a missed press for a thumb. */
+/* ROUND 2: the panels keep the one system — 12/13px type, 28px controls, the
+   32px header — and get their compactness from width and rhythm instead of
+   from a private, smaller type scale (which is what made them read as a
+   second design language). */
 @media (min-width: 760px) {
-  :root { --tl-panel-w: 196px; }
-  .tl-col > .tl-panel {
-    --tl-text-2xs: 9px;
-    --tl-text-xs: 10px;
-    --tl-text-sm: 11px;
-    --tl-text-base: 12px;
-    --tl-text-prose: 12px;
-    --tl-group-pad: var(--tl-space-4);
-  }
-  .tl-col > .tl-panel .tl-panel__hd {
-    height: 24px;
-    gap: var(--tl-space-3);
-    padding: 0 var(--tl-space-1) 0 var(--tl-space-4);
-  }
-  .tl-col > .tl-panel .tl-panel__bd {
-    gap: var(--tl-space-4);
-    padding: var(--tl-space-4);
-  }
-  .tl-col > .tl-panel .caption { line-height: 1.4; }
-  .tl-col > .tl-panel :is(.chip, .tl-chip) { padding: 0 var(--tl-space-3); gap: var(--tl-space-2); }
+  :root { --tl-panel-w: 216px; }
+  .tl-col > .tl-panel { --tl-group-pad: 10px; }
+  .tl-col > .tl-panel .caption { line-height: var(--tl-lh-prose); }
   .tl-col > .tl-panel :is(.chip, .tl-chip) .dot { width: 6px; height: 6px; }
-  .tl-col > .tl-panel :is(.btn, .tl-btn) { padding: 0 var(--tl-space-4); gap: var(--tl-space-2); }
-  .tl-col > .tl-panel .tl-btn svg { width: 11px; height: 11px; }
-  /* flow.ts writes the region chips' "only" tag with an inline 7px inset; the
-     chip around it just lost 2px a side, so the tag gives up the same. */
-  .tl-col > .tl-panel .chip .only { padding-left: 5px !important; }
 }
 @media (min-width: 760px) and (max-width: 1023px) {
-  :root { --tl-panel-w: 172px; }
+  :root { --tl-panel-w: 192px; }
 }
-@media (min-width: 760px) and (pointer: fine) {
-  .tl-col > .tl-panel { --tl-ctl: 26px; --tl-ctl-sm: 22px; }
-}
-/* The short-viewport density step (§ Responsive, max-height 820) writes its chip
-   and button heights as LITERALS — 25px and 28px — which would now be taller
-   than the compact defaults above. Restated one notch below them, so a short
-   screen is never the one place the panels grow back. */
 @media (min-width: 760px) and (max-height: 820px) and (pointer: fine) {
-  .tl-col > .tl-panel .tl-panel__bd {
-    --tl-chip-h: 20px;
-    gap: var(--tl-space-3);
-    padding: var(--tl-space-3) var(--tl-space-4);
-  }
-  .tl-col > .tl-panel .tl-panel__bd :is(.btn, .tl-btn) { height: 22px; }
+  .tl-col > .tl-panel .tl-panel__bd { --tl-chip-h: 24px; gap: 8px; padding: 8px 10px; }
 }

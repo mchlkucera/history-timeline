@@ -1000,6 +1000,9 @@ function frameSettled(a: number, b: number) {
 
 interface UrlState { v: ViewId | null; y: number | null; s: number | null }
 
+const subNever = () => () => {};
+const readDebug = () => new URLSearchParams(location.search).has('debug');
+
 function readUrl(): UrlState {
   const none: UrlState = { v: null, y: null, s: null };
   if (typeof location === 'undefined') return none;
@@ -1155,6 +1158,9 @@ export default function Lab() {
   // the server), and an effect clears it once localStorage has been consulted.
   const seen = useRef<Set<string>>(new Set());
   const narrow = useSyncExternalStore(subNarrow, () => matchMedia(NARROW).matches, () => false);
+  /* ?debug=1 shows the internal and experimental doors (round 2: "some look
+     like a demo features"). Read once; a URL flag never changes under a page. */
+  const debug = useSyncExternalStore(subNever, readDebug, () => false);
   const collapsed = collapsedBy ?? narrow;
   const readCollapsed = readCollapsedBy ?? narrow;
   const viewRef = useRef<ViewId>(view);
@@ -1635,16 +1641,18 @@ export default function Lab() {
         // which happens exactly when a card sent you here off-snapshot.
         year = TimeStore.year;
         const shot = (WorldMap as any).year();
+        // Round 2: no "4/18" counter and no caps ATLAS — the era, and the map's
+        // own year only when it differs from yours.
         era = shot === year
-          ? `${railEraOf(year)} · ${WorldMap.ix + 1}/18`
+          ? railEraOf(year)
           // fmtY, not railNum: railNum drops the era, so the 1 BCE snapshot
           // came out as a bare "ATLAS 1" — indistinguishable from 1 CE, which
           // is the one place on this line where the era actually decides the
           // meaning.
-          : `${railEraOf(year)} · ATLAS ${fmtY(shot)} · ${WorldMap.ix + 1}/18`;
+          : `${railEraOf(year)} · map of ${fmtY(shot)}`;
       } else if (v === 'pop') {
         year = Pop.year();
-        era = `${railEraOf(year)} · slice ${Math.round(Pop.ix) + 1}/${Math.max(1, Pop.slices().length)}`;
+        era = railEraOf(year);
       } else {
         year = Horizon.year;
         era = `${railEraOf(year)} · standing still`;
@@ -3203,7 +3211,7 @@ export default function Lab() {
      every view. Collapsed, .tl-panel keeps its glass, its rule and its shadow
      and shrinks to that header, which is the same "the thing is here, folded
      into a chip" shape the layers switch takes when its column is away. */
-  const hd = (title: string, extra?: React.ReactNode) => {
+  const hd = (title: string, extra?: React.ReactNode, help?: string) => {
     const reading = title === 'Reading';
     const off = reading ? readCollapsed : collapsed;
     const set = reading ? setReadCollapsedBy : setCollapsedBy;
@@ -3211,7 +3219,13 @@ export default function Lab() {
       <div className="tl-panel__hd">
         <span className="tl-panel__title">{title}</span>
         {extra}
-        <button className="tl-iconbtn" style={{ width: 20, height: 20 }}
+        {/* The help sentence that used to sit under the controls, repeating
+            them, is a "?" with a tooltip now (round 2). */}
+        {help && (
+          <span className="tl-iconbtn tl-panel__help" role="img" tabIndex={0}
+            aria-label={help} title={help}>{I.help}</span>
+        )}
+        <button className="tl-iconbtn"
           aria-label={`${off ? 'Show' : 'Hide'} ${title.toLowerCase()}`} aria-expanded={!off}
           onClick={() => set(!off)}>
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"
@@ -3268,10 +3282,12 @@ export default function Lab() {
     what?: React.ReactNode;
     /** the one-line "scroll to zoom" register, always last */
     note?: React.ReactNode;
+    /** how to drive the view — a "?" tooltip in the header, not a sentence */
+    help?: string;
   }) => (
     <aside {...panel('br', views, 'Controls')}>
       <div className="tl-panel__grip" aria-hidden="true" />
-      {hd('Controls')}
+      {hd('Controls', undefined, g.help)}
       <div className="tl-panel__bd">
         {g.where && <div className="tl-group" data-g="where">{g.where}</div>}
         {g.how && <div className="tl-group" data-g="how">{g.how}</div>}
@@ -3314,18 +3330,22 @@ export default function Lab() {
             </button>
             <div className="tl-menu" id="markMenu" role="menu"
               aria-labelledby="markBtn" hidden={!markOpen}>
-              <button type="button" role="menuitem" className="tl-menu__item"
-                aria-current={view === 'concepts' || undefined}
-                onClick={() => { setMarkOpen(false); leaveSearch('concepts'); }}>
-                Concepts, rated
-              </button>
+              {debug && (
+                <>
+                  <button type="button" role="menuitem" className="tl-menu__item"
+                    aria-current={view === 'concepts' || undefined}
+                    onClick={() => { setMarkOpen(false); leaveSearch('concepts'); }}>
+                    Concepts, rated
+                  </button>
+                  <div className="tl-menu__sep" role="separator" />
+                </>
+              )}
               {/* THE THEME, MOVED HERE FROM THE RAIL. "Make light/dark mode
                   selection more hidden somehow." A three-way row rather than a
                   cycling item, because a menu you opened on purpose can show
                   all three answers at once and say which one is on; picking one
                   leaves the menu open so the page can be judged under it. The
                   T key still cycles for anyone who never opens this. */}
-              <div className="tl-menu__sep" role="separator" />
               <div className="tl-menu__theme" role="group" aria-label="Theme" title="Theme — T cycles">
                 <span className="tl-menu__label" aria-hidden="true">Theme</span>
                 <span className="tl-seg">
@@ -3722,7 +3742,7 @@ export default function Lab() {
                  the masthead, and its contents are the layer board — a whole
                  instrument in its own column, which a duplicate filter row in
                  this panel could only disagree with. */
-              note: <p className="note">Scroll to zoom · drag to pan · click anything to select it.</p>,
+              help: 'Scroll to zoom · drag to pan · click anything to select it',
             })}
             {/* map */}
             {ctrlPanel(['map'], {
@@ -3739,7 +3759,7 @@ export default function Lab() {
                     onPrev={() => step(-1)} onNext={() => step(1)} />
                 </>
               ),
-              note: <p className="note">Scroll to zoom · drag to pan · click any territory to select it.</p>,
+              help: 'Scroll to zoom · drag to pan · click any territory to select it',
             })}
             {/* pop */}
             {/* HABITATION'S THREE SETTINGS CAME IN OFF THE STREET.
@@ -4291,7 +4311,7 @@ export default function Lab() {
             data-range={String(meta.rail === 'span')}>
             <div data-railcell="year-map" data-on={String(yearCell === 'map')}>
               <span className="tl-year" id="yearLabel">1783</span>
-              <span className="tl-year__era" id="mapEra">CE · 12/18</span>
+              <span className="tl-year__era" id="mapEra">CE</span>
             </div>
             <div data-railcell="year-pop" data-on={String(yearCell === 'pop')}>
               <span className="tl-year" id="popYear">1700</span>

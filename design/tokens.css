@@ -10,7 +10,7 @@
 
    <link rel="preconnect" href="https://fonts.googleapis.com">
    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Sans:wght@400;500;600;700&family=Instrument+Serif&display=swap">
+   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap">
    ---------------------------------------------------------------------------
 
    THEME STRUCTURE — three blocks, in this order, no exceptions:
@@ -143,30 +143,43 @@
 
   /* ── Typography ────────────────────────────────────────────────────────── */
   --tl-font-ui:    "Instrument Sans", "Helvetica Neue", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --tl-font-mono:  "IBM Plex Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
-  --tl-font-mark:  "Instrument Serif", "Iowan Old Style", Charter, Georgia, "Times New Roman", serif;
+  /* ONE FAMILY (round 2, Dec 2026). "There is mix of different fonts, some look
+     like a demo features, mono donts, caps fonts" — so mono and the serif mark
+     are aliases of the sans now. Numbers that must align use
+     font-variant-numeric: tabular-nums, not a second face. The canvas reads
+     these same tokens through fontStacks() in render/shared.ts. */
+  --tl-font-mono:  var(--tl-font-ui);
+  --tl-font-mark:  var(--tl-font-ui);
 
-  --tl-text-2xs:   10px;
-  --tl-text-xs:    11px;
-  --tl-text-sm:    12px;
-  --tl-text-base:  13px;
-  --tl-text-md:    15px;
-  --tl-text-lg:    18px;
-  --tl-text-xl:    24px;
-  --tl-text-2xl:   32px;
-  --tl-text-3xl:   44px;
-  --tl-text-prose: 14px;
+  /* FOUR SIZES, condensed. meta 12 · body/controls 13 · titles 15 · the one
+     strong number 18. The old step names stay as aliases so nothing breaks. */
+  --tl-text-meta:  12px;
+  --tl-text-body:  13px;
+  --tl-text-title: 15px;
+  --tl-text-num:   18px;
+
+  --tl-text-2xs:   var(--tl-text-meta);
+  --tl-text-xs:    var(--tl-text-meta);
+  --tl-text-sm:    var(--tl-text-meta);
+  --tl-text-base:  var(--tl-text-body);
+  --tl-text-prose: var(--tl-text-body);
+  --tl-text-md:    var(--tl-text-title);
+  --tl-text-lg:    var(--tl-text-title);
+  --tl-text-xl:    var(--tl-text-num);
+  --tl-text-2xl:   var(--tl-text-num);
+  --tl-text-3xl:   var(--tl-text-num);
 
   --tl-lh-tight:   1.2;
-  --tl-lh-ui:      1.45;
-  --tl-lh-prose:   1.6;
+  --tl-lh-ui:      1.35;
+  --tl-lh-prose:   1.45;
   --tl-lh-flat:    1.05;
 
-  --tl-track-caps: 0.08em;    /* uppercase micro-labels */
-  --tl-track-xs:   0.02em;
+  /* No caps labels anywhere: hierarchy is weight and ink, never tracking. */
+  --tl-track-caps: 0em;
+  --tl-track-xs:   0em;
   --tl-track-0:    0em;
   --tl-track-tight:-0.01em;
-  --tl-track-num:  -0.03em;   /* the big year readout   */
+  --tl-track-num:  -0.01em;
 
   --tl-w-regular:  400;
   --tl-w-medium:   500;
@@ -190,18 +203,26 @@
   --tl-space-11:  48px;
   --tl-space-12:  64px;
 
-  /* ── Radius — machined, not pill ───────────────────────────────────────── */
-  --tl-radius-xs:   3px;   /* inputs, chips        */
-  --tl-radius-sm:   4px;   /* buttons              */
-  --tl-radius-md:   6px;   /* panels               */
-  --tl-radius-lg:   8px;   /* popovers, tooltips   */
-  --tl-radius-sheet:12px;  /* mobile sheet, top corners only */
-  --tl-radius-full: 999px; /* status dots ONLY     */
+  /* ── Radius — three, one per kind ──────────────────────────────────────── */
+  --tl-radius-control: 6px;   /* buttons, fields, chips, icon buttons, seg   */
+  --tl-radius-panel:  10px;   /* panels, menus, popovers, tooltips           */
+  --tl-radius-card:   14px;   /* the selection card and the bottom sheet     */
+  --tl-radius-xs:    var(--tl-radius-control);
+  --tl-radius-sm:    var(--tl-radius-control);
+  --tl-radius-md:    var(--tl-radius-panel);
+  --tl-radius-lg:    var(--tl-radius-panel);
+  --tl-radius-sheet: var(--tl-radius-card);
+  --tl-radius-full: 999px; /* the grab handle and status dots ONLY */
 
   /* ── Elevation — only things that genuinely float ──────────────────────── */
-  --tl-shadow-panel: 0 1px 2px rgba(18, 24, 26, 0.05), 0 8px 24px -10px rgba(18, 24, 26, 0.20);
-  --tl-shadow-pop:   0 2px 4px rgba(18, 24, 26, 0.06), 0 16px 40px -12px rgba(18, 24, 26, 0.28);
+  /* ONE small shadow for everything that floats in the chrome (panels, menus,
+     popovers, tooltips); the card keeps its own lift. */
+  --tl-shadow-panel: 0 1px 2px rgba(18, 24, 26, 0.06), 0 6px 18px -8px rgba(18, 24, 26, 0.18);
+  --tl-shadow-pop:   var(--tl-shadow-panel);
   --tl-shadow-sheet: 0 -2px 24px -8px rgba(18, 24, 26, 0.22);
+  /* the selection card: three soft layers — contact, near, far — so it reads
+     lifted without a hard edge (feat/select, Dec 2026) */
+  --tl-shadow-card:  0 0 0 1px rgba(18, 24, 26, 0.04), 0 2px 6px -1px rgba(18, 24, 26, 0.07), 0 18px 44px -14px rgba(18, 24, 26, 0.26);
   --tl-shadow-none:  none;
 
   /* ── Layout ────────────────────────────────────────────────────────────── */
@@ -211,9 +232,10 @@
   --tl-panel-w:     264px;
   --tl-gutter:      12px;
   --tl-ctl-sm:      28px;
-  --tl-ctl:         32px;
-  --tl-tap:         32px;   /* raised to 36px on coarse pointers */
+  --tl-ctl:         28px;   /* every control: the search field's height */
+  --tl-tap:         28px;   /* raised to 36px on coarse pointers */
   --tl-border:      1px;
+  --tl-hairline:    var(--tl-border) solid var(--tl-rule);   /* the one border */
   --tl-scale-base:  16px;   /* height of the ruled baseline above the rail floor */
 
   /* Runtime inputs — set by the app, not by the palette.
@@ -299,9 +321,10 @@
     --tl-coast:        rgba(222, 230, 228, 0.26);
 
 
-    --tl-shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.5), 0 10px 28px -10px rgba(0, 0, 0, 0.7);
-    --tl-shadow-pop:   0 2px 6px rgba(0, 0, 0, 0.55), 0 20px 48px -14px rgba(0, 0, 0, 0.8);
+    --tl-shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.45), 0 8px 22px -8px rgba(0, 0, 0, 0.6);
+    --tl-shadow-pop:   var(--tl-shadow-panel);
     --tl-shadow-sheet: 0 -2px 28px -8px rgba(0, 0, 0, 0.7);
+    --tl-shadow-card:  0 0 0 1px rgba(0, 0, 0, 0.35), 0 2px 8px -1px rgba(0, 0, 0, 0.45), 0 22px 52px -14px rgba(0, 0, 0, 0.75);
   }
 }
 
@@ -358,9 +381,10 @@
   --tl-coast:        rgba(222, 230, 228, 0.26);
 
 
-  --tl-shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.5), 0 10px 28px -10px rgba(0, 0, 0, 0.7);
-  --tl-shadow-pop:   0 2px 6px rgba(0, 0, 0, 0.55), 0 20px 48px -14px rgba(0, 0, 0, 0.8);
+  --tl-shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.45), 0 8px 22px -8px rgba(0, 0, 0, 0.6);
+  --tl-shadow-pop:   var(--tl-shadow-panel);
   --tl-shadow-sheet: 0 -2px 28px -8px rgba(0, 0, 0, 0.7);
+  --tl-shadow-card:  0 0 0 1px rgba(0, 0, 0, 0.35), 0 2px 8px -1px rgba(0, 0, 0, 0.45), 0 22px 52px -14px rgba(0, 0, 0, 0.75);
 }
 
 /* ── Touch targets follow the pointer, not the width ─────────────────────── */

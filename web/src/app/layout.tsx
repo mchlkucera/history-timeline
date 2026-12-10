@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Instrument_Sans, IBM_Plex_Mono, Instrument_Serif } from 'next/font/google';
+import { Instrument_Sans } from 'next/font/google';
 
 // Import order matters and is exactly this:
 import '../styles/tokens.css';   // Survey tokens — must be first
@@ -8,8 +8,8 @@ import '../styles/app.css';      // the app's own classes (.tl-view, .tl-canvasb
 import './globals.css';          // the compat layer for the renderers — must be last
 
 const sans = Instrument_Sans({ subsets: ['latin'], display: 'swap', variable: '--font-tl-sans' });
-const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500', '600'], display: 'swap', variable: '--font-tl-mono' });
-const mark = Instrument_Serif({ subsets: ['latin'], weight: '400', display: 'swap', variable: '--font-tl-mark' });
+// One family. IBM Plex Mono and Instrument Serif are gone (round 2): mono and
+// the mark are aliases of the sans in tokens.css / app.css.
 
 export const metadata: Metadata = {
   title: 'Timeline — a visual atlas of history',
@@ -41,7 +41,7 @@ const THEME_BOOT = `try{var t=localStorage.getItem('tl-theme');if(t==='dark'||t=
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${sans.variable} ${mono.variable} ${mark.variable}`}>
+    <html lang="en" suppressHydrationWarning className={sans.variable}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
       </head>
