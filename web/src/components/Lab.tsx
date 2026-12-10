@@ -120,6 +120,9 @@ const MODE_ORDER: Record<string, ViewId[]> = {
   'g-map': ['map', 'pop', 'horizon', 'globe'],
   'g-flow': ['flow', 'braid', 'ideology'],
 };
+// The views that carry a Reading (a caption a renderer writes); it lives in the
+// year rail's right cell now, so the rail reserves that cell only for these.
+const READ_VIEWS: ViewId[] = ['map', 'pop', 'horizon', 'flow', 'braid', 'ideology', 'conn', 'cube'];
 const MP = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 const MODE_ICON: Partial<Record<ViewId, React.ReactNode>> = {
   zoom: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h7M5 8h8.5M3.5 11.5h6" {...MP} /></svg>,
@@ -514,10 +517,6 @@ const rerenderAll = () => {
 // effect: that keeps the server snapshot honest (false) and lets React settle
 // the real value during hydration instead of cascading an extra render.
 const NARROW = '(max-width: 759px)';
-const subNarrow = (cb: () => void) => {
-  const m = matchMedia(NARROW); m.addEventListener('change', cb);
-  return () => m.removeEventListener('change', cb);
-};
 
 /* ── THEME: SYSTEM → DARK → LIGHT, AND NO BUTTON IN THE RAIL ─────────────────
    "Make light/dark mode selection more hidden somehow." The moon used to stand
@@ -1124,6 +1123,12 @@ const I = {
   close: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>,
   plus: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" /></svg>,
   minus: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3.5 8h9" /></svg>,
+  // ROUND 3 · G — the rail's view controls are icons: reset, and play/pause
+  // (both glyphs drawn; aria-pressed picks one in CSS, so the renderers that
+  // own the toggle never have to touch the markup)
+  reset: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3.2 6.2A5 5 0 1 1 3 9.5" /><path d="M2.8 2.8v3.6h3.6" /></svg>,
+  play: <svg className="tl-play__on" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.4v9.2a.5.5 0 0 0 .76.43l7.3-4.6a.5.5 0 0 0 0-.86l-7.3-4.6A.5.5 0 0 0 5 3.4z" fill="currentColor" /></svg>,
+  pause: <svg className="tl-play__off" viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="3.5" width="2.6" height="9" rx=".8" fill="currentColor" /><rect x="9.4" y="3.5" width="2.6" height="9" rx=".8" fill="currentColor" /></svg>,
   // The wordmark's one affordance. 1.5 rather than the 1.3 the mark's own glyph
   // uses, because it is drawn at 9px and a 1.3 stroke disappears there — and it
   // is painted --tl-ink-3 by shell.css, a step quieter than the word it follows,
@@ -1142,7 +1147,12 @@ const I = {
    supplies either a handler or the id its own renderer already binds. First
    child of WHERE YOU ARE, on every view that has one. */
 function ResetBtn(o: { id?: string; dataV?: string; title: string; onClick?: () => void }) {
-  return <button className="btn" id={o.id} data-v={o.dataV} title={o.title} onClick={o.onClick}>Reset view</button>;
+  // ROUND 3 · G: an icon in the year rail now; the act is in the label, the
+  // view's own sense of "home" in the tooltip.
+  return (
+    <button type="button" className="tl-iconbtn" id={o.id} data-v={o.dataV} aria-label="Reset view"
+      title={`Reset view — ${o.title}`} onClick={o.onClick}>{I.reset}</button>
+  );
 }
 
 /* ONE TRANSPORT, THREE VIEWS. Map's play, Habitation's play and the Cube's play
@@ -1173,8 +1183,11 @@ function Transport(o: {
       <button className="tl-iconbtn" id={o.prevId} data-a={o.data ? 'prev' : undefined}
         aria-label={`Previous ${o.unit}`} title={`Previous  ${o.data ? '[' : '←'}`}
         onClick={o.onPrev}>{I.prev}</button>
-      <button className="btn" id={o.playId} data-a={o.data ? 'play' : undefined}
-        aria-label="Play through time" aria-pressed="false">Play</button>
+      {o.data
+        ? <button className="btn" id={o.playId} data-a="play"
+            aria-label="Play through time" aria-pressed="false">Play</button>
+        : <button type="button" className="tl-iconbtn tl-play" id={o.playId}
+            aria-label="Play through time" title="Play / pause" aria-pressed="false">{I.play}{I.pause}</button>}
       <button className="tl-iconbtn" id={o.nextId} data-a={o.data ? 'next' : undefined}
         aria-label={`Next ${o.unit}`} title={`Next  ${o.data ? ']' : '→'}`}
         onClick={o.onNext}>{I.next}</button>
@@ -1257,12 +1270,14 @@ export default function Lab() {
   // markup ships with the dot on (correct for a first visit, and identical on
   // the server), and an effect clears it once localStorage has been consulted.
   const seen = useRef<Set<string>>(new Set());
-  const narrow = useSyncExternalStore(subNarrow, () => matchMedia(NARROW).matches, () => false);
   /* ?debug=1 shows the internal and experimental doors (round 2: "some look
      like a demo features"). Read once; a URL flag never changes under a page. */
   const debug = useSyncExternalStore(subNever, readDebug, () => false);
-  const collapsed = collapsedBy ?? narrow;
-  const readCollapsed = readCollapsedBy ?? narrow;
+  // ROUND 3 · G: the Controls panel is a sheet you open from the rail's View
+  // options at every width now, so "nobody has said" means closed.
+  const collapsed = collapsedBy ?? true;
+  const readCollapsed = readCollapsedBy ?? true;   // round 3 · G: one rail line until asked
+  const hasRead = READ_VIEWS.includes(view);
   const viewRef = useRef<ViewId>(view);
   // Declared FIRST so it is up to date before any effect below reads it.
   useEffect(() => { viewRef.current = view; });
@@ -3452,6 +3467,7 @@ export default function Lab() {
       : title === 'Controls' && collapsed) ? 'true' : undefined,
     hidden: !forViews.includes(view),
     'aria-label': title,
+    onClick: title === 'Reading' && readCollapsed ? () => setReadCollapsedBy(false) : undefined,
   });
 
   /* ONE HEADER, ONE AFFORDANCE, BOTH PANELS.
@@ -3526,6 +3542,13 @@ export default function Lab() {
      It hangs off its own group tab now (memberList above), so every Controls
      panel in the app opens on WHERE YOU ARE — the same first row on all ten
      views, with nothing above it that some views have and others do not. */
+  /* ROUND 3 · G — WHERE YOU ARE MOVES INTO THE YEAR RAIL. "Only the card may
+     float over the plot." Each ctrlPanel call hands its first row (reset,
+     ‹ ▶ ›, the map's − +) to the rail's left cluster below; the elements keep
+     their ids and handlers, they are only drawn somewhere else. What is left
+     (HOW IT IS DRAWN, WHAT IS IN IT) stays a panel, opened from View options.
+     Filled during this render, read by the footer further down the same tree. */
+  const railTools: { views: ViewId[]; where?: React.ReactNode; help?: string; opts: boolean }[] = [];
   const ctrlPanel = (views: ViewId[], g: {
     where?: React.ReactNode;
     how?: React.ReactNode;
@@ -3534,18 +3557,22 @@ export default function Lab() {
     note?: React.ReactNode;
     /** how to drive the view — a "?" tooltip in the header, not a sentence */
     help?: string;
-  }) => (
-    <aside {...panel('br', views, 'Controls')}>
-      <div className="tl-panel__grip" aria-hidden="true" />
-      {hd('Controls', undefined, g.help)}
-      <div className="tl-panel__bd">
-        {g.where && <div className="tl-group" data-g="where">{g.where}</div>}
-        {g.how && <div className="tl-group" data-g="how">{g.how}</div>}
-        {g.what && <div className="tl-group" data-g="what">{g.what}</div>}
-        {g.note}
-      </div>
-    </aside>
-  );
+  }) => {
+    const opts = !!(g.how || g.what || g.note);
+    railTools.push({ views, where: g.where, help: g.help, opts });
+    if (!opts) return null;
+    return (
+      <aside {...panel('br', views, 'Controls')}>
+        <div className="tl-panel__grip" aria-hidden="true" />
+        {hd('Controls')}
+        <div className="tl-panel__bd">
+          {g.how && <div className="tl-group" data-g="how">{g.how}</div>}
+          {g.what && <div className="tl-group" data-g="what">{g.what}</div>}
+          {g.note}
+        </div>
+      </aside>
+    );
+  };
 
   /* A LABELLED ROW. Every "here is a name, here is the switch under it" in the
      app was hand-rolled; three of them were hand-rolled at RUNTIME with inline
@@ -3886,63 +3913,8 @@ export default function Lab() {
               away to steer, or steer around the controls. So Controls left,
               and what stays here is the prose: bottom-left on every view, the
               corner a reading has always had. */}
-          <div className="tl-col tl-col--l">
-            <aside {...panel('bl', ['map'], 'Reading', 'tl-panel--secondary')}>
-              {hd('Reading')}
-              <div className="tl-panel__bd"><div className="caption" id="capsule" /></div>
-            </aside>
-            <aside {...panel('bl', ['pop'], 'Reading', 'tl-panel--secondary')}>
-              {hd('Reading')}
-              <div className="tl-panel__bd"><div className="caption" id="popCap" /></div>
-            </aside>
-            <aside {...panel('bl', ['horizon'], 'Reading', 'tl-panel--secondary')}>
-              {hd('Reading')}
-              <div className="tl-panel__bd"><div className="caption" id="hzCap" /></div>
-            </aside>
-            <aside {...panel('bl', ['flow'], 'Reading', 'tl-panel--secondary')}>
-              {hd('Reading')}
-              <div className="tl-panel__bd"><div className="caption" id="flowCap" /></div>
-            </aside>
-            {/* braid.ts writes #braidNote with a non-null assertion, so the id
-                has to exist — it just stopped being a stray .note at the foot
-                of Controls and became this view's reading, in the corner every
-                other view keeps its reading in. */}
-            <aside {...panel('bl', ['braid'], 'Reading', 'tl-panel--secondary')}>
-              {hd('Reading')}
-              <div className="tl-panel__bd"><div className="caption" id="braidNote" /></div>
-            </aside>
-            {/* Same shape for the second belief corpus: braid.ts writes one note
-                per view from its own row of BELIEF_VIEWS, so neither caption is
-                ever describing the other view's contents. */}
-            <aside {...panel('bl', ['ideology'], 'Reading', 'tl-panel--secondary')}>
-              {hd('Reading')}
-              <div className="tl-panel__bd"><div className="caption" id="ideologyNote" /></div>
-            </aside>
-
-            {/* CONNECTIONS' "RELATED" LIST IS NOT A PANEL ANY MORE.
-                "Connections > Related should be in the info icon."
-                #connPanel moved into the field-notes popover, under the help
-                button — see the disclosure at the foot of #fieldNotes. It kept
-                its id and its class, so connections.ts writes into exactly the
-                element it always wrote into. What it gave up is a permanent
-                third of a shared column for a list that is empty until you
-                click something. */}
-            <aside {...panel('bl', ['conn'], 'Reading', 'tl-panel--secondary')}>
-              {hd('Reading')}
-              <div className="tl-panel__bd"><div className="caption" id="connCap" /></div>
-            </aside>
-            {/* The frame meter lives in the HEADER, not the body. shell.css §
-                .tl-col gives a secondary panel a floor of "a header plus two
-                lines" and lets the controls take the rest — so anything in the
-                body below the first two lines needs a scroll, and a panel
-                called Reading must lead with the reading. .tl-panel__title
-                carries margin-right:auto, so a second header child sits flush
-                right without a new rule. Full build detail is in its title. */}
-            <aside {...panel('bl', ['cube'], 'Reading', 'tl-panel--secondary')}>
-              {hd('Reading', <span className="tl-cube-stats" id="cubeStats" />)}
-              <div className="tl-panel__bd"><div className="caption" id="cubeCap" /></div>
-            </aside>
-          </div>
+          {/* ROUND 3 · G — THE LEFT COLUMN IS EMPTY NOW: Reading moved into the
+              year rail (see .tl-timerail__read in the footer). */}
 
           {/* ══ THE RIGHT COLUMN IS CONTROLS' COLUMN, ON ALL TEN VIEWS ═══════
               "Put the controls to top right to where layers are — to be in same
@@ -4566,7 +4538,17 @@ export default function Lab() {
               bar above this rail: it is this one icon, and the panel opens from
               it as a sheet when asked for. */}
           <div className="tl-timerail__tools">
-            {view !== 'concepts' && (
+            {railTools.map(t => (
+              <div key={t.views.join(' ')} className="tl-railctl" role="group" aria-label="View controls"
+                hidden={!t.views.includes(view)}>
+                {t.where}
+                {t.help && (
+                  <span className="tl-iconbtn tl-railctl__help" role="img" tabIndex={0}
+                    aria-label={t.help} title={t.help}>{I.help}</span>
+                )}
+              </div>
+            ))}
+            {railTools.some(t => t.opts && t.views.includes(view)) && (
               <button type="button" className="tl-iconbtn tl-timerail__opts"
                 aria-label="View options" title="View options" aria-expanded={!collapsed}
                 onClick={() => setCollapsedBy(!collapsed)}>
@@ -4672,6 +4654,68 @@ export default function Lab() {
             <input className="tl-range" type="range" id="railRange" min="0" max="1000" step="1" defaultValue="745"
               aria-label="Year" data-railcell="scale-generic" data-on={String(scaleCell === 'railRange')}
               onInput={onRailRange} />
+          </div>
+
+          {/* ROUND 3 · G — READING IS ONE LINE OF THE YEAR RAIL. "It never floats
+              over the map." Folded, each view's Reading is its caption clamped
+              to the rail's right cell; a click opens the same panel upward as a
+              sheet. The captions keep their ids (renderers write into them). */}
+          <div className="tl-timerail__read" hidden={!hasRead}>
+              <aside {...panel('bl', ['map'], 'Reading', 'tl-panel--secondary')}>
+                {hd('Reading')}
+                <div className="tl-panel__bd"><div className="caption" id="capsule" /></div>
+              </aside>
+              <aside {...panel('bl', ['pop'], 'Reading', 'tl-panel--secondary')}>
+                {hd('Reading')}
+                <div className="tl-panel__bd"><div className="caption" id="popCap" /></div>
+              </aside>
+              <aside {...panel('bl', ['horizon'], 'Reading', 'tl-panel--secondary')}>
+                {hd('Reading')}
+                <div className="tl-panel__bd"><div className="caption" id="hzCap" /></div>
+              </aside>
+              <aside {...panel('bl', ['flow'], 'Reading', 'tl-panel--secondary')}>
+                {hd('Reading')}
+                <div className="tl-panel__bd"><div className="caption" id="flowCap" /></div>
+              </aside>
+              {/* braid.ts writes #braidNote with a non-null assertion, so the id
+                  has to exist — it just stopped being a stray .note at the foot
+                  of Controls and became this view's reading, in the corner every
+                  other view keeps its reading in. */}
+              <aside {...panel('bl', ['braid'], 'Reading', 'tl-panel--secondary')}>
+                {hd('Reading')}
+                <div className="tl-panel__bd"><div className="caption" id="braidNote" /></div>
+              </aside>
+              {/* Same shape for the second belief corpus: braid.ts writes one note
+                  per view from its own row of BELIEF_VIEWS, so neither caption is
+                  ever describing the other view's contents. */}
+              <aside {...panel('bl', ['ideology'], 'Reading', 'tl-panel--secondary')}>
+                {hd('Reading')}
+                <div className="tl-panel__bd"><div className="caption" id="ideologyNote" /></div>
+              </aside>
+
+              {/* CONNECTIONS' "RELATED" LIST IS NOT A PANEL ANY MORE.
+                  "Connections > Related should be in the info icon."
+                  #connPanel moved into the field-notes popover, under the help
+                  button — see the disclosure at the foot of #fieldNotes. It kept
+                  its id and its class, so connections.ts writes into exactly the
+                  element it always wrote into. What it gave up is a permanent
+                  third of a shared column for a list that is empty until you
+                  click something. */}
+              <aside {...panel('bl', ['conn'], 'Reading', 'tl-panel--secondary')}>
+                {hd('Reading')}
+                <div className="tl-panel__bd"><div className="caption" id="connCap" /></div>
+              </aside>
+              {/* The frame meter lives in the HEADER, not the body. shell.css §
+                  .tl-col gives a secondary panel a floor of "a header plus two
+                  lines" and lets the controls take the rest — so anything in the
+                  body below the first two lines needs a scroll, and a panel
+                  called Reading must lead with the reading. .tl-panel__title
+                  carries margin-right:auto, so a second header child sits flush
+                  right without a new rule. Full build detail is in its title. */}
+              <aside {...panel('bl', ['cube'], 'Reading', 'tl-panel--secondary')}>
+                {hd('Reading', <span className="tl-cube-stats" id="cubeStats" />)}
+                <div className="tl-panel__bd"><div className="caption" id="cubeCap" /></div>
+              </aside>
           </div>
 
           {/* THE TRANSPORT TRACK IS GONE, and its three occupants with it.

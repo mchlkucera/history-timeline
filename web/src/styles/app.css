@@ -1991,8 +1991,86 @@ body.tl-dragging { cursor: grabbing; }
   gap: 2px;
   min-width: 0;
 }
-.tl-timerail__tools:empty { display: none; }
-.tl-timerail__opts { display: none; }
+.tl-timerail__tools { padding: 0 var(--tl-space-3) 0 var(--tl-space-4); }
+
+/* ── Step 4: WHERE YOU ARE, as icons in the rail ──────────────────────────
+   Reset, ‹ ▶ ›, and the map's − ⟲ + — moved here from the Controls panel with
+   their ids and handlers. The view's own help is the "?" at the end. */
+.tl-railctl { display: flex; align-items: center; gap: 2px; }
+.tl-railctl[hidden] { display: none; }
+.tl-railctl :is(.tl-cluster, .tl-transport) { display: flex; align-items: center; gap: 2px; flex-wrap: nowrap; }
+.tl-railctl > :is(.tl-cluster, .tl-transport) + :is(.tl-cluster, .tl-transport) {
+  margin-left: 4px;
+  padding-left: 6px;
+  border-left: var(--tl-border) solid var(--tl-rule-soft);
+}
+.tl-railctl__help { color: var(--tl-ink-3); cursor: help; }
+.tl-play .tl-play__off { display: none; }
+.tl-play[aria-pressed="true"] .tl-play__on { display: none; }
+.tl-play[aria-pressed="true"] .tl-play__off { display: block; }
+.tl-play[aria-pressed="true"] { color: var(--tl-ink); }
+
+/* View options opens what is left of Controls (HOW / WHAT); folded, the panel
+   is not drawn at all — at every width now, not only on a phone. */
+.tl-panel[aria-label="Controls"][data-collapsed="true"] { display: none; }
+
+/* ── Step 4: READING, one line of the rail's right cell ─────────────────── */
+.tl-timerail__read {
+  position: relative;
+  width: 340px;
+  min-width: 0;
+  border-left: var(--tl-border) solid var(--tl-rule-soft);
+}
+.tl-timerail__read[hidden], .tl-timerail__read > .tl-panel[hidden] { display: none !important; }
+.tl-timerail__read > .tl-panel[data-collapsed="true"] {
+  position: static;
+  width: auto;
+  height: 100%;
+  max-height: none;
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0 6px 0 12px;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  cursor: pointer;
+}
+.tl-timerail__read > .tl-panel[data-collapsed="true"]:hover { background: var(--tl-hover); }
+.tl-timerail__read > .tl-panel[data-collapsed="true"] .tl-panel__hd { height: auto; padding: 0; flex: none; }
+.tl-timerail__read > .tl-panel[data-collapsed="true"] .tl-panel__title,
+.tl-timerail__read > .tl-panel[data-collapsed="true"] .tl-cube-stats { display: none; }
+.tl-timerail__read > .tl-panel[data-collapsed="true"] .tl-panel__bd {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.tl-timerail__read > .tl-panel[data-collapsed="true"] .caption {
+  margin: 0;
+  font-size: var(--tl-text-meta);
+  line-height: 1.35;
+  color: var(--tl-ink-2);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+/* opened: the same panel, rising out of the rail as a sheet */
+.tl-timerail__read > .tl-panel:not([data-collapsed="true"]) {
+  position: absolute;
+  right: var(--tl-space-4);
+  bottom: calc(100% + var(--tl-space-4));
+  width: 340px;
+  max-height: min(50vh, 440px);
+  overflow-y: auto;
+}
 
 /* ── The modes: an icon segmented control after the switcher ──────────────
    "Not sure if showing tab group like this as menu is professional!" The
@@ -2123,12 +2201,17 @@ body.tl-dragging { cursor: grabbing; }
   }
 
   /* ── The year rail: icon controls on the left, then the moment ───────── */
-  .tl-timerail__tools { padding-left: 4px; }
-  .tl-timerail__opts { display: inline-grid; }
+  .tl-timerail__tools { padding: 0 0 0 4px; }
+  /* a finger drags the scale and pinches the map: the steppers, the zoom
+     pair and the hover help stay on the desktop */
+  .tl-railctl .tl-transport > .tl-iconbtn:not(.tl-play):not([aria-label="Reset view"]),
+  .tl-railctl #mapZoomOut, .tl-railctl #mapZoomIn,
+  .tl-railctl__help { display: none; }
+  .tl-railctl > :is(.tl-cluster, .tl-transport) + :is(.tl-cluster, .tl-transport) { margin-left: 0; padding-left: 0; border-left: 0; }
+  .tl-timerail__read { display: none; }
   .tl-timerail__year { min-width: 0; padding: 0 var(--tl-space-3) 0 var(--tl-space-2); }
 
   /* ── The view's options: a sheet you open, never a bar left on the plot ── */
-  .tl-panel[aria-label="Controls"][data-collapsed="true"] { display: none; }
   .tl-panel[aria-label="Controls"] { max-height: 46dvh; }
   /* one sheet at a time: a selection takes the bottom of the screen */
   body:has(#selCard:not([hidden])) .tl-panel { display: none; }
