@@ -535,7 +535,7 @@ export function Ribbons(cfg: RibbonCfg) {
         const x0 = X(a.top[0][0]), x1 = X(a.top[a.top.length - 1][0]);
         const role = !lin ? null : (id === selId ? 'sel' : (before.has(id) ? 'before' : (near.has(id) ? 'after' : null)));
         if (role) forced.push({ role, text: p.name, a, col, fill, bi, bt, x0, x1, bx, by });
-        else if (bt >= 11 && x1 - x0 > 44 && !mute)
+        else if (bt >= 13 && x1 - x0 > 30 && !mute)
           labels.push({ text: p.name, a, fill, bt, size: bt >= 24 ? 13 : 12 });
         this.bands.push({ id, a, p, col, fill });
         ctx.globalAlpha = 1;
@@ -588,13 +588,17 @@ export function Ribbons(cfg: RibbonCfg) {
       }
       this.placeForced(ctx, T, forced, placed, X, cw, G, TOP, BOT);
       ctx.textAlign = 'center';
+      const named: string[] = [];
       for (const L of labels.slice().sort((a, b) => b.bt - a.bt)) {
         ctx.font = fontUI(L.size, 600);                    // a polity name is language
-        const at = this.spotFor(L.a, ctx.measureText(L.text).width / 2, L.size, X, TOP, cw, placed);
+        const at = this.fitName(ctx, L.text, L.size, X, TOP, cw, placed, L.a);
         if (!at) continue;
         placed.push(at.box);
-        this.nameIn(ctx, L.text, at.x, at.y, L.fill, at.tilt);
+        this.nameIn(ctx, at.text, at.x, at.y, L.fill, at.tilt);
+        named.push(at.text);
       }
+      // what the plate names, on the canvas itself: a test (or a curious reader) can count it
+      this.cv.dataset.named = named.join('|');
       ctx.textAlign = 'left';
       if (this.hoverX !== null && this.hoverX > G && this.hoverX < cw) {
         const yr = this.d0 + (this.hoverX - G) / Wp * span;
@@ -632,10 +636,16 @@ export function Ribbons(cfg: RibbonCfg) {
      *  ribbon at ONE column, its thickest, and wrote the name across whatever the ribbon
      *  did either side of it: a ribbon that narrowed or bent under the word let it spill
      *  onto the ground ("National Socialism", "United States" in light) or onto the
-     *  neighbour ("Daoism" over "Confucianism"), and a fork beside the peak cut through
-     *  it. Now the name's whole box has to lie inside the ribbon at every column it
-     *  covers, tried at the thickest slices first, so it lands at the widest part of the
-     *  ribbon and away from forks, or is left out. 8px clear of the plate's edges. */
+     *  neighbour ("Daoism" over "Confucianism"), and a fork beside the peak cut through it.
+     *
+     *  Now the whole visible span is searched. At up to 64 positions along the ribbon the
+     *  word's own columns are sampled at nine points, and the corridor they all share (the
+     *  lowest top, the highest bottom) must hold the body of the word: only the tops of
+     *  capitals and the descenders, about 2px each, may run past it. That is tried flat
+     *  and, where the ribbon climbs, along its slope (up to 18 degrees). The roomiest
+     *  placement that collides with no name already placed wins, a flat one by a small
+     *  margin, so the name lands where the ribbon is widest and calmest — away from
+     *  forks — or is left out. 8px clear of the plate's edges. */
     spotFor(a: any, half: number, size: number, X: (y: number) => number, TOP: number, cw: number,
       placed: number[][]): { x: number; y: number; box: number[]; tilt: number } | null {
       const n = a.top.length; if (n < 2) return null;
@@ -643,40 +653,54 @@ export function Ribbons(cfg: RibbonCfg) {
       const lo = Math.max(x0 + 4, 8) + half, hi = Math.min(x1 - 4, cw - 8) - half;
       if (hi < lo) return null;
       const idx = (x: number) => clamp(Math.round((x - x0) / Math.max(x1 - x0, 1) * (n - 1)), 0, n - 1);
-      const up = size * 0.5, dn = size * 0.55;            // the glyphs around the centre line
-      const cand: number[] = [];
-      for (let i = 0; i < n; i++) if (a.bot[i][1] - a.top[i][1] >= up + dn - 3) cand.push(i);
-      cand.sort((i, j) => (a.bot[j][1] - a.top[j][1]) - (a.bot[i][1] - a.top[i][1]));
-      const tried: number[] = [];
-      for (const i of cand) {
-        if (tried.length >= 14) break;
-        const lx = clamp(X(a.top[i][0]), lo, hi);
-        if (tried.some(t => Math.abs(t - lx) < half * 0.6)) continue;
-        tried.push(lx);
-        // THE CORRIDOR: the band every column under the word shares (the lowest top, the
-        // highest bottom). The name is centred in it, and only its descenders and the tops
-        // of its capitals may run past it (about 2px each side, at the tightest point):
-        // the body of the word stays on its own ribbon.
-        // A RIBBON THAT CLIMBS GETS A NAME THAT CLIMBS WITH IT: the corridor is measured
-        // around the line through the ribbon's centre at the word's two ends, and the word
-        // is set along that line, up to 18 degrees.
-        const k0 = idx(lx - half - 2), k1 = idx(lx + half + 2);
-        const mid = (k: number) => (a.top[k][1] + a.bot[k][1]) / 2;
+      const up = size * 0.5, dn = size * 0.55, need = up + dn - 4;
+      const mid = (k: number) => (a.top[k][1] + a.bot[k][1]) / 2;
+      const steps = Math.min(64, Math.floor((hi - lo) / 6));
+      const out: { x: number; y: number; box: number[]; tilt: number; score: number }[] = [];
+      for (let j = 0; j <= steps; j++) {
+        const lx = steps ? lo + (hi - lo) * j / steps : (lo + hi) / 2;
+        const kc = idx(lx);
+        if (a.bot[kc][1] - a.top[kc][1] < need) continue;
+        const k0 = idx(lx - half), k1 = idx(lx + half);
+        const ks: number[] = [];
+        for (let q = 0; q <= 8; q++) ks.push(Math.round(k0 + (k1 - k0) * q / 8));
         const xa = X(a.top[k0][0]), xb = X(a.top[k1][0]);
-        const slope = clamp(xb - xa > 1 ? (mid(k1) - mid(k0)) / (xb - xa) : 0, -0.32, 0.32);
-        const line = (k: number) => mid(i) + slope * (X(a.top[k][0]) - X(a.top[i][0]));
-        let cT = -Infinity, cB = Infinity;
-        for (let k = k0; k <= k1; k++) {
-          const o = line(k);
-          if (a.top[k][1] - o > cT) cT = a.top[k][1] - o;
-          if (a.bot[k][1] - o < cB) cB = a.bot[k][1] - o;
+        const climb = clamp(xb - xa > 1 ? (mid(k1) - mid(k0)) / (xb - xa) : 0, -0.32, 0.32);
+        for (const slope of Math.abs(climb) > 0.03 ? [0, climb] : [0]) {
+          let cT = -Infinity, cB = Infinity;
+          for (const k of ks) {
+            const o = slope * (X(a.top[k][0]) - lx);
+            if (a.top[k][1] - o > cT) cT = a.top[k][1] - o;
+            if (a.bot[k][1] - o < cB) cB = a.bot[k][1] - o;
+          }
+          const slack = cB - cT - need;
+          if (slack < 0) continue;
+          const cy = TOP + (cT + cB) / 2 - (dn - up) / 2, rise = Math.abs(slope) * half;
+          out.push({ x: lx, y: cy, tilt: Math.atan(slope), score: slack + (slope ? 0 : 2),
+            box: [lx - half - 2, cy - up - 1 - rise, lx + half + 2, cy + dn + 1 + rise] });
         }
-        if (cB - cT < up + dn - 4.5) continue;
-        const cy = TOP + line(idx(lx)) + (cT + cB) / 2 - (dn - up) / 2;
-        const rise = Math.abs(slope) * half;
-        const box = [lx - half - 2, cy - up - 1 - rise, lx + half + 2, cy + dn + 1 + rise];
-        if (placed.some(o => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) continue;
-        return { x: lx, y: cy, box, tilt: Math.atan(slope) };
+      }
+      out.sort((p, q) => q.score - p.score);
+      for (const c of out)
+        if (!placed.some(o => c.box[0] < o[2] && c.box[2] > o[0] && c.box[1] < o[3] && c.box[3] > o[1])) return c;
+      return null;
+    },
+    /** A NAME TOO LONG FOR ITS RIBBON, SAID SHORTER: the kind of polity goes, the name
+     *  stays. "Mongol Empire" is "Mongol", "Qing Dynasty" "Qing", "Kingdom of France"
+     *  "France". Null when there is nothing to drop. */
+    shortName(t: string): string | null {
+      const s = t.replace(/^(Kingdom|Empire|Republic|Sultanate|Khanate|Duchy|Grand Duchy) of /, '')
+        .replace(/ (Empire|Dynasty|Caliphate|Sultanate|Khanate|Confederation|Confederacy|Civilization|Kingdom|Monarchy|Republic)$/, '');
+      return s !== t && s.length >= 3 ? s : null;
+    },
+    /** The labeller's one call: the full name where it fits, the short one where only that
+     *  does. */
+    fitName(ctx: CanvasRenderingContext2D, text: string, size: number, X: (y: number) => number, TOP: number,
+      cw: number, placed: number[][], a: any) {
+      for (const t of [text, this.shortName(text)]) {
+        if (!t) continue;
+        const at = this.spotFor(a, ctx.measureText(t).width / 2, size, X, TOP, cw, placed);
+        if (at) return { ...at, text: t };
       }
       return null;
     },
@@ -716,11 +740,11 @@ export function Ribbons(cfg: RibbonCfg) {
       const rank = { sel: 0, before: 1, after: 2 };
       for (const F of forced.slice().sort((a, b) => rank[a.role] - rank[b.role])) {
         // 1. inside the ribbon, when it fits — the labeller's own grammar
-        if (F.bt >= 11) {
+        if (F.bt >= 13) {
           const size = F.bt >= 24 ? 13 : 12;
           ctx.font = fontUI(size, F.role === 'sel' ? 700 : 600);
-          const at = this.spotFor(F.a, ctx.measureText(F.text).width / 2, size, X, TOP, cw, placed);
-          if (at) { placed.push(at.box); this.nameIn(ctx, F.text, at.x, at.y, F.fill, at.tilt); continue; }
+          const at = this.fitName(ctx, F.text, size, X, TOP, cw, placed, F.a);
+          if (at) { placed.push(at.box); this.nameIn(ctx, at.text, at.x, at.y, F.fill, at.tilt); continue; }
         }
         // 2. a tag at the end that touches the selection
         ctx.font = fontUI(12, F.role === 'sel' ? 700 : 600);
