@@ -160,10 +160,10 @@ export const VIEW_NOTES: Record<string, ViewNote> = {
     act: ['drag', <><strong>Drag it like a map</strong>, through time and across the world.</>],
   },
   map: {
-    gist: 'Every border on Earth at eighteen real dates, 3000 BCE to 1994.',
-    keys: [['region', 'Land is coloured by whoever ruled it']],
-    act: ['rail', <><strong>Drag the rail</strong> at the bottom and the world moves with it.</>],
-    src: <>Borders: aourednik/historical-basemaps (GPL-3.0) &mdash; a scholarly approximation, since historical borders are fuzzy and contested by nature.</>,
+    gist: 'Every border on Earth at eighteen real dates, 3000 BCE to 1994 — and before that, the continents back to Pangaea and a billion years.',
+    keys: [['region', 'Land is coloured by whoever ruled it'], ['slice', 'Before history, plain land and sea: the plates as reconstructed']],
+    act: ['rail', <><strong>Scroll over the map</strong> to move through time; pinch or use + and − to zoom, drag to pan.</>],
+    src: <>Borders: aourednik/historical-basemaps (GPL-3.0) &mdash; a scholarly approximation, since historical borders are fuzzy and contested by nature. Continents: Merdith et al. 2021 via GPlates Web Service (EarthByte), CC BY 4.0.</>,
   },
   globe: {
     gist: 'The Earth before history: continents drifting back through Pangaea to a molten world.',

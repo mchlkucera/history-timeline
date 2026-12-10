@@ -24,12 +24,12 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   catColor, clampDomain, fmtBig, fmtSpan, fmtY, initData, onAtlas, setGotoTab, setLanes, SelStore,
-  TimeStore, tokens, warmAtlas, YMAX, YMIN,
+  TimeStore, tokens, warmAtlas, YMAX, YMIN, YREF,
   type Datasets,
 } from '@/render/shared';
 import { buildRelIndex } from '@/render/relations';
 import { SelCard, type SelSource } from '@/render/selcard';
-import { WorldMap } from '@/render/map';
+import { WorldMap, MAP_STEPS, MAP_H0, deepParts, fmtMapYear } from '@/render/map';
 import { TL } from '@/render/timeline';
 import { LayerPanel } from '@/render/layerpanel';
 import { VT } from '@/render/vertical';
@@ -150,8 +150,8 @@ interface ViewMeta { seg: string; name: string; gist: string; meta: string; rail
 const VIEWS: Record<ViewId, ViewMeta> = {
   map: {
     seg: 'Borders', name: 'World map + time dial', rail: 'live',
-    gist: 'Fix a moment, show me everywhere — drag the index to move the world.',
-    meta: '18 snapshots · 3000 BCE – 1994',
+    gist: 'Fix a moment, show me everywhere — scroll to move the world through time.',
+    meta: '18 snapshots · 3000 BCE – 1994 · continents back 1 billion years',
   },
   // HABITATION, NOT "PEOPLE". "People shuold be called something else, it seems
   // like it will show positions of people. instead it should be like people
@@ -390,6 +390,48 @@ function sizeRenderers() {
   Horizon.H = geoH; Pop.H = geoH;
 }
 
+/**
+ * ARRIVING ON THE TIMELINE ACROSS THE AGES. The map now steps back to 1 billion
+ * years, and ensureYearVisible() keeps the reader's span when it re-centres —
+ * so a 5,000-year window landed on 300 million years ago as a blank sliver of
+ * the Carboniferous, and the 360-million-year window that came back from it
+ * drew 1783 as a hairline against the present. So the window answers to the
+ * moment:
+ *   · deep (a million years or more ago): centred on it — panned when the
+ *     window is already the right order of size, otherwise the moment ±60% of
+ *     its age, so 300 Ma frames 480–120 Ma, Pangaea's whole life;
+ *   · history outside the window: centred on it at the reader's span (±2,500
+ *     years when that span is a deep one), narrowed near the present so the
+ *     future margin never shifts it off the moment.
+ * Centred in YEARS, because once the reader pans, the centre-year observer
+ * reads the window's linear middle back into TimeStore — so the timeline and
+ * the map agree on the moment, and returning to the map lands on the same
+ * snapshot. A moment already inside a window of its own order stays put: the
+ * observer no longer publishes the centre on arrival (see its seed below).
+ */
+function arriveAcrossAges(): boolean {
+  if (TL._holdYear) return false;                 // a deliberate framing outranks it
+  const y = TimeStore.year, a = YREF - y;
+  if (!Number.isFinite(y) || !(a > 0)) return false;
+  const span = TL.d1 - TL.d0, inside = y >= TL.d0 && y <= TL.d1;
+  // h never exceeds a / 0.72: the domain clamp keeps the present within 15%
+  // of the right edge, i.e. it SHIFTS any window reaching past y + 0.3·(2h)…
+  // and a shifted window has a different centre. Narrowed instead, the centre
+  // stays exactly on the moment — 1994 comes back as 1994, not 1991.
+  let h = 0;
+  if (a >= 1e6) {
+    if (inside && span >= a * 0.2 && span <= a * 4) return false;   // the reader's deep framing
+    h = a * 0.6;
+  } else if (!inside) {
+    h = Math.min(span > 1e5 ? 2500 : span / 2, a / 0.72);
+  } else if (span > 1e5) {
+    h = Math.min(2500, a / 0.72);                 // a deep window with history as a hairline in it
+  }
+  if (!(h > 0)) return false;
+  TL.frameTo(y - h, y + h);
+  return true;
+}
+
 function renderTab(v: ViewId) {
   sizeRenderers();
   switch (v) {
@@ -403,8 +445,8 @@ function renderTab(v: ViewId) {
     // so the store already agrees.
     case 'pop': Pop.syncToYear(TimeStore.year); Pop.render(); break;
     case 'horizon': Horizon.syncToYear(TimeStore.year); Horizon.render(); break;
-    case 'zoom': TL.ensureYearVisible(); TL.render(); break;
-    case 'vertical': TL.ensureYearVisible(); VT.render(); break;
+    case 'zoom': if (!arriveAcrossAges()) TL.ensureYearVisible(); TL.render(); break;
+    case 'vertical': if (!arriveAcrossAges()) TL.ensureYearVisible(); VT.render(); break;
     case 'flow': Flow.render(); break;
     case 'braid': Braids.religion.render(); break;
     case 'ideology': Braids.ideology.render(); break;
@@ -1026,6 +1068,8 @@ const I = {
   prev: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5" /></svg>,
   next: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" /></svg>,
   close: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>,
+  plus: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" /></svg>,
+  minus: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3.5 8h9" /></svg>,
   // The wordmark's one affordance. 1.5 rather than the 1.3 the mark's own glyph
   // uses, because it is drawn at 9px and a 1.3 stroke disappears there — and it
   // is painted --tl-ink-3 by shell.css, a step quieter than the word it follows,
@@ -1390,7 +1434,23 @@ export default function Lab() {
         // the two agree from the start and nothing moves.
         const u0 = url0.current ?? readUrl();
         if (u0.y !== null) {
-          if (u0.s !== null) { TL.d0 = u0.y - u0.s / 2; TL.d1 = u0.y + u0.s / 2; }
+          // CLAMPED, like every other path that writes the window: a Map link
+          // at 1994 carrying a 5,000-year span would otherwise centre the
+          // timeline on 1994 and hand the reader 2,500 years of empty future.
+          //
+          // A LINK FROM ANY OTHER VIEW KEEPS ITS MOMENT AT THE CENTRE. The
+          // clamp SHIFTS a window, so `?v=map&y=1783&s=5026` became
+          // −2246…2780, whose centre is 267 — and the timeline then handed the
+          // map back 400 CE. Off the timeline the span was never the reader's
+          // choice, so it is narrowed near the present (h ≤ ago/0.72, the
+          // arrival rule) and, in deep time, sized to the moment: a few
+          // thousand years centred on 300 Ma is an empty sliver. A timeline
+          // link's window IS the reader's framing, and is only clamped.
+          if (u0.s !== null) {
+            const ago = YREF - u0.y, onTl = u0.v === 'zoom' || u0.v === 'vertical';
+            const h = onTl || !(ago > 0) ? u0.s / 2 : ago >= 1e6 ? ago * 0.6 : Math.min(u0.s / 2, ago / 0.72);
+            const [a, b] = clampDomain(u0.y - h, u0.y + h); TL.d0 = a; TL.d1 = b;
+          }
           WorldMap.syncToYear(u0.y);
           TimeStore.set(u0.y, 'ui');
         }
@@ -1636,16 +1696,14 @@ export default function Lab() {
         // atlas year only earns a mention when it is NOT the year you are at,
         // which happens exactly when a card sent you here off-snapshot.
         year = TimeStore.year;
-        const shot = (WorldMap as any).year();
-        // Round 2: no "4/18" counter and no caps ATLAS — the era, and the map's
-        // own year only when it differs from yours.
-        era = shot === year
-          ? railEraOf(year)
-          // fmtY, not railNum: railNum drops the era, so the 1 BCE snapshot
-          // came out as a bare "ATLAS 1" — indistinguishable from 1 CE, which
-          // is the one place on this line where the era actually decides the
-          // meaning.
-          : `${railEraOf(year)} · map of ${fmtY(shot)}`;
+        const shot = WorldMap.year();
+        // BEFORE HISTORY the numeral is millions of years and the caption says
+        // so: "300" over "million years ago". The snapshot only earns a mention
+        // when it is not the moment — fmtY/fmtMapYear, not railNum, because
+        // the era decides the meaning there ("1 BCE" is not "1").
+        const dp = deepParts(year);
+        const eraWord = dp ? dp[1] : railEraOf(year);
+        era = shot === year ? eraWord : `${eraWord} · map of ${fmtMapYear(shot)}`;
       } else if (v === 'pop') {
         year = Pop.year();
         era = railEraOf(year);
@@ -1656,10 +1714,13 @@ export default function Lab() {
       const pct = railPos(year);
       setIndex(pct);
       const flag = document.getElementById('railFlag');
-      if (flag) flag.textContent = railNum(year);
+      // the engraved ruler starts at 3000 BCE, so a deep moment pins the index
+      // to its left edge and the flag names how far past it you are
+      const deepHere = v === 'map' && !!deepParts(year);
+      if (flag) flag.textContent = deepHere ? fmtBig(year) : railNum(year);
       if (v !== 'map' && v !== 'pop') { txt('railYear', railNum(year)); txt('railEra', era); }
       else { txt(v === 'map' ? 'mapEra' : 'popEra', era); }
-      stops.forEach(s => { s.dataset.here = String(Math.abs(railPos(+s.dataset.year!) - pct) < 0.35); });
+      stops.forEach(s => { s.dataset.here = String(!deepHere && Math.abs(railPos(+s.dataset.year!) - pct) < 0.35); });
       if (v === 'horizon' && generic && document.activeElement !== generic) generic.value = String(Math.round(pct * 10));
       return;
     }
@@ -1743,7 +1804,9 @@ export default function Lab() {
     // would tween against a stale window. The two timeline projections are not
     // in it: TL.ensureYearVisible() inside renderTab is their version of this,
     // with its own _holdYear, and calling both would be two courtesies arguing.
-    if (ready) { renderTab(view); arriveAtMoment(view, spanHome.current[view]); syncRail(); SelCard.setView(view); }
+    // Arriving on a map that stands in deep time closes a polity's card the
+    // same way stepping into it does (WorldMap.dropMapSelection).
+    if (ready) { renderTab(view); arriveAtMoment(view, spanHome.current[view]); syncRail(); if (view === 'map' && WorldMap.deep()) WorldMap.dropMapSelection(); SelCard.setView(view); }
   }, [view, ready, syncRail, writeUrl]);
 
   // Selecting something else closes the full list again — the dock is a place
@@ -1908,7 +1971,13 @@ export default function Lab() {
         const c = Math.round((TL.d0 + TL.d1) / 2);
         const st = centreRef.current;
         const now = performance.now();
-        if (c !== st.y && now - st.t >= CENTRE_MS && Number.isFinite(c)) {
+        // ARRIVAL SEEDS, IT DOES NOT PUBLISH. The first frame on the timeline
+        // records the centre as already known; only a centre that then MOVES
+        // (the reader pans or zooms, or an arrival framing slides onto the
+        // moment) becomes the moment. Publishing it on arrival turned a map
+        // at 1783 into 267 — or 323 BCE — on a round trip nobody panned.
+        if (!Number.isFinite(st.y)) { if (Number.isFinite(c)) { st.y = c; st.t = now; } }
+        else if (c !== st.y && now - st.t >= CENTRE_MS && Number.isFinite(c)) {
           st.t = now; st.y = c;
           TimeStore.set(c, 'tl');
         }
@@ -1986,10 +2055,7 @@ export default function Lab() {
    */
   const scrubTo = (y: number, live: boolean) => {
     const v = viewRef.current;
-    if (v === 'map') {
-      WorldMap.stop(); WorldMap.syncToYear(y); WorldMap.render();
-      TimeStore.set((WorldMap as any).year(), 'map'); return;
-    }
+    if (v === 'map') { WorldMap.stop(); WorldMap.go(WorldMap.nearest(y)); return; }   // store, then paint
     if (v === 'pop') {
       if (!Pop.slices().length) return;
       Pop.stop(); Pop.syncToYear(y); Pop.render();
@@ -2912,7 +2978,7 @@ export default function Lab() {
 
   const step = (d: number) => {
     const v = viewRef.current;
-    if (v === 'map') { WorldMap.stop(); WorldMap.ix = Math.max(0, Math.min(17, WorldMap.ix + d)); WorldMap.render(); TimeStore.set((WorldMap as any).year(), 'map'); }
+    if (v === 'map') { WorldMap.stop(); WorldMap.go(WorldMap.ix + d); }
     else if (v === 'pop') {
       const n = Pop.slices().length;
       if (!n) return;
@@ -3749,12 +3815,16 @@ export default function Lab() {
                 <>
                   <div className="tl-cluster">
                     <ResetBtn id="btnReset" title="Frame the whole world again" />
+                    {/* THE WHEEL MOVES TIME NOW, so zoom needs a home of its own:
+                        pinch, double-click, or these two. */}
+                    <button type="button" className="tl-iconbtn" id="mapZoomOut" aria-label="Zoom out" title="Zoom out">{I.minus}</button>
+                    <button type="button" className="tl-iconbtn" id="mapZoomIn" aria-label="Zoom in" title="Zoom in">{I.plus}</button>
                   </div>
                   <Transport prevId="railPrev" playId="btnPlay" nextId="railNext" unit="snapshot"
                     onPrev={() => step(-1)} onNext={() => step(1)} />
                 </>
               ),
-              help: 'Scroll to zoom · drag to pan · click any territory to select it',
+              help: 'Scroll to move through time · pinch or ⌘-scroll to zoom · drag to pan · click a territory to select it',
             })}
             {/* pop */}
             {/* HABITATION'S THREE SETTINGS CAME IN OFF THE STREET.
@@ -4366,7 +4436,7 @@ export default function Lab() {
             <div className="tl-scale__sel" id="railSel" aria-hidden="true" hidden />
             <div className="tl-index" id="railIndex" aria-hidden="true"><span className="tl-index__flag" id="railFlag" /></div>
 
-            <input className="tl-range" type="range" id="yearSlider" min="0" max="17" step="1" defaultValue="11"
+            <input className="tl-range" type="range" id="yearSlider" min="0" max={MAP_STEPS.length - 1} step="1" defaultValue={MAP_H0 + 11}
               aria-label="Year" data-railcell="scale-map" data-on={String(scaleCell === 'yearSlider')} />
             <input className="tl-range" type="range" id="popSlider" min="0" max="15" step="1" defaultValue="10"
               aria-label="Year" data-railcell="scale-pop" data-on={String(scaleCell === 'popSlider')} />
