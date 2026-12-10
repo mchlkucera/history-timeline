@@ -310,6 +310,13 @@ export function searchCorpus(
     const s = queryMatch(hayOf(d), query);
     if (!s) continue;
     const sub = describe(id);
+    // A YEAR IS NOT ASKED OF THE MAP'S OWN RECORDS. Their ends are the atlas
+    // snapshots that happen to draw them, so "1815" matched every scrap last
+    // drawn on the 1783 map ("3", "Africa", "Agwarmin") ahead of Waterloo.
+    if (pq.year !== null && sub && sub.onMaps) continue;
+    // ...nor offered under a name with no letters in it (the 1783 atlas has a
+    // territory labelled just "3").
+    if (sub && sub.onMaps && !/\p{L}/u.test(d.name || '')) continue;
     scored.push({
       s,
       m: sub && sub.onMaps ? 1 : 0,   // known only from the map (subject.ts DERIVED)
