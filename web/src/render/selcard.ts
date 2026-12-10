@@ -133,7 +133,7 @@
    views — so there is no cycle back through timeline.ts, map.ts or cube.ts.
    ============================================================================= */
 
-import { $, CATBY, POLITIES, SelStore, TimeStore, YEARS, atlasState, fmtBig, fmtY } from './shared';
+import { $, BELIEFS, CATBY, POLITIES, SelStore, TimeStore, YEARS, atlasState, fmtBig, fmtY } from './shared';
 import { esc, relDir } from './relations';
 import {
   bandLabel, catLabel, describe, perspectiveSpan, relCount, territoryAt,
@@ -235,10 +235,19 @@ const VIEW_ICON: Record<string, string> = {
   persp: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h7M5 8h8.5M3.5 11.5h6"/></svg>',
   map: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M2 8h12"/><ellipse cx="8" cy="8" rx="2.7" ry="6"/></svg>',
   // ONE FLOW ICON, shared with Lab.tsx's mode control: three streams. The old
-  // "><" read as close / shuffle (owner, 10. 12. 2026). Beliefs keeps the braid.
+  // "><" read as close / shuffle (owner, 10. 12. 2026) — and every Flow door
+  // wears it, Empires, Beliefs and Ideologies alike (braid maps to it below).
   flow: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M1.5 4.5c3.2 0 3.8-2 6.5-2s3.3 2 6.5 2M1.5 8.5c3.2 0 3.8-2 6.5-2s3.3 2 6.5 2M1.5 12.5c3.2 0 3.8-2 6.5-2s3.3 2 6.5 2"/></svg>',
-  braid: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M1.5 4.5c4.5 0 8.5 7 13 7M1.5 11.5c4.5 0 8.5-7 13-7"/></svg>',
 };
+VIEW_ICON.braid = VIEW_ICON.flow;
+
+/** Which Flow mode draws a belief stream: its system in the corpus. */
+function beliefMode(id: string): string {
+  for (const sys of (BELIEFS.systems || [])) {
+    if ((sys.streams || []).some((t: any) => t && 'belief:' + t.id === id)) return sys.id === 'ideology' ? 'Ideologies' : 'Beliefs';
+  }
+  return 'Beliefs';
+}
 
 export interface CardWiring {
   /**
@@ -353,6 +362,7 @@ interface Dest {
   act: string;
   label: string;
   title: string;
+  mode?: string;          // the Flow mode it opens, in quiet type after "Flow"
   off?: boolean;          // rendered, hatched, reason on the button — "not now"
   current?: boolean;      // the view you are standing on — the inverted cell
 }
@@ -796,6 +806,21 @@ export const SelCard = {
     const len = s.onMaps ? '' : lengthOf(s.start, s.end);
     const lane = this.laneFor(s);
     const where = lane ? this.placePath(s) : band;
+    // ROUND 3 · HIERARCHY — "too many styles, indentations" (owner, 10. 12.
+    // 2026). Every quiet fact is ONE meta style in the identity column, under
+    // the dates and the place: "Shown as …", "Part of …", the map's presence
+    // line, a folded founding. Below the head, one left edge: the note, Expand,
+    // the views, Related.
+    const meta =
+      (shownAs ? `<div class="tl-selcard__present" data-as="">${esc(shownAs.line)}</div>` : '') +
+      // A COLONY'S RULER, never its dates: "Part of the Portuguese Empire", the
+      // ruler's name a link that selects it.
+      (s.partOf && s.partOf.name ? `<div class="tl-selcard__present" data-part="">${esc(s.partOf.rel)} ${theFor(s.partOf.name)}` +
+        (s.partOf.id ? `<a href="#" data-goid="${attr(s.partOf.id)}">${esc(s.partOf.name)}</a>` : esc(s.partOf.name)) + `</div>` : '') +
+      (present ? `<div class="tl-selcard__present">${esc(present)}</div>` : '') +
+      // A founding or dissolution event fold.ts swallowed into this spread.
+      folded.map(f => `<div class="tl-selcard__present" data-fold="">${esc(roleWord(FOLD[f].role))}: ` +
+        `${esc(f)}, <time>${esc(fmtY(foldYear(f)))}</time></div>`).join('');
     let html =
       `<div class="tl-selcard__grip" aria-hidden="true" title="Drag to move"></div>` +
       `<div class="tl-selcard__head">` +
@@ -824,6 +849,7 @@ export const SelCard = {
           : `<span>${esc(where)}</span>`)
         : '') +
       `</div>` +
+      meta +
       `</div>` +                                        // /idtext
       `<button type="button" class="tl-selcard__x" data-act="close" aria-label="Close" title="Close  Esc">` +
       `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">` +
@@ -831,33 +857,14 @@ export const SelCard = {
       `</div>` +                                        // /id
       `</div>`;                                         // /head
 
-    // ── the note: four lines, then "More" ──
-    // THE BODY: the quiet "as …" / "shown at …" / "Part of …" lines, then the
-    // note — one group, so the spacing between groups can do the grouping.
-    const lines =
-      (shownAs ? `<div class="tl-selcard__present" data-as="">${esc(shownAs.line)}</div>` : '') +
-      // A COLONY'S RULER, never its dates: "Part of the Portuguese Empire", the
-      // ruler's name a link that selects it.
-      (s.partOf && s.partOf.name ? `<div class="tl-selcard__present" data-part="">${esc(s.partOf.rel)} ${theFor(s.partOf.name)}` +
-        (s.partOf.id ? `<a href="#" data-goid="${attr(s.partOf.id)}">${esc(s.partOf.name)}</a>` : esc(s.partOf.name)) + `</div>` : '') +
-      (present ? `<div class="tl-selcard__present">${esc(present)}</div>` : '');
-    if (lines || s.note) html += `<div class="tl-selcard__body">` + lines;
+    // ── the note: four lines, then "More" — the body, the card's one prose ──
     if (s.note) {
+      html += `<div class="tl-selcard__body">`;
       const long = s.note.length > 170;
       html += `<div class="tl-selcard__notebox"${long && !this._noteOpen ? ' data-clamp' : ''}>` +
         `<p class="tl-selcard__note">${esc(s.note.charAt(0).toUpperCase() + s.note.slice(1))}</p>` +
         (long ? `<button type="button" class="tl-selcard__more" data-act="more">${this._noteOpen ? 'Less' : 'More'}</button>` : '') +
-        `</div>`;
-    }
-    if (lines || s.note) html += `</div>`;                // /body
-    // A founding or dissolution event fold.ts swallowed into this spread.
-    if (folded.length) {
-      html += `<div class="tl-selcard__folds">`;
-      for (const f of folded) {
-        html += `<div class="tl-selcard__fold"><b>${esc(roleWord(FOLD[f].role))}</b> — ` +
-          `${esc(f)}, <time>${esc(fmtY(foldYear(f)))}</time></div>`;
-      }
-      html += `</div>`;
+        `</div></div>`;                                 // /notebox /body
     }
 
     // ── INSIDE: what the block is made of, opened as a pocket on the Timeline —
@@ -870,7 +877,8 @@ export const SelCard = {
       html += `<div class="tl-selcard__go tl-selcard__acts">`;      // __go: keepH() measures it
       for (const d of open) {
         html += `<button type="button" class="tl-selcard__open" data-act="${d.act}" title="${attr(d.title)}"` +
-          ` aria-label="Open in ${attr(d.label)}">${VIEW_ICON[d.act] ?? ''}<span>${esc(d.label)}</span></button>`;
+          ` aria-label="Open in ${attr(d.label)}${d.mode ? `, ${attr(d.mode)}` : ''}">${VIEW_ICON[d.act] ?? ''}<span>${esc(d.label)}</span>` +
+          (d.mode ? `<span class="tl-selcard__open-m">${esc(d.mode)}</span>` : '') + `</button>`;
       }
       html += `</div>`;
     }
@@ -1089,7 +1097,7 @@ export const SelCard = {
        LINKS, stays last. */
     if (!s.minimal && s.type === 'belief') {
       out.push({
-        act: 'braid', label: 'Beliefs',
+        act: 'braid', label: 'Flow', mode: beliefMode(s.id),
         title: 'Follow it as a river of ideas — where it forked, and what it ran alongside',
       });
     }
@@ -1221,9 +1229,8 @@ export const SelCard = {
     const label = m ? `${m[2]} ${m[1]}` : raw;
     const k = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     if (!k(label) || k(label) === k(s.name)) return null;
-    const the = theFor(s.name);
-    const when = s.end > s.start ? `${fmtY(s.start)}–${fmtY(s.end)}` : fmtY(s.start);
-    return { label, line: `as ${the}${s.name}, ${when}` };
+    // Its dates are the record's, already on the dates line — so only the name.
+    return { label, line: `Shown as ${theFor(s.name)}${s.name}` };
   },
 
   presence(s: Subject): string | null {

@@ -1091,3 +1091,55 @@
 }
 .tl-selcard .tl-selcard__inside[aria-expanded="true"] .tl-selcard__inside-i { transform: rotate(180deg); color: var(--tl-accent); }
 .tl-selcard .tl-selcard__inside-v { font-size: var(--tl-text-meta); }
+
+/* ── ROUND 3 · HIERARCHY — three text styles, one edge ───────────────────────
+   "you can still do better at the hierarchy of this one, too many styles,
+   indentations, ...." (owner, 10. 12. 2026). Three text styles on the whole
+   card: the TITLE (the only weight), META (12px ink-3: dates, place, "Shown
+   as", presence, the Related heading, a related row's year, Expand's count,
+   a Flow door's mode) and BODY (13px ink-2: the note, a related name). Below
+   the head everything starts at the card's edge; one hairline, before Related.
+
+   A PICTURE IS 44px; NO PICTURE IS A SMALL QUIET GLYPH, not a grey tile. The
+   column widens only when a real image lands (a cached one lands in the same
+   frame, so only a first fetch moves the title, and it eases). */
+.tl-selcard__id {
+  grid-template-columns: 20px minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: start;
+  transition: grid-template-columns var(--tl-dur-fast) var(--tl-ease), column-gap var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-selcard__id:has(> .tl-selcard__media[data-img]) { grid-template-columns: 44px minmax(0, 1fr); column-gap: 12px; }
+.tl-selcard__media {
+  width: 20px; height: 20px; margin-top: 1px;
+  background: none; border: 0; border-radius: 6px;
+  color: var(--tl-ink-3);
+  transition: width var(--tl-dur-fast) var(--tl-ease), height var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-selcard__media svg { width: 18px; height: 18px; }
+.tl-selcard__media[data-img] {
+  width: 44px; height: 44px; margin-top: 0; border-radius: 8px;
+  background: var(--tl-surface-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tl-selcard__id, .tl-selcard__media { transition: none; }
+}
+.tl-selcard__idtext { gap: 2px; }
+.tl-selcard__idtext .tl-selcard__present,
+.tl-selcard__idtext .tl-selcard__present a { font-size: var(--tl-text-meta); line-height: 1.35; color: var(--tl-ink-3); font-weight: var(--tl-w-regular); }
+.tl-selcard__idtext .tl-selcard__present a { text-decoration: underline; text-decoration-color: var(--tl-rule); text-underline-offset: 2px; }
+.tl-selcard__idtext .tl-selcard__present a:hover { color: var(--tl-ink); }
+
+/* body: the note, and Related rows in the same voice */
+.tl-selcard .tl-selcard__note { font-size: var(--tl-text-body); color: var(--tl-ink-2); }
+.tl-selcard .tl-selcard__more,
+.tl-selcard .tl-selcard__all { font-weight: var(--tl-w-regular); }
+.tl-selcard .tl-selcard__section { font-weight: var(--tl-w-regular); }
+.tl-selcard .tl-selcard__rel-n { font-size: var(--tl-text-body); color: var(--tl-ink-2); }
+.tl-selcard .tl-selcard__rel:hover .tl-selcard__rel-n { color: var(--tl-ink); }
+
+/* controls carry body type, never a heavier weight */
+.tl-selcard .tl-selcard__open { font-weight: var(--tl-w-regular); }
+.tl-selcard .tl-selcard__open > span:first-of-type { flex: none; }
+.tl-selcard__open-m { font-size: var(--tl-text-meta); color: var(--tl-ink-3); }
+.tl-selcard .tl-selcard__inside-k { font-weight: var(--tl-w-regular); }
