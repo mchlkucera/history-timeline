@@ -3085,7 +3085,7 @@ export default function Lab() {
     // 1. TODAY'S LANDING — the default, and exactly what Enter does.
     if (r.to === 'zoom' || r.to === 'vertical') {
       const name = (plan.layer && layerDef(plan.layer)?.name) || r.h.lane || 'Timeline';
-      out.push({ key: 'home', label: `In ${name}`, short: `in ${laneShort(name)}`, act: () => takeRow(r) });
+      out.push({ key: 'home', label: `In the ${laneShort(name)} lane`, short: `in the ${laneShort(name)} lane`, act: () => takeRow(r) });
     } else {
       out.push({ key: 'here', label: `On ${destWord(r.to)}`, short: `on ${destWord(r.to)}`, act: () => takeRow(r) });
     }
@@ -3107,7 +3107,7 @@ export default function Lab() {
     if (onTl) for (const l of lanesOf(id)) {
       if (l.id === plan.layer || !Layers.has(l.id)) continue;
       out.push({
-        key: 'lane:' + l.id, label: `In ${l.name}`, short: `in ${laneShort(l.name)}`,
+        key: 'lane:' + l.id, label: `In the ${laneShort(l.name)} lane`, short: `in the ${laneShort(l.name)} lane`,
         act: () => { pickLane(id, l.id); goToSubject(id, tlTo, 'search'); },
       });
     }

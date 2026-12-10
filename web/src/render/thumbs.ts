@@ -22,11 +22,23 @@
    request succeeds and the canvas stays untainted — getImageData and toBlob
    keep working for any view that exports a picture of itself.
 
+   A PICTURE THAT CANNOT BE SEEN IS NOT SHOWN (audit D33). A picture that
+   fails to load, or that is near-black with no light detail (the Abbasid
+   black flag, a black glyph on a transparent field, Saudi Arabia's dark
+   green, a dark oil portrait) vanishes on a dark bar. It is judged ONCE, from
+   its own pixels, when it loads: a 16px sample of the same centre crop the
+   canvas draws, read off a scratch canvas — the image is CORS-clean, so this
+   works even though the board's own canvas may not be. Either way the slot
+   the board reserved is not left empty: drawThumb paints the category glyph
+   (the card's, selcard-icons.ts) in it instead.
+
    VISIBLE FIRST. The queue is last-asked-first-served and forgets what has not
    been asked for in a while: after a fast pan across three thousand years the
    bars now on screen load first, and the hundred the reader flew past are not
    fetched at all until they come back into view.
    ============================================================================= */
+
+import { GLYPH } from './selcard-icons';
 
 export type ThumbKind = 'flag' | 'coa' | 'portrait' | 'lead' | 'image';
 export interface ThumbInfo { src: string; kind: ThumbKind }
@@ -114,6 +126,33 @@ function pump() {
   }
 }
 
+/** Mean brightness (HSV value) of the opaque pixels, and the share of them
+ *  that are light, over the centre square drawThumb crops. null when the
+ *  pixels cannot be read. */
+function tone(img: HTMLImageElement): { v: number; light: number } | null {
+  try {
+    const c = document.createElement('canvas');
+    c.width = c.height = 16;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    if (!x) return null;
+    const w = img.naturalWidth, h = img.naturalHeight, side = Math.min(w, h);
+    x.drawImage(img, (w - side) / 2, (h - side) / 2, side, side, 0, 0, 16, 16);
+    const p = x.getImageData(0, 0, 16, 16).data;
+    let n = 0, sv = 0, lt = 0;
+    for (let i = 0; i < p.length; i += 4) {
+      if (p[i + 3] < 128) continue;
+      n++;
+      const v = Math.max(p[i], p[i + 1], p[i + 2]) / 255;
+      sv += v; if (v > 0.6) lt++;
+    }
+    return n ? { v: sv / n, light: lt / n } : { v: 0, light: 0 };   // all transparent reads as nothing
+  } catch { return null; }                                          // tainted after all: keep the picture
+}
+/** Near-black with no light detail: dark on average AND under 6% light
+ *  pixels, so a dark field with a white emblem (Soviet red, the Ottoman
+ *  crescent) keeps its picture. Measured over all 611 thumbs (10. 12. 2026). */
+const isDim = (t: { v: number; light: number } | null) => !!t && t.v < 0.45 && t.light < 0.06;
+
 async function load(src: string): Promise<Img> {
   const img = new Image();
   img.crossOrigin = 'anonymous';
@@ -121,6 +160,7 @@ async function load(src: string): Promise<Img> {
   img.src = src;
   await img.decode();
   if (!img.naturalWidth) throw new Error('empty');
+  if (isDim(tone(img))) throw new Error('dim');
   if (typeof createImageBitmap === 'function') {
     try { return await createImageBitmap(img); } catch { /* fall back to the element */ }
   }
@@ -179,7 +219,7 @@ export function onThumbsReady(cb: () => void): () => void {
  */
 export function drawThumb(ctx: CanvasRenderingContext2D, id: string, x: number, y: number, size: number, r = 3): boolean {
   const img = thumbImage(id);
-  if (!img) return false;
+  if (!img) return failed.has(id) ? drawGlyph(ctx, id, x, y, size) : false;
   const w = (img as ImageBitmap).width || (img as HTMLImageElement).naturalWidth;
   const h = (img as ImageBitmap).height || (img as HTMLImageElement).naturalHeight;
   if (!w || !h) return false;
@@ -193,5 +233,45 @@ export function drawThumb(ctx: CanvasRenderingContext2D, id: string, x: number, 
   ctx.clip();
   ctx.drawImage(img, sx, sy, side, side, x, y, size, size);
   ctx.restore();
+  return true;
+}
+
+/* ── THE FALLBACK: the category glyph in the reserved slot (audit D33) ──────
+   Which glyph, from what the manifest knows: a flag or arms is a state's, a
+   portrait a life's, a curated lane's code names its topic; anything else is
+   the plain event leaf. Each glyph is rasterised once, in white — it sits on
+   a coloured bar, like the bar's own name. */
+const LANE_GLYPH: Record<string, string> = {
+  RL: 'belief', PH: 'idea', PI: 'idea', TE: 'tech', SC: 'tech', MD: 'tech',
+  AR: 'culture', LT: 'culture', MU: 'culture', FM: 'culture', DS: 'culture', MZ: 'person',
+  EX: 'reach', EC: 'society', GE: 'nature',
+};
+function glyphKeyOf(id: string): string {
+  const k = manifest?.get(id)?.kind;
+  if (k === 'flag' || k === 'coa' || id.startsWith('polity:')) return 'polity';
+  if (k === 'portrait') return 'person';
+  const lane = /^lane:([A-Z]{2}):/.exec(id);
+  if (lane && LANE_GLYPH[lane[1]]) return LANE_GLYPH[lane[1]];
+  return 'event';
+}
+const glyphs = new Map<string, HTMLImageElement | null>();   // null = loading
+function glyphImage(key: string): HTMLImageElement | null {
+  const hit = glyphs.get(key);
+  if (hit !== undefined) return hit;
+  glyphs.set(key, null);
+  const svg = (GLYPH[key] || GLYPH.event).replace('stroke="currentColor"', 'stroke="#fff"').replace(/fill="currentColor"/g, 'fill="#fff"')
+    .replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" ');
+  const im = new Image();
+  im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  im.decode().then(() => { glyphs.set(key, im); notify(); }, () => { /* no glyph: the slot stays empty */ });
+  return null;
+}
+function drawGlyph(ctx: CanvasRenderingContext2D, id: string, x: number, y: number, size: number): boolean {
+  const g = glyphImage(glyphKeyOf(id));
+  if (!g) return false;
+  const a = ctx.globalAlpha;
+  ctx.globalAlpha = a * 0.9;
+  ctx.drawImage(g, x, y, size, size);
+  ctx.globalAlpha = a;
   return true;
 }

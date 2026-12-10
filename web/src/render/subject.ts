@@ -23,6 +23,7 @@ import { BELIEFS, EVENTS, GEO, PLACES, POLITIES, evId, CATBY, LANES, fmtRange, f
 // nothing else needs it, and shared.ts re-exports EVENTS because every renderer
 // draws them — this is read in exactly one place, by describe().
 import { NOTES } from '@/data/events';
+import { REGION_NAME } from './layers';
 import { REL, SPREADCAT, lvlOfWeight, peakOf, relDir, relIndex } from './relations';
 
 // ---------- the polity alias table ----------
@@ -208,7 +209,9 @@ const known = (s: unknown): string => {
  * anachronism: the atlas calls the Habsburg lands "Austrian Empire" from 1715,
  * a name they took only in 1804.
  */
-const TYPOS: [RegExp, string][] = [[/\bEgyption\b/g, 'Egyptian'], [/\bNeterlands\b/g, 'Netherlands'], [/\bKingfom\b/g, 'Kingdom']];
+const TYPOS: [RegExp, string][] = [[/\bEgyption\b/g, 'Egyptian'], [/\bNeterlands\b/g, 'Netherlands'], [/\bKingfom\b/g, 'Kingdom'],
+  // audit D17, the twin of build-polities readable(): one spelling, a capital
+  [/\bVice-Royalty\b/g, 'Viceroyalty'], [/^central Asian khanates$/, 'Central Asian khanates']];
 export function atlasName(s0: string, snapshotYear?: number): string {
   let s = s0.trim();
   for (const [re, to] of TYPOS) s = s.replace(re, to);
@@ -295,7 +298,7 @@ function eventFor(id: string): any[] | null {
 }
 
 const laneLabel = (k: string) =>
-  ({ CO: 'Deep time', EU: 'Europe', ME: 'MidEast & Africa', AS: 'Asia', AM: 'Americas' } as Record<string, string>)[k]
+  REGION_NAME[k]
   || LANES.find(l => l.key === k)?.label || k;
 
 /* ---------------------------------------------------------------------------

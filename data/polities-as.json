@@ -4,12 +4,12 @@
    "from":[],"to":[],
    "note":"largest Bronze Age civilisation by area, with planned brick cities and an undeciphered script"},
 
-  {"id":"shang-dynasty","name":"Shang Dynasty","start":-1600,"end":-1046,"region":"AS",
+  {"id":"shang-dynasty","name":"Shang dynasty","start":-1600,"end":-1046,"region":"AS",
    "weight":[[-1600,2],[-1250,4],[-1100,3],[-1046,3]],
    "from":[],"to":["zhou-dynasty"],
    "note":"first Chinese state confirmed by writing, via oracle-bone divination records"},
 
-  {"id":"zhou-dynasty","name":"Zhou Dynasty","start":-1046,"end":-256,"region":"AS",
+  {"id":"zhou-dynasty","name":"Zhou dynasty","start":-1046,"end":-256,"region":"AS",
    "weight":[[-1046,4],[-950,6],[-771,4],[-475,2],[-256,1]],
    "from":["shang-dynasty"],"to":["qin-dynasty"],
    "note":"longest Chinese dynasty; its slow collapse into warring states produced Confucius, Laozi and Chinese political philosophy"},
@@ -19,7 +19,7 @@
    "from":[],"to":[],
    "note":"first empire to unify almost all of South Asia; Ashoka's edicts spread Buddhism across Asia"},
 
-  {"id":"qin-dynasty","name":"Qin Dynasty","start":-221,"end":-206,"region":"AS",
+  {"id":"qin-dynasty","name":"Qin dynasty","start":-221,"end":-206,"region":"AS",
    "weight":[[-221,7],[-212,8],[-206,3]],
    "from":["zhou-dynasty"],"to":["han-dynasty"],
    "note":"unified China in a single generation and set the imperial template that lasted 2,100 years"},
@@ -39,7 +39,7 @@
    "from":["han-dynasty"],"to":["jin-dynasty"],
    "note":"Wei, Shu and Wu split the Han inheritance, becoming East Asia's most retold historical drama"},
 
-  {"id":"jin-dynasty","name":"Jin Dynasty","start":266,"end":420,"region":"AS",
+  {"id":"jin-dynasty","name":"Jin dynasty","start":266,"end":420,"region":"AS",
    "weight":[[266,5],[290,6],[316,3],[400,3],[420,2]],
    "from":["three-kingdoms"],"to":["sui-dynasty","sixteen-kingdoms"],
    "note":"briefly reunified China in 280, then lost the north and preserved classical culture in the south"},
@@ -59,12 +59,12 @@
    "from":["rouran-khaganate"],"to":["uyghur-khaganate"],
    "note":"first empire to call itself Turk, stretching from Manchuria to the Black Sea and linking Byzantium to China"},
 
-  {"id":"sui-dynasty","name":"Sui Dynasty","start":581,"end":618,"region":"AS",
+  {"id":"sui-dynasty","name":"Sui dynasty","start":581,"end":618,"region":"AS",
    "weight":[[581,5],[605,7],[618,3]],
    "from":["jin-dynasty"],"to":["tang-dynasty"],
    "note":"reunified China after three centuries of division and dug the Grand Canal that still binds north to south"},
 
-  {"id":"tang-dynasty","name":"Tang Dynasty","start":618,"end":907,"region":"AS",
+  {"id":"tang-dynasty","name":"Tang dynasty","start":618,"end":907,"region":"AS",
    "weight":[[618,7],[700,10],[755,9],[820,6],[907,2]],
    "from":["sui-dynasty"],"to":["song-dynasty"],
    "note":"the cosmopolitan peak of the Chinese world order; Chang'an was the largest city on Earth"},
@@ -94,7 +94,7 @@
    "from":[],"to":["french-empire"],
    "note":"won independence from China in 939 and held it for nine centuries, expanding south to the Mekong"},
 
-  {"id":"song-dynasty","name":"Song Dynasty","start":960,"end":1279,"region":"AS",
+  {"id":"song-dynasty","name":"Song dynasty","start":960,"end":1279,"region":"AS",
    "weight":[[960,6],[1100,8],[1127,4],[1200,5],[1279,2]],
    "from":["tang-dynasty"],"to":["yuan-dynasty"],
    "note":"the world's richest and most technologically advanced economy: gunpowder, printing, paper money, the compass"},
@@ -114,7 +114,7 @@
    "from":["kievan-rus","abbasid-caliphate"],"to":["yuan-dynasty","timurid-empire","muscovy","golden-horde","chagatai-khanate"],
    "note":"largest contiguous land empire in history, briefly making Eurasia a single connected space"},
 
-  {"id":"yuan-dynasty","name":"Yuan Dynasty","start":1271,"end":1368,"region":"AS",
+  {"id":"yuan-dynasty","name":"Yuan dynasty","start":1271,"end":1368,"region":"AS",
    "weight":[[1271,8],[1300,8],[1350,5],[1368,3]],
    "from":["mongol-empire","song-dynasty"],"to":["ming-dynasty"],
    "note":"first foreign dynasty to rule all China; Marco Polo's Cathay"},
@@ -129,7 +129,7 @@
    "from":["kamakura-shogunate"],"to":["tokugawa-shogunate"],
    "note":"weak centre that produced Zen aesthetics, Noh and tea ceremony before dissolving into civil war"},
 
-  {"id":"ming-dynasty","name":"Ming Dynasty","start":1368,"end":1644,"region":"AS",
+  {"id":"ming-dynasty","name":"Ming dynasty","start":1368,"end":1644,"region":"AS",
    "weight":[[1368,7],[1420,9],[1550,7],[1600,7],[1644,3]],
    "from":["yuan-dynasty"],"to":["qing-dynasty"],
    "note":"restored native rule, sent Zheng He's treasure fleets to Africa, then turned inward"},
@@ -154,7 +154,7 @@
    "from":["ashikaga-shogunate"],"to":["empire-of-japan"],
    "note":"two and a half centuries of enforced peace and near-total isolation, ended by American gunboats"},
 
-  {"id":"qing-dynasty","name":"Qing Dynasty","start":1644,"end":1912,"region":"AS",
+  {"id":"qing-dynasty","name":"Qing dynasty","start":1644,"end":1912,"region":"AS",
    "weight":[[1644,6],[1750,9],[1820,8],[1900,4],[1912,2]],
    "from":["ming-dynasty"],"to":["republic-of-china","mongolia"],
    "note":"Manchu conquerors who doubled China's territory and ruled a third of humanity before collapsing under Western pressure"},
