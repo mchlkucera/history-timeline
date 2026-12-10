@@ -34,3 +34,6 @@ data/geo/*.geojson
 
 # scratch
 /shots/
+
+# build-thumbs.mjs resumable cache (Wikipedia/Wikidata answers)
+.cache/
