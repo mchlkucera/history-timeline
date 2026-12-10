@@ -2000,6 +2000,26 @@ body.tl-dragging { cursor: grabbing; }
   box-shadow: -5px 0 0 -4px var(--tl-rule-soft);
 }
 
+/* Explicit columns, so a cell can be dropped without the rest re-flowing. */
+.tl-timerail > .tl-timerail__tools { grid-column: 1; grid-row: 1; }
+.tl-timerail > .tl-timerail__year  { grid-column: 2; grid-row: 1; }
+.tl-timerail > .tl-scale           { grid-column: 3; grid-row: 1; }
+.tl-timerail > .tl-timerail__read  { grid-column: 4; grid-row: 1; }
+/* A VIEW WITH NOTHING TO PLAY OR SET (Timeline, Vertical) does not show two
+   blank slots: the readout takes their width and starts at the rail's left
+   edge. The column widths are unchanged, so the track does not move. Phones
+   keep the slots: the folded layers button sits there. */
+@media (min-width: 760px) {
+  .tl-timerail:not(:has(> .tl-timerail__tools > .tl-railctl:not([hidden]) .tl-transport, > .tl-timerail__tools > .tl-timerail__opts)) > .tl-timerail__tools { display: none; }
+  .tl-app .tl-timerail:not(:has(> .tl-timerail__tools > .tl-railctl:not([hidden]) .tl-transport, > .tl-timerail__tools > .tl-timerail__opts)) > .tl-timerail__year {
+    grid-column: 1 / 3;
+    width: auto;
+    align-items: flex-start;
+    text-align: left;
+    padding-left: var(--tl-space-5);
+  }
+}
+
 /* The transport, as icons in slot 1. Ids and handlers are unchanged. */
 .tl-railctl { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .tl-railctl[hidden] { display: none; }
