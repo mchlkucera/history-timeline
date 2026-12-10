@@ -386,6 +386,47 @@ export const fmtBig = (y: number) => {
 };
 export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
+/* ── ONE YEAR FORMATTER (audit 10. 12. 2026, N20 / D16) ─────────────────────
+   Every year a reader sees goes through these two, so the axis, the rail, the
+   card and search cannot disagree ("1 BCE" vs "1 CE", "27 BCE – 395" vs
+   "27 BCE–395", "313 CE" vs "117", "509 BCE–27 BCE" vs "312 BCE–476").
+
+   fmtYear(y)          a year standing alone
+     BCE always marked     "27 BCE"   (0 prints "1 BCE": there is no year 0)
+     CE below 1000 marked  "313 CE"   — "117" alone is not obviously a year
+     CE from 1000 bare     "1783"
+     deep time             "300 million yrs ago" (fmtBig's ladder)
+   fmtYear(y, 'axis')  a ruler label: CE bare except year 1 ("1 CE"), because
+                       the ruler's neighbours already say which era it is
+   fmtRange(a, b)      one en dash with spaces, the era said once
+     both BCE              "509 – 27 BCE"
+     BCE into CE           "27 BCE – 395"
+     both CE               "77 – 157 CE" · "476 – 1453" · "1492 – 1776"
+     still going           "500 BCE – today" · "1991 – today" — an end at or
+                           after YREF is "today", never "2026". Pass
+                           { ongoing: false } for a WINDOW (the rail readout),
+                           whose right edge is a year, not a claim.        */
+const DEEP_AGO = 20000;
+export const fmtYear = (y: number, ctx?: 'axis'): string => {
+  y = Math.round(y);
+  if (YREF - y >= DEEP_AGO) return fmtBig(y);
+  if (y <= 0) return (y === 0 ? 1 : -y) + ' BCE';
+  if (ctx === 'axis') return y === 1 ? '1 CE' : String(y);
+  return y < 1000 ? y + ' CE' : String(y);
+};
+export const fmtRange = (a: number, b: number, o: { ongoing?: boolean } = {}): string => {
+  a = Math.round(a); b = Math.round(b);
+  if (a > b) [a, b] = [b, a];
+  if (a === b) return fmtYear(a);
+  const ongoing = o.ongoing ?? b >= YREF;
+  if (ongoing) return `${fmtYear(a)} – today`;
+  const deepA = YREF - a >= DEEP_AGO;
+  if (deepA) return `${fmtYear(a)} – ${fmtYear(b)}`;
+  if (b <= 0) return `${a === 0 ? 1 : -a} – ${fmtYear(b)}`;          // 509 – 27 BCE
+  if (a <= 0) return `${fmtYear(a)} – ${b}`;                          // 27 BCE – 395
+  return b < 1000 ? `${a} – ${b} CE` : `${a} – ${b}`;                 // 77 – 157 CE · 476 – 1453
+};
+
 // ---------- the piecewise time scale ----------
 // ONE C1 scale from a decade to the Big Bang. Linear in years for everything a person
 // would call history (the last 10,000 years), morphing continuously into log-of-years-
