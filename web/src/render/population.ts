@@ -28,6 +28,7 @@ import {
   $, GEO, POPS, TimeStore, clamp, fitCanvas, fmtY, fontMono, fontUI, hideTip, reduceMotion, repaintOnFonts, showTip,
   tokens, type Tokens,
 } from './shared';
+import { plateFrame, stageHeight } from './frame';
 
 // ---------------------------------------------------------------- geography model
 // A population centre. `w0` is its weight in the agrarian world (~1 CE), `w1` its
@@ -647,14 +648,18 @@ export const Pop = {
   render() {
     if (!this.ensureDom()) return;
     if (this._wantYear != null && this.slices().length) this.syncToYear(this._wantYear);
-    const d = fitCanvas(this.cv, this.H); if (!d) return;
-    const { cw, ctx } = d; const H = this.H; const T = tokens();
+    // THE STAGE, NOT A BAND (audit D25): the canvas takes the whole stage
+    // height and the plate is framed exactly as Borders frames it (frame.ts).
+    // this.H (Lab's 1000:403 band) is only the fallback for a hidden view.
+    const cw0 = this.cv.clientWidth || this.cv.parentElement!.clientWidth;
+    const d = fitCanvas(this.cv, cw0 ? stageHeight(this.cv, cw0) : this.H); if (!d) return;
+    const { cw, ctx } = d; const H = d.ch; const T = tokens();
     const dark = lum(parseRGB(T.bg, [245, 247, 246])) < 0.4;
     const land = parseRGB(css('--tl-land') || css('--land'), dark ? [30, 42, 44] : [237, 239, 233]);
     const lowC = parseRGB(T.s[3], dark ? [210, 166, 60] : [138, 107, 21]);   // society ochre
     const hiC = parseRGB(T.ink, dark ? [222, 230, 228] : [18, 24, 26]);
 
-    ctx.fillStyle = T.bg; ctx.fillRect(0, 0, cw, H);
+    ctx.fillStyle = T.sea; ctx.fillRect(0, 0, cw, H);
 
     const S = this.slices();
     if (!POPS || !S.length) {
@@ -663,15 +668,12 @@ export const Pop = {
       return;
     }
 
-    // The plate keeps the 360x145 equirectangular aspect and letterboxes inside whatever
-    // height the shell gives us. Stretching it to fill would put Siberia and the Sahara
-    // at the wrong shape, which is precisely what this view is supposed to be read for.
-    const ASP = 360 / 145;
-    let mw = cw, mh = cw / ASP;
-    if (mh > H) { mh = H; mw = H * ASP; }
-    const ox = Math.round((cw - mw) / 2), oy = Math.round((H - mh) / 2);
+    // The plate keeps the 360x145 equirectangular aspect — stretching it would put
+    // Siberia and the Sahara at the wrong shape, which is precisely what this view is
+    // read for — and is framed by the one rule every map mode shares (frame.ts):
+    // covering the stage, or on a portrait phone fitting the land.
+    const { mw, mh, ox, oy } = plateFrame(cw, H);
     this.proj = { ox, oy, mw, mh };
-    ctx.fillStyle = T.sea; ctx.fillRect(ox, oy, mw, mh);
 
     // land silhouette (present-day coastline; coastlines are the one thing that barely moves)
     //
@@ -836,9 +838,9 @@ export const Pop = {
         const ax = (midLo + 180) / 360 * mw, ay = (85 - midLa) / 145 * mh;
         const label = c.n.toUpperCase();
         const tw = ctx.measureText(label).width;
-        const x = clamp(ax - tw / 2 - 4, 2, mw - tw - 10);
+        const x = clamp(ax - tw / 2 - 4, Math.max(2, -ox + 2), Math.min(mw, cw - ox) - tw - 10);
         let y = ay - 16;
-        if (y < 4) y = ay + 8;
+        if (y < Math.max(4, -oy + 4)) y = ay + 8;
         const box = [x, y, tw + 8, 13];
         if (placed.some(p => box[0] < p[0] + p[2] + 4 && p[0] < box[0] + box[2] + 4 && box[1] < p[1] + p[3] + 3 && p[1] < box[1] + box[3] + 3)) continue;
         placed.push(box); shown++;
@@ -858,7 +860,7 @@ export const Pop = {
     }
 
     ctx.restore();   // out of the map's translate + clip, back into canvas space
-    this.legend(ctx, ox + mw, oy + mh, T, lowC, hiC, sc);
+    this.legend(ctx, Math.min(ox + mw, cw), Math.min(oy + mh, H), T, lowC, hiC, sc);
 
     // ---- rail / readout / caption
     const yEl = this.el('#popYear', '#cartoYear'); if (yEl) yEl.textContent = fmtY(yr);
