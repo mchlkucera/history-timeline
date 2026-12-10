@@ -93,6 +93,11 @@ const ALIAS = {
   'denmark': [['Denmark-Norway', 1000, 1000]],
   'kalmar-union': [['Denmark-Norway', 1397, 1523]],
   'golden-horde': ['Khanate of the Golden Horde'],
+  // the atlas's spellings of the modern states (round 3, 10. 12. 2026)
+  'republic-of-the-congo': [['Congo', 1960, 2026]], 'cote-divoire': ['Ivory Coast'], 'eswatini': ['Swaziland'], 'the-gambia': ['Gambia, The'],
+  'north-macedonia': ['Macedonia'], 'belarus': ['Byelarus'], 'sri-lanka': ['Ceylon'],
+  'north-korea': ["Korea, Democratic People's Republic of"], 'south-korea': ['Korea, Republic of'],
+  'italy': ['Italy', 'Kingfom of Italy'], 'oman': ['Muscat and Oman'],
   'grand-duchy-of-lithuania': [['Lithuania', 1236, 1569]],
   'teutonic-order-state': ['Teutonic Knights', 'Teutonic Order'],
   'sukhothai-kingdom': ['Sukhothai'],
@@ -107,7 +112,6 @@ const ALIAS = {
   'russian-empire': [['Russia', 1721, 1917], 'Russian Empire'],
   'soviet-union': ['USSR'],
   'russian-federation': [['Russia', 1991, 2026]],
-  'italy': ['Italy'],
   // ---- Middle East and Africa ----
   'ancient-egypt': [['Egypt', -3100, -30]],
   'assyria': ['Assyria', 'Assyrians'],
@@ -269,6 +273,16 @@ const WINDOW = {
 // the Swedish Empire (1611-1721). An entry here says, in so many years: inside
 // [y0, y1] this polity beats every other claimant of any string it claims.
 // Outside it the ordinary ranking applies. Emitted as `wins` in polities.json.
+// YEARS A STATE DID NOT EXIST in the middle of its record: one record per
+// state, the gap in its note, and the snapshots inside the gap left to the
+// map's own record ("Lithuania, part of the Soviet Union"). Exclusive bounds:
+// sovereign again in the end year. (Round 3, 10. 12. 2026.)
+const GAPS = {
+  lithuania: [1940, 1990], latvia: [1940, 1991], estonia: [1940, 1991],
+  armenia: [1920, 1991], georgia: [1921, 1991], azerbaijan: [1920, 1991],
+  serbia: [1918, 2006], montenegro: [1918, 2006], austria: [1938, 1945],
+  czechoslovakia: [1939, 1945], syria: [1958, 1961],
+};
 const PRECEDENCE = {
   'swedish-empire': [1611, 1721],
 };
@@ -292,7 +306,7 @@ for (const f of FILES) {
 if (!polities.length) throw new Error('no polity table found — expected ' + DATA);
 
 const byId = new Map(polities.map(p => [p.id, p]));
-for (const [t, k] of [['ALIAS', ALIAS], ['WINDOW', WINDOW], ['PRECEDENCE', PRECEDENCE]]) {
+for (const [t, k] of [['ALIAS', ALIAS], ['WINDOW', WINDOW], ['PRECEDENCE', PRECEDENCE], ['GAPS', GAPS]]) {
   for (const id of Object.keys(k)) if (!byId.has(id)) throw new Error(`${t} names an unknown polity: ${id}`);
 }
 
@@ -315,7 +329,9 @@ const yearSovs = YEARS.map(y => {
 // polityForFeature resolves the name before the sovereign).
 const WORLDS_PATH = path.resolve(ROOT, 'public/data/worlds.json');
 const WORLDS = JSON.parse(fs.readFileSync(WORLDS_PATH, 'utf8'));
-const yearNames = YEARS.map(y => new Set((WORLDS[String(y)] || []).filter(f => f[1] !== 0).map(f => f[0])));
+// (every string the map draws, in fact: world-block leaves the smallest
+// territories out — Swaziland, The Gambia — and those are clickable too)
+const yearNames = YEARS.map(y => new Set((WORLDS[String(y)] || []).flatMap(f => f[1] !== 0 ? [f[0], f[1]] : [f[0]])));
 const universe = new Set();
 for (const m of yearSovs) for (const k of m.keys()) universe.add(k);
 for (const m of yearNames) for (const k of m) universe.add(k);
@@ -365,6 +381,7 @@ for (const p of polities) {
     // the "Mali" of the 1715 map, Saudi Arabia (1932) not "Arabia (Nejd)" in
     // 1914; those fall through to the map's own record (visual review, 10. 12. 2026).
     if (y < p.start || y > p.end) return;
+    if (GAPS[p.id] && y > GAPS[p.id][0] && y < GAPS[p.id][1]) return;
     const hit = [];
     for (const [s, g] of claims) if (y >= g.y0 && y <= g.y1 && (yearSovs[i].has(s) || yearNames[i].has(s))) hit.push(s);
     if (hit.length) { match[y] = hit; span++; for (const s of hit) area += yearSovs[i].get(s); }
@@ -431,10 +448,10 @@ const PEOPLES = /hunter|gatherer|forag|fisher|ficher|farmer|pastoral|nomad|herde
 // THE ATLAS'S OWN SPELLING, cleaned for display — keep in step with subject.ts
 // atlasName(). "Tanzania, United Republic of" is an index entry, not a name;
 // "Egyption" and "Neterlands" are typos in the border data.
-const TYPOS = [[/\bEgyption\b/g, 'Egyptian'], [/\bNeterlands\b/g, 'Netherlands']];
+const TYPOS = [[/\bEgyption\b/g, 'Egyptian'], [/\bNeterlands\b/g, 'Netherlands'], [/\bKingfom\b/g, 'Kingdom']];
 const readable = (s0) => {
   let s = s0; for (const [re, to] of TYPOS) s = s.replace(re, to);
-  const m = /^(.+?),\s*(.+\bof)$/.exec(s); return m ? `${m[2]} ${m[1]}` : s;
+  const m = /^(.+?),\s*(.+\bof|The)$/.exec(s); return m ? `${m[2]} ${m[1]}` : s;
 };
 // A COLONY, PROVINCE OR VASSAL the atlas draws as its own sovereign carries
 // no ruler in the data, so the ones we know are listed here, each with the
@@ -500,7 +517,7 @@ YEARS.forEach((y, i) => {
     // who it belonged to that year: the known table first, else the atlas's sovereign
     const known1 = (PART_OF[key] || []).find(([, a, b]) => y >= a && y <= b);
     const part = known1 ? `${y}|id:${known1[0]}|${known1[3] || ''}`
-      : sub ? `${y}|${curatedFor([rawSov], y) ? 'id:' + curatedFor([rawSov], y) : 'key:' + sov}|` : '';
+      : sub && !/^\d+$/.test(sov) ? `${y}|${curatedFor([rawSov], y) ? 'id:' + curatedFor([rawSov], y) : 'key:' + sov}|` : '';
     // the bbox centre of each ring, weighted by bbox area — decodeSnapshot's own measure
     let cx = 0, cy = 0, w = 0;
     for (const d of f[2]) {

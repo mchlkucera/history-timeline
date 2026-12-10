@@ -106,12 +106,12 @@
 
   {"id":"french-empire","name":"French Empire","start":1792,"end":1962,"region":"EU",
    "weight":[[1792,6],[1812,9],[1830,5],[1920,8],[1945,4],[1962,5]],
-   "from":["kingdom-of-france","dai-viet"],"to":["european-union","colonial-africa","algeria","mali","chad","niger","mauritania","vietnam"],
+   "from":["kingdom-of-france","dai-viet"],"to":["european-union","colonial-africa","algeria","mali","chad","niger","mauritania","vietnam","france"],
    "note":"revolutionary and Napoleonic France, then the second-largest colonial empire until decolonisation"},
 
   {"id":"spanish-empire","name":"Spanish Empire","start":1479,"end":1898,"region":"EU",
    "weight":[[1479,5],[1580,9],[1700,6],[1810,5],[1898,2]],
-   "from":["visigothic-kingdom","aztec-empire","inca-empire"],"to":["dutch-empire","new-spain","viceroyalty-of-peru","gran-colombia"],
+   "from":["visigothic-kingdom","aztec-empire","inca-empire"],"to":["dutch-empire","new-spain","viceroyalty-of-peru","gran-colombia","spain"],
    "note":"the first global empire, funded by American silver, on which the sun never set"},
 
   {"id":"portuguese-empire","name":"Portuguese Empire","start":1139,"end":1999,"region":"EU",
@@ -121,7 +121,7 @@
 
   {"id":"dutch-empire","name":"Dutch Republic and Empire","start":1581,"end":1949,"region":"EU",
    "weight":[[1581,3],[1650,7],[1750,5],[1850,4],[1949,3]],
-   "from":["spanish-empire"],"to":["european-union","belgium","dutch-east-indies"],
+   "from":["spanish-empire"],"to":["european-union","belgium","dutch-east-indies","netherlands"],
    "note":"a merchant republic that broke from Spain and ran the world's first great trading company"},
 
   {"id":"polish-lithuanian-commonwealth","name":"Polish-Lithuanian Commonwealth","start":1569,"end":1795,"region":"EU",
@@ -176,7 +176,7 @@
 
   {"id":"austria-hungary","name":"Austria-Hungary","start":1867,"end":1918,"region":"EU",
    "weight":[[1867,5],[1900,6],[1918,3]],
-   "from":["habsburg-monarchy"],"to":["hungary"],
+   "from":["habsburg-monarchy"],"to":["hungary","austria","czechoslovakia"],
    "note":"the Dual Monarchy of eleven nationalities, whose collapse in 1918 remade central Europe"},
 
   {"id":"prussia","name":"Prussia","start":1701,"end":1871,"region":"EU",
@@ -211,7 +211,7 @@
 
   {"id":"soviet-union","name":"Soviet Union","start":1922,"end":1991,"region":"EU",
    "weight":[[1922,5],[1945,8],[1965,9],[1980,8],[1991,5]],
-   "from":["russian-empire"],"to":["russian-federation","ukraine","kazakhstan"],
+   "from":["russian-empire"],"to":["russian-federation","ukraine","kazakhstan","belarus","moldova","uzbekistan","kyrgyzstan","turkmenistan","tajikistan"],
    "note":"the first communist state and a nuclear superpower that split the postwar world in two"},
 
   {"id":"russian-federation","name":"Russian Federation","start":1991,"end":2026,"region":"EU",
@@ -321,5 +321,125 @@
   {"id":"teutonic-order-state","name":"State of the Teutonic Order","start":1230,"end":1525,"region":"EU",
    "weight":[[1230,1],[1400,2],[1525,1]],
    "from":[],"to":[],
-   "note":"the crusading knights' state on the Baltic, conquered from the Prussians; secularised as Ducal Prussia in 1525"}
+   "note":"the crusading knights' state on the Baltic, conquered from the Prussians; secularised as Ducal Prussia in 1525"},
+
+  {"id":"cyprus","name":"Cyprus","start":1960,"end":2026,"region":"EU",
+   "weight":[[1960,1],[1993,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"independent of Britain in 1960; divided since the Turkish invasion of 1974"},
+
+  {"id":"serbia","name":"Serbia","start":1878,"end":2026,"region":"EU",
+   "weight":[[1878,1],[1952,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"independent at the Congress of Berlin in 1878; part of Yugoslavia 1918-2006, then independent again"},
+
+  {"id":"montenegro","name":"Montenegro","start":1878,"end":2026,"region":"EU",
+   "weight":[[1878,1],[1952,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"independent at the Congress of Berlin in 1878; part of Yugoslavia 1918-2006, then independent again"},
+
+  {"id":"switzerland","name":"Switzerland","start":1848,"end":2026,"region":"EU",
+   "weight":[[1848,1],[1937,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"the federal state of 1848, heir to the old Swiss Confederacy; neutral through both world wars"},
+
+  {"id":"iceland","name":"Iceland","start":1918,"end":2026,"region":"EU",
+   "weight":[[1918,1],[1972,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"a sovereign kingdom under the Danish crown from 1918, a republic since 1944"},
+
+  {"id":"spain","name":"Spain","start":1898,"end":2026,"region":"EU",
+   "weight":[[1898,1],[1962,2],[2026,1]],
+   "from":["spanish-empire"],"to":[],
+   "note":"Spain after its empire ended in 1898: a republic 1931-39, Franco 1939-75, a democracy since 1978"},
+
+  {"id":"albania","name":"Albania","start":1912,"end":2026,"region":"EU",
+   "weight":[[1912,1],[1969,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"declared independent of the Ottoman Empire in 1912; a communist state 1944-1991"},
+
+  {"id":"austria","name":"Austria","start":1918,"end":2026,"region":"EU",
+   "weight":[[1918,1],[1972,2],[2026,1]],
+   "from":["austria-hungary"],"to":[],
+   "note":"the republic of 1918; annexed by Germany 1938-1945, neutral and sovereign again since 1955"},
+
+  {"id":"estonia","name":"Estonia","start":1918,"end":2026,"region":"EU",
+   "weight":[[1918,1],[1972,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"independent 1918-1940, annexed by the Soviet Union; independent again since 1991"},
+
+  {"id":"latvia","name":"Latvia","start":1918,"end":2026,"region":"EU",
+   "weight":[[1918,1],[1972,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"independent 1918-1940, annexed by the Soviet Union; independent again since 1991"},
+
+  {"id":"lithuania","name":"Lithuania","start":1918,"end":2026,"region":"EU",
+   "weight":[[1918,1],[1972,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"independent 1918-1940, annexed by the Soviet Union; independent again since 1990"},
+
+  {"id":"ireland","name":"Ireland","start":1922,"end":2026,"region":"EU",
+   "weight":[[1922,1],[1974,2],[2026,1]],
+   "from":[],"to":[],
+   "note":"the Irish Free State of 1922, a republic outside the Commonwealth since 1949"},
+
+  {"id":"czechoslovakia","name":"Czechoslovakia","start":1918,"end":1992,"region":"EU",
+   "weight":[[1918,1],[1955,2],[1992,1]],
+   "from":["austria-hungary"],"to":["czech-republic","slovakia"],
+   "note":"founded in 1918; occupied by Germany 1939-45, communist 1948-89, split peacefully at the end of 1992"},
+
+  {"id":"yugoslavia","name":"Yugoslavia","start":1918,"end":1992,"region":"EU",
+   "weight":[[1918,1],[1955,2],[1992,1]],
+   "from":[],"to":["slovenia","croatia","bosnia-and-herzegovina","north-macedonia"],
+   "note":"the South Slav kingdom of 1918, Tito's federation after 1945; broke apart in the wars of 1991-92"},
+
+  {"id":"netherlands","name":"Netherlands","start":1949,"end":2026,"region":"EU",
+   "weight":[[1949,1],[1987,2],[2026,1]],
+   "from":["dutch-empire"],"to":[],
+   "note":"the Netherlands after Indonesian independence in 1949; a kingdom since 1815"},
+
+  {"id":"france","name":"France","start":1958,"end":2026,"region":"EU",
+   "weight":[[1958,1],[1992,2],[2026,1]],
+   "from":["french-empire"],"to":[],
+   "note":"the Fifth Republic, founded in 1958 as the colonial empire ended"},
+
+  {"id":"belarus","name":"Belarus","start":1991,"end":2026,"region":"EU",
+   "weight":[[1991,1],[2008,2],[2026,1]],
+   "from":["soviet-union"],"to":[],
+   "note":"independent at the Soviet collapse in 1991"},
+
+  {"id":"moldova","name":"Moldova","start":1991,"end":2026,"region":"EU",
+   "weight":[[1991,1],[2008,2],[2026,1]],
+   "from":["soviet-union"],"to":[],
+   "note":"independent at the Soviet collapse in 1991"},
+
+  {"id":"slovenia","name":"Slovenia","start":1991,"end":2026,"region":"EU",
+   "weight":[[1991,1],[2008,2],[2026,1]],
+   "from":["yugoslavia"],"to":[],
+   "note":"the first republic to leave Yugoslavia, in 1991"},
+
+  {"id":"croatia","name":"Croatia","start":1991,"end":2026,"region":"EU",
+   "weight":[[1991,1],[2008,2],[2026,1]],
+   "from":["yugoslavia"],"to":[],
+   "note":"declared independent of Yugoslavia in 1991 and won the war that followed, 1991-95"},
+
+  {"id":"bosnia-and-herzegovina","name":"Bosnia and Herzegovina","start":1992,"end":2026,"region":"EU",
+   "weight":[[1992,1],[2009,2],[2026,1]],
+   "from":["yugoslavia"],"to":[],
+   "note":"independent of Yugoslavia in 1992; the war of 1992-95 ended at Dayton"},
+
+  {"id":"north-macedonia","name":"North Macedonia","start":1991,"end":2026,"region":"EU",
+   "weight":[[1991,1],[2008,2],[2026,1]],
+   "from":["yugoslavia"],"to":[],
+   "note":"independent of Yugoslavia in 1991 as Macedonia, renamed North Macedonia in 2019"},
+
+  {"id":"czech-republic","name":"Czech Republic","start":1993,"end":2026,"region":"EU",
+   "weight":[[1993,1],[2009,2],[2026,1]],
+   "from":["czechoslovakia"],"to":[],
+   "note":"one of the two states Czechoslovakia split into on 1 January 1993"},
+
+  {"id":"slovakia","name":"Slovakia","start":1993,"end":2026,"region":"EU",
+   "weight":[[1993,1],[2009,2],[2026,1]],
+   "from":["czechoslovakia"],"to":[],
+   "note":"one of the two states Czechoslovakia split into on 1 January 1993"}
 ]}

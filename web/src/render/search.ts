@@ -305,13 +305,14 @@ export function searchCorpus(
   const pq = parseQ(query);
   if (!pq) return { hits: [], total: 0 };
 
-  const scored: { h: Hit; s: number; band: string | null }[] = [];
+  const scored: { h: Hit; s: number; band: string | null; m: number }[] = [];
   for (const [id, d] of relDir) {
     const s = queryMatch(hayOf(d), query);
     if (!s) continue;
     const sub = describe(id);
     scored.push({
       s,
+      m: sub && sub.onMaps ? 1 : 0,   // known only from the map (subject.ts DERIVED)
       band: sub ? sub.band : null,
       h: {
         id, name: d.name || '', start: d.start, end: d.end,
@@ -325,6 +326,9 @@ export function searchCorpus(
   }
   scored.sort((a, b) =>
     b.s - a.s
+    // A CURATED RECORD BEATS ONE KNOWN ONLY FROM THE MAP at equal match
+    // strength: "lithuania" leads with the state, not "On our maps in 1938".
+    || a.m - b.m
     || a.h.lvl - b.h.lvl
     || (a.h.name < b.h.name ? -1 : a.h.name > b.h.name ? 1 : 0));
 
