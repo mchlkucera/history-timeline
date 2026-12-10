@@ -2530,6 +2530,8 @@ export const TL = {
   _track: null as HTMLElement | null,
   _thumb: null as HTMLElement | null,
   _cue: null as HTMLElement | null,
+  _cueT: 0,
+  _cueDone: false,
   /** The sheet's foot: room under the last row for whatever sits over the
    *  bottom of the scroller — the layer bar (34px), or on a phone the Controls
    *  sheet too. Measured in updateRail(), so the last group is reachable. */
@@ -2589,12 +2591,13 @@ export const TL = {
       bar.appendChild(thumb);
       track.appendChild(bar);
       const cue = this._cue = document.createElement('div');
-      cue.textContent = coarse ? '▾ more below — drag up' : '▾ more below — hold ⇧ and scroll';
+      cue.textContent = coarse ? 'More below — drag up' : 'More below — hold ⇧ and scroll';
+      cue.className = 'tl-morecue';
       cue.style.cssText = 'position:absolute;right:20px;bottom:12px;white-space:nowrap;'
-        + 'font:600 10.5px/1 var(--tl-font-ui);letter-spacing:.02em;'
-        + 'color:var(--tl-ink-2);background:var(--tl-surface-over);'
-        + 'border:1px solid var(--tl-rule-soft);border-radius:var(--tl-radius-xs);'
-        + 'padding:5px 8px;opacity:0;transition:opacity .22s ease;pointer-events:none;';
+        + 'font:500 12px/1 var(--tl-font-ui);'
+        + 'color:var(--tl-ink-2);background:var(--tl-surface);'
+        + 'box-shadow:var(--tl-shadow-panel);border-radius:var(--tl-radius-control);'
+        + 'padding:6px 8px;opacity:0;transition:opacity .4s ease;pointer-events:none;';
       r.append(track, cue);
       const to = (e: PointerEvent) => {
         const st = this.scrollState(); if (!st.over) return;
@@ -2710,7 +2713,12 @@ export const TL = {
     thumb.style.height = th + 'px';
     thumb.style.top = Math.round((h - th) * (st.top / st.over)) + 'px';
     // …and the words go the moment the reader has used them once
-    this._cue!.style.opacity = st.top < 8 ? '1' : '0';
+    // ROUND 2 · D: the hint may never cover content, so it says itself ONCE —
+    // shown for a few seconds the first time there is more below, then gone
+    // for the rest of the visit (the rail on the right stays the affordance).
+    const cueOn = st.top < 8 && !this._cueDone;
+    if (cueOn && !this._cueT) this._cueT = window.setTimeout(() => { this._cueDone = true; if (this._cue) this._cue.style.opacity = '0'; }, 3500);
+    this._cue!.style.opacity = cueOn ? '1' : '0';
     // CLEAR OF CONTROLS. The panel shares this bottom-right corner, and the cue
     // sat half under it. It now stands just above the panel's top edge when the
     // two would meet — measured, because Controls folds and unfolds.
