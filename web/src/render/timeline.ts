@@ -2042,7 +2042,9 @@ export const TL = {
       arr.filter(o => c.it.start < o.it.end && o.it.start < c.it.end);
     for (const d of drafts) {
       const L = d.L;
-      for (const v of d.vis) { if (d.gS[v.row] > 0.02) L.spreads.push(v); else L.more++; }
+      // (a block on a header row stays while that row closes under it: its
+      // demand has already gone back to its own row, and it glides there)
+      for (const v of d.vis) { if (d.gS[v.row] > 0.02 || v.head) L.spreads.push(v); else L.more++; }
       L.events = L.events.filter(e => { if (d.gE[e.row] > 0.02) return true; L.more++; return false; });
       let nsSolid = 0, neSolid = 0, victim = -1;
       for (let r = 0; r < d.gS.length; r++) if (d.gS[r] >= 0.35) { nsSolid++; victim = r; }
@@ -2337,6 +2339,7 @@ export const TL = {
         const idx = x.r + 1 + i;
         if ((st!.row[idx] || 0) > 0.05) { anim = true; return; }
         this._hd.delete(x.id); this.spliceRow(L.key, idx - (sps.length - this.splitsIn(L.key).length - 1), false);
+        anim = true;                                    // one more frame, without the row
       });
       L.h = L.headH + sumS + pkSum + L.gapH + sumE + GAPd * Math.min(1, nS + nE);
       L.evTop = L.headH + sumS + pkSum + L.gapH;
