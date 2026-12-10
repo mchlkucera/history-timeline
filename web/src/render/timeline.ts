@@ -8,7 +8,7 @@
 // old spreadsheets, live. One piecewise C1 scale (shared.ts tv/ty) runs the wheel from
 // a decade to the Big Bang with no mode switch; the old log toggle is dead.
 import {
-  $, EVENTS, POLITIES, CATBY, catColor, clamp, fitCanvas, fmtBig, fmtSpan, fmtY, fontMono, fontUI,
+  $, BELIEFS, EVENTS, POLITIES, CATBY, catColor, clamp, fitCanvas, fmtBig, fmtSpan, fmtY, fontMono, fontUI,
   hideTip, reduceMotion, repaintOnFonts, showTip, tokens, yearPill,
   tv, ty, VFULL, timeTicks, withA, hexHsl, varyColor, inkFor, clampV, clampDomain,
   TimeStore, SelStore, evId, LANES, sharpnessOf,
@@ -35,9 +35,10 @@ import { SelCard } from './selcard';
 import { registerInside, syncInside } from './inside';
 import { drawThumb, onThumbsReady, thumbImage, thumbInfo } from './thumbs';
 import {
-  Layers, layerDef, layerDefs, layerIdFor, layerIdOfEvent, passesDetail, polityLvl, shortName,
+  Layers, layerDef, layerDefs, layerIdFor, layerIdOfEvent, lanesOf, passesDetail, polityLvl, shortName,
   type Detail, type GNode,
 } from './layers';
+import { beliefLifeEnd } from './subject';
 import {
   kidsOf, isKidOf, ensureKidSubject, layoutPocket, paintPocket, paintPocketShell, paintGlyph, loadChildren, pocketYears, clearPocketPlans,
   type PocketGeom, type Kid,
@@ -950,6 +951,7 @@ export const TL = {
      group's lanes close through the dying path and the group is one 24px row
      ("Europe · 2" in the gutter) — the same row a folded theme group is. */
   _rFold: new Set<string>(),
+  _rFoldSel: null as string | null,
   _rFoldG: new Map<string, GNode>(),
   regionFolded(g: string): boolean { return this._rFold.has(g); },
   toggleRegion(g: string) {
@@ -1072,6 +1074,24 @@ export const TL = {
         detail: Layers.detail(row.id), hidden: !Layers.visible(row.id), grp: row.group,
         fold: '', temp: !!Layers.tempOf(row.id),
       });
+    }
+    // A NEW SELECTION WHOSE HOME IS IN A FOLDED REGION OPENS THAT REGION — a
+    // landing, a search, a Related row, Map or Flow → Timeline all select, so
+    // this one place covers them. Only on the change of selection: a reader may
+    // still fold a group while something in it stays selected.
+    const selNow = SelStore.id;
+    if (selNow !== this._rFoldSel) {
+      this._rFoldSel = selNow;
+      if (selNow && this._rFold.size) {
+        const homes = new Set(lanesOf(selNow).map(l => l.id));
+        let opened = false;
+        for (const d of out) {
+          if (!d.layerId || !homes.has(d.layerId) || d.grp || d.temp) continue;
+          const g = laneParts(d.label).group;
+          if (g && this._rFold.delete(g)) opened = true;
+        }
+        if (opened) { try { localStorage.setItem(RFOLD_KEY, JSON.stringify([...this._rFold])); } catch { /* private mode */ } }
+      }
     }
     // SPEC-2 E: A FOLDED REGION GROUP is one row; its lanes close in place
     if (this._rFold.size) {
@@ -1435,7 +1455,8 @@ export const TL = {
   _corpus: null as null | { sig: string; byLayer: Map<string, SpreadItem[]> },
   ensureCorpus() {
     const defs = layerDefs();
-    const sig = EVENTS.length + '|' + POLITIES.length + '|' + REL.spreads.length + '|' + defs.length;
+    const nBel = (BELIEFS.systems || []).reduce((n: number, sy: any) => n + (sy.streams || []).length, 0);
+    const sig = EVENTS.length + '|' + POLITIES.length + '|' + REL.spreads.length + '|' + defs.length + '|' + nBel;
     if (this._corpus && this._corpus.sig === sig) return this._corpus.byLayer;
     const byLayer = new Map<string, SpreadItem[]>();
     for (const d of defs) byLayer.set(d.id, []);
@@ -1482,6 +1503,24 @@ export const TL = {
         cat, type: 'spread', lvl: lvlOfWeight(peakOf(sp.weight)), sharpness: sp.sharpness ?? 0.25,
         note: sp.note || '', tags: '', peak: peakOf(sp.weight), row: -1, ev: null,
         v0: tv(sp.start), v1: tv(sp.end),
+      });
+    }
+    // THE BELIEF STREAMS. layers.ts has always said where one lives — the
+    // ideology system's streams in Political ideologies, every other system's
+    // in Religion (factsOf) — so a landing on Confucianism opened Religion and
+    // then found nothing to show: the streams were never in the corpus. The
+    // owner (10. 12. 2026): "when i click on confucianism i should be able to
+    // see its line". They are spreads like any other: a start, the end the
+    // card claims (a division is not a death), a weight curve for the level.
+    for (const sys of (BELIEFS.systems || [])) for (const st of (sys.streams || [])) {
+      if (!st || !st.id || !Number.isFinite(st.start)) continue;
+      const end = beliefLifeEnd(st.id) || st.end;
+      if (!(end > st.start)) continue;
+      push(sys.id === 'ideology' ? 'pi' : 'rl', {
+        id: 'belief:' + st.id, name: st.name || st.id, start: st.start, end,
+        cat: 'belief', type: 'belief', lvl: lvlOfWeight(peakOf(st.weight || [])), sharpness: 0.3,
+        note: st.note || '', tags: '', peak: peakOf(st.weight || []), row: -1, ev: null,
+        v0: tv(st.start), v1: tv(end),
       });
     }
     for (const entry of byLayer) {
