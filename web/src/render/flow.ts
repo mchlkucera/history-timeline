@@ -3,7 +3,7 @@
 // Ported from prototypes/partB.html. Ribbons() is shared with ⑥a braid.ts, exactly as in
 // the original. Only change: `cv` is resolved in init().
 import {
-  $, POLITIES, SelStore, clamp, fitCanvas, fmtY, fontMono, fontUI, hideTip, reduceMotion, repaintOnFonts,
+  $, POLITIES, SelStore, clamp, fitCanvas, fmtY, fontMono, fontUI, hideTip, mix, reduceMotion, repaintOnFonts,
   showTip, tokens, yearPill, type Tokens,
 } from './shared';
 import { SelCard } from './selcard';
@@ -133,22 +133,41 @@ export function flowLayout(items: any[], W: number, H: number, d0: number, d1: n
   items.slice().sort((a, b) => rank(a) - rank(b) || a.start - b.start).forEach(i => visit(i.id));
   const ord = [...items].sort((a, b) => order.get(a.id)! - order.get(b.id)!);
   const REF = mode === 'norm' ? 0 : refMaxTotal(items);
+  /* THE COLUMNS END ON THE WINDOW'S EDGE (audit N19). `y += STEP` stopped wherever the
+     step ran out, up to a step short of d1, so the plate's right edge was whatever the
+     last whole step happened to reach. N equal steps with the last one pinned to d1. */
   const STEP = Math.max(2, (d1 - d0) / Math.max(W, 1) * 2);
+  const N = Math.max(1, Math.ceil((d1 - d0) / STEP));
   const cols: any[] = []; let maxTotal = 0;
-  for (let y = d0; y <= d1; y += STEP) {
-    const act: any[] = []; let tot = 0;
-    for (const p of ord) { const w = wAt(p, y); if (w > 0.001) { act.push([p, w]); tot += w; } }
+  for (let i = 0; i <= N; i++) {
+    const y = i === N ? d1 : d0 + (d1 - d0) * i / N;
+    const act: any[] = []; const ws = new Float64Array(ord.length); let tot = 0;
+    for (let k = 0; k < ord.length; k++) {
+      const w = wAt(ord[k], y);
+      if (w > 0.001) { act.push([ord[k], w]); ws[k] = w; tot += w; }
+    }
     if (tot > maxTotal) maxTotal = tot;
-    cols.push({ y, act, tot });
+    cols.push({ y, act, tot, ws });
   }
+  /* NO SEAMS (audit N19). A ribbon used to start on a vertical edge at its first column
+     while the ribbons below it slid down by its thickness over the step before — a
+     triangle that nothing covered, which drew as a pale streak at every birth and death
+     and a wedge-shaped hole at every fork. Every ribbon now carries one zero-thickness
+     point on each side of its span, at the exact place the stack gives it there, so a
+     birth is a wedge opening from its neighbours' shared edge and the stack stays a
+     partition: every pixel between its top and its bottom belongs to some ribbon. */
   const paths = new Map<string, any>();
-  for (const c of cols) {
+  for (let i = 0; i < cols.length; i++) {
+    const c = cols[i], prev = cols[i - 1], next = cols[i + 1];
     const scale = mode === 'norm' ? (c.tot > 0 ? H / c.tot : 0) : (REF > 0 ? H * 0.94 / REF : 0);
     let acc = mode === 'norm' ? 0 : (H - c.tot * scale) / 2;
-    for (const [p, w] of c.act) {
-      const h = w * scale;
-      let a = paths.get(p.id); if (!a) { a = { p, top: [], bot: [] }; paths.set(p.id, a); }
-      a.top.push([c.y, acc]); a.bot.push([c.y, acc + h]);
+    for (let k = 0; k < ord.length; k++) {
+      const w = c.ws[k], h = w * scale;
+      if (w > 0 || (prev && prev.ws[k] > 0) || (next && next.ws[k] > 0)) {
+        const p = ord[k];
+        let a = paths.get(p.id); if (!a) { a = { p, top: [], bot: [] }; paths.set(p.id, a); }
+        a.top.push([c.y, acc]); a.bot.push([c.y, acc + h]);
+      }
       acc += h;
     }
   }
@@ -395,6 +414,22 @@ export function Ribbons(cfg: RibbonCfg) {
       this.bands = [];
       const labels: { text: string; x: number; y: number; min: number; max: number; size: number }[] = [];
       const forced: ForcedName[] = [];
+      /* OPAQUE FILLS, AND A HAIRLINE OF THE SAME COLOUR (audit N19). Each ribbon was a
+         translucent fill, so the antialiased pixels along every shared edge let the
+         ground through from both sides: a pale seam between every pair of neighbours in
+         light, a dark one in dark. The dim is the same composite as before, worked out
+         once against the panel instead of left to the GPU, so the colour on screen does
+         not change; but the fill is now opaque, and a 0.8px stroke in that same colour
+         closes the antialiasing seam without a darker overlap. The outlines that say
+         WHICH ribbon go on in a second pass, so a neighbour filled later cannot cover
+         half of one. */
+      ctx.fillStyle = T.panel; const ground = String(ctx.fillStyle);
+      const solid = (col: string, alpha: number) => {
+        ctx.fillStyle = col; const hex = String(ctx.fillStyle);
+        return alpha >= 0.995 ? hex : mix(ground, hex, alpha);
+      };
+      const outlines: (() => void)[] = [];
+      ctx.lineJoin = 'round';
       for (const [id, a] of this.lay.paths) {
         if (a.top.length < 2) continue;
         const p = a.p, col = this.colorOf(p, T);
@@ -405,31 +440,35 @@ export function Ribbons(cfg: RibbonCfg) {
         const mute = offQuery || (offKin && from === 'sel');
         let alpha = offQuery ? FOCUS_DIM : (offKin ? kinDim : (kin && kin.has(id) ? 0.98 : 0.86));
         if (lin && !offQuery && !offKin && id !== selId && !near.has(id)) alpha = DEEP_KIN;
-        ctx.globalAlpha = alpha;
-        ctx.beginPath();
-        ctx.moveTo(X(a.top[0][0]), TOP + a.top[0][1]);
-        for (let i = 1; i < a.top.length; i++) ctx.lineTo(X(a.top[i][0]), TOP + a.top[i][1]);
-        for (let i = a.bot.length - 1; i >= 0; i--) ctx.lineTo(X(a.bot[i][0]), TOP + a.bot[i][1]);
-        ctx.closePath(); ctx.fillStyle = col; ctx.fill();
+        const fill = solid(col, alpha);
+        const path = new Path2D();
+        path.moveTo(X(a.top[0][0]), TOP + a.top[0][1]);
+        for (let i = 1; i < a.top.length; i++) path.lineTo(X(a.top[i][0]), TOP + a.top[i][1]);
+        for (let i = a.bot.length - 1; i >= 0; i--) path.lineTo(X(a.bot[i][0]), TOP + a.bot[i][1]);
+        path.closePath();
+        ctx.globalAlpha = 1; ctx.fillStyle = fill; ctx.fill(path);
+        ctx.strokeStyle = fill; ctx.lineWidth = 0.8; ctx.stroke(path);
         // THE LIFT, in ink and alpha only — never the accent, which means "where you are in
         // time". The one under the pointer gets the crisp outline, its lineage a fainter
         // one: with the dim this gentle, the outline is what says WHICH, so it has to be
         // legible on a 6px ribbon at the full span.
-        if (lin && id === selId) {
-          ctx.strokeStyle = T.panel; ctx.lineWidth = 4.5; ctx.globalAlpha = .9; ctx.stroke();
-          ctx.strokeStyle = T.ink; ctx.lineWidth = 2.2; ctx.globalAlpha = 1; ctx.stroke();
-        }
-        else if (id === selId) { ctx.strokeStyle = T.ink; ctx.lineWidth = 2; ctx.globalAlpha = .95; ctx.stroke(); }
-        else if (lin && near.has(id)) { ctx.strokeStyle = T.ink; ctx.lineWidth = 1.4; ctx.globalAlpha = .8; ctx.stroke(); }
-        else if (id === this.hover && from === 'hover') { ctx.strokeStyle = T.ink; ctx.lineWidth = 1.6; ctx.globalAlpha = .8; ctx.stroke(); }
-        else if (kin && kin.has(id)) { ctx.strokeStyle = T.ink; ctx.lineWidth = 1.1; ctx.globalAlpha = lin ? .3 : .5; ctx.stroke(); }
-        // A CHIP UNDER THE POINTER POINTS AT ITS RIBBON. The strip sits over the plate, so
-        // hovering "Golden Horde" there outlines the Golden Horde here — a hover that lands
-        // on top of the selection without arguing with it, because it can only ever name a
-        // ribbon the selection has already lit.
-        if (lin && this.stripHover === id) {
-          ctx.setLineDash([5, 3]); ctx.strokeStyle = T.ink; ctx.lineWidth = 2; ctx.globalAlpha = 1; ctx.stroke(); ctx.setLineDash([]);
-        }
+        outlines.push(() => {
+          if (lin && id === selId) {
+            ctx.strokeStyle = T.panel; ctx.lineWidth = 4.5; ctx.globalAlpha = .9; ctx.stroke(path);
+            ctx.strokeStyle = T.ink; ctx.lineWidth = 2.2; ctx.globalAlpha = 1; ctx.stroke(path);
+          }
+          else if (id === selId) { ctx.strokeStyle = T.ink; ctx.lineWidth = 2; ctx.globalAlpha = .95; ctx.stroke(path); }
+          else if (lin && near.has(id)) { ctx.strokeStyle = T.ink; ctx.lineWidth = 1.4; ctx.globalAlpha = .8; ctx.stroke(path); }
+          else if (id === this.hover && from === 'hover') { ctx.strokeStyle = T.ink; ctx.lineWidth = 1.6; ctx.globalAlpha = .8; ctx.stroke(path); }
+          else if (kin && kin.has(id)) { ctx.strokeStyle = T.ink; ctx.lineWidth = 1.1; ctx.globalAlpha = lin ? .3 : .5; ctx.stroke(path); }
+          // A CHIP UNDER THE POINTER POINTS AT ITS RIBBON. The strip sits over the plate,
+          // so hovering "Golden Horde" there outlines the Golden Horde here — a hover that
+          // lands on top of the selection without arguing with it, because it can only
+          // ever name a ribbon the selection has already lit.
+          if (lin && this.stripHover === id) {
+            ctx.setLineDash([5, 3]); ctx.strokeStyle = T.ink; ctx.lineWidth = 2; ctx.globalAlpha = 1; ctx.stroke(path); ctx.setLineDash([]);
+          }
+        });
         // label inside the ribbon at its thickest point
         let bi = 0, bt = 0;
         for (let i = 0; i < a.top.length; i++) { const t = a.bot[i][1] - a.top[i][1]; if (t > bt) { bt = t; bi = i; } }
@@ -439,9 +478,11 @@ export function Ribbons(cfg: RibbonCfg) {
         if (role) forced.push({ role, text: p.name, a, col, bi, bt, x0, x1, bx, by });
         else if (bt >= 11 && x1 - x0 > 44 && !mute)
           labels.push({ text: p.name, x: bx, y: by, min: x0, max: x1, size: clamp(bt * 0.55, 10, 13) });
-        this.bands.push({ id, a, p, col });
+        this.bands.push({ id, a, p, col, fill });
         ctx.globalAlpha = 1;
       }
+      for (const o of outlines) o();
+      ctx.globalAlpha = 1; ctx.lineWidth = 1;
       // lineage links across gaps (conquests, revivals)
       ctx.setLineDash([3, 3]); ctx.lineWidth = 1.2;
       for (const b of this.bands) {
