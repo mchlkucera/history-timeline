@@ -11,6 +11,7 @@ import {
   bindPinch, slopFor, armSafariGestureGuard, refuseSafariGestures,
 } from './gesture';
 import { SelCard } from './selcard';
+import { plateScale, stageHeight } from './frame';
 import { posOf } from './globe/eras';
 import { describe, featureLabel, interiorPoint, polityForFeature, registerSubject, territoryAt } from './subject';
 
@@ -146,6 +147,25 @@ export function deepParts(y: number): [string, string] | null {
   return [String(Math.round(a / 1e6)), 'million years ago'];
 }
 /** One moment, written the way the map's readout and Reading say it. */
+/**
+ * ONE PEOPLE, ONE INK (audit D25, 10. 12. 2026: "Australia is unlabelled
+ * confetti of tiny shapes (merge them)"). The atlas tiles Australia in 1600,
+ * 1715 and 1783 with ~270 nations of a few square degrees each, every one its
+ * own sovereign and so its own colour — far too small to name, so they read
+ * as noise. Inside a box listed here, a SMALL SELF-SOVEREIGN territory takes
+ * the ink of the people it belongs to and a faint hairline: one region on the
+ * map, while hover and click still name the nation under the cursor.
+ */
+const PEOPLES: { bb: [number, number, number, number]; ink: string }[] = [
+  { bb: [112, -44, 154, -10], ink: 'Australian aboriginal hunter-gatherers' },
+];
+function peopleInk(f: { sov: string; name: string; area: number; bb: number[] }): string | null {
+  if (f.area >= 40 || f.sov !== f.name) return null;
+  for (const g of PEOPLES) {
+    if (f.bb[0] >= g.bb[0] && f.bb[2] <= g.bb[2] && f.bb[1] >= g.bb[1] && f.bb[3] <= g.bb[3]) return g.ink;
+  }
+  return null;
+}
 /** px the pointer must travel from a press before the hover tip returns. */
 const TIP_QUIET = 48;
 export const fmtMapYear = (y: number) => { const d = deepParts(y); return d ? `${d[0]} ${d[1]}` : fmtY(y); };
@@ -559,22 +579,15 @@ export const WorldMap = {
    * circular. A hidden view measures 0 on both axes and size() returns null,
    * which is the no-op every renderer here relies on.
    */
-  availH(cw: number) {
-    const view = this.cv.closest('.tl-view') as HTMLElement | null;
-    const st = document.getElementById('stage');
-    const h = (view && view.clientHeight) || (st && st.clientHeight) || 0;
-    return h ? Math.max(200, h) : Math.round(cw * this.MH / this.MW);
-  },
+  availH(cw: number) { return stageHeight(this.cv, cw, this.MW, this.MH); },
   size() {
     if (!this.cv) return null;
     const cw = this.cv.clientWidth || this.cv.parentElement!.clientWidth; if (!cw) return null;
     const ch = this.availH(cw);
     const d = fitCanvas(this.cv, ch); if (!d) return null;
-    // A PHONE SEES THE WHOLE PLANET BEFORE HISTORY. Covering a tall stage
-    // would show a third of Pangaea; the deep world is fitted to the width
-    // instead, with sea above and below.
-    const fitW = this.deep() && d.cw < 640 && ch > d.cw;
-    return { cw: d.cw, ch, ctx: d.ctx, s0: fitW ? d.cw / this.MW : Math.max(d.cw / this.MW, ch / this.MH) };
+    // A PHONE SEES THE WHOLE PLANET, in history as before it (audit N25):
+    // covering a tall stage showed Europe and Africa only. frame.ts.
+    return { cw: d.cw, ch, ctx: d.ctx, s0: plateScale(d.cw, ch, this.MW, this.MH) };
   },
   /**
    * ONE MAP CHANGING, NOT A SLIDESHOW. Each step crossfades from the frame
@@ -645,11 +658,12 @@ export const WorldMap = {
     ctx.strokeStyle = T.stroke;
     for (const { f, p } of paths) {
       const on = !dimming || onSel(f);
-      const [fill, dimmed] = territoryFill(f.sov, lightGround, T.sea);
+      const ink = peopleInk(f);
+      const [fill, dimmed] = territoryFill(ink || f.sov, lightGround, T.sea);
       ctx.globalAlpha = 1;
       ctx.fillStyle = on ? fill : dimmed;
       ctx.fill(p, 'evenodd');
-      ctx.globalAlpha = on ? .85 : .3;
+      ctx.globalAlpha = (on ? .85 : .3) * (ink ? .35 : 1);
       ctx.stroke(p);
     }
     // the selection outline, drawn last so it is never cut by a neighbour
