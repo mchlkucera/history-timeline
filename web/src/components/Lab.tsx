@@ -1091,6 +1091,9 @@ const I = {
   // is painted --tl-ink-3 by shell.css, a step quieter than the word it follows,
   // so it announces the menu without making the mark loud again.
   chev: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3.5 6L8 10.5 12.5 6" strokeLinecap="round" strokeLinejoin="round" /></svg>,
+  // ROUND 3 · G — the view's own settings, folded into one icon in the year rail
+  // on a phone (the panel opens as a sheet from it instead of lying on the plot)
+  tune: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><path d="M2.5 5h6M11.5 5h2M2.5 11h2M7.5 11h6" /><circle cx="10" cy="5" r="1.5" /><circle cx="6" cy="11" r="1.5" /></svg>,
 };
 
 /* ONE RESET, SIX VIEWS. "Reset view" was implemented separately in six places
@@ -4470,6 +4473,20 @@ export default function Lab() {
             That is what lets #yearLabel, #yearSlider and #btnPlay keep working
             untouched while other views drive the same rail differently. */}
         <footer className="tl-timerail" id="timerail">
+          {/* ROUND 3 · G — THE RAIL'S LEFT CLUSTER. "On phone the controls are
+              horrible and overlapping the content!" Nothing but the card may lie
+              on the plot, so on a phone the Controls panel is no longer a folded
+              bar above this rail: it is this one icon, and the panel opens from
+              it as a sheet when asked for. */}
+          <div className="tl-timerail__tools">
+            {view !== 'concepts' && (
+              <button type="button" className="tl-iconbtn tl-timerail__opts"
+                aria-label="View options" title="View options" aria-expanded={!collapsed}
+                onClick={() => setCollapsedBy(!collapsed)}>
+                {I.tune}
+              </button>
+            )}
+          </div>
           {/* data-range says the counter is holding a WINDOW, not a moment, and
               the two are not the same typographic object: one year is four
               numerals and a range is up to "13.8 billion yrs ago – 2026". The

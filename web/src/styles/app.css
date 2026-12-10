@@ -1973,3 +1973,142 @@ body.tl-dragging { cursor: grabbing; }
 @media (min-width: 760px) and (max-height: 820px) and (pointer: fine) {
   .tl-col > .tl-panel .tl-panel__bd { --tl-chip-h: 24px; gap: 8px; padding: 8px 10px; }
 }
+
+/* ═════════════════════════════════════════════════════════════════════════════
+   ROUND 3 · G — CONTENT FIRST (ui builder, 10. 12. 2026)
+   "On phone the controls are horrible and overlapping the content!" (owner)
+   The information owns the screen. Only the selection card may lie on the
+   plot; every other control docks into the top bar or the year rail. Loaded
+   last of the shell sheets on purpose: these rules settle what the earlier
+   narrow-width layers (two-row rail, folded panel bars) left on the plot.
+   ═════════════════════════════════════════════════════════════════════════════ */
+
+/* ── The year rail's left cluster ─────────────────────────────────────────── */
+.tl-timerail { grid-template-columns: auto auto minmax(0, 1fr) auto; }
+.tl-timerail__tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.tl-timerail__tools:empty { display: none; }
+.tl-timerail__opts { display: none; }
+
+/* ── One top bar, 44px, at every width below the desktop ──────────────────── */
+@media (max-width: 1023px) {
+  :root { --tl-switch-row: 0px; }
+  .tl-rail { grid-template-rows: var(--tl-rail-top); }
+  .tl-rail > .tl-rail__mid {
+    grid-row: 1;
+    grid-column: 2;
+    height: var(--tl-rail-top);
+    padding: 0;
+  }
+  .tl-rail__more { grid-row: 1; grid-column: 2; }
+  .tl-switch { height: var(--tl-ctl); }
+  .tl-rail__mid > .tl-seg { margin-right: 0; }
+}
+
+@media (max-width: 759px) {
+  .tl-rail { column-gap: 6px; padding: 0 6px 0 4px; }
+  .tl-rail > .tl-mark { padding-left: 0; }
+  .tl-rail > .tl-rail__end { padding-right: 0; gap: 2px; }
+  .tl-rail__mid { gap: 4px; }
+  .tl-switch__item { padding: 0 9px; }
+  /* the modes fold to the chevron beside the switcher on a phone */
+  .tl-subview { margin-left: 0; padding: 0; width: var(--tl-tap); justify-content: center; }
+  .tl-subview > :not(.tl-subview__chev) { display: none; }
+  .tl-subview { font-size: 0; }
+  .tl-subview__chev { width: 12px; height: 12px; }
+
+  /* SEARCH IS AN ICON UNTIL IT IS USED. A 124px field took a third of the bar
+     and still could not show a whole query; the icon opens the same field
+     across the full bar, over the switcher, for as long as it has focus or a
+     query in it. No width transition: the suggestion list is measured off the
+     field the moment it opens. */
+  .tl-field--cmdk {
+    position: relative;
+    width: var(--tl-tap);
+    height: var(--tl-tap);
+    padding: 0;
+    justify-content: center;
+    border-color: transparent;
+    background: transparent;
+    cursor: pointer;
+  }
+  .tl-field--cmdk:hover { background: var(--tl-hover); }
+  .tl-field--cmdk input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .tl-field--cmdk:is(:focus-within, :has(input:not(:placeholder-shown))) {
+    position: absolute;
+    top: calc((var(--tl-rail-top) - var(--tl-ctl) - 4px) / 2);
+    left: 6px;
+    right: 6px;
+    width: auto;
+    height: calc(var(--tl-ctl) + 4px);
+    padding: 0 var(--tl-space-4);
+    justify-content: flex-start;
+    background: var(--tl-surface);
+    border-color: var(--tl-rule);
+    box-shadow: 0 0 0 6px var(--tl-surface);
+    z-index: 3;
+    cursor: text;
+  }
+  .tl-field--cmdk:is(:focus-within, :has(input:not(:placeholder-shown))) input {
+    position: static;
+    opacity: 1;
+    cursor: text;
+  }
+
+  /* ── The year rail: icon controls on the left, then the moment ───────── */
+  .tl-timerail__tools { padding-left: 4px; }
+  .tl-timerail__opts { display: inline-grid; }
+  .tl-timerail__year { min-width: 0; padding: 0 var(--tl-space-3) 0 var(--tl-space-2); }
+
+  /* ── The view's options: a sheet you open, never a bar left on the plot ── */
+  .tl-panel[aria-label="Controls"][data-collapsed="true"] { display: none; }
+  .tl-panel[aria-label="Controls"] { max-height: 46dvh; }
+  /* one sheet at a time: a selection takes the bottom of the screen */
+  body:has(#selCard:not([hidden])) .tl-panel { display: none; }
+
+  /* THE LAYERS CHIP DOCKS TOO. Folded, it was a 36px chip on the plot's
+     bottom-left corner, over the last lane; on a phone it is the second icon
+     of the rail's left cluster (the column it opens is unchanged). The rail
+     keeps a slot for it only while it is there to show. */
+  .tl-layers__bar[data-open="false"] {
+    position: fixed;
+    left: calc(4px + var(--tl-tap) + 2px);
+    bottom: calc((var(--tl-rail-time) - var(--tl-tap)) / 2);
+    top: auto;
+    padding: 0;
+    z-index: calc(var(--tl-z-rail) + 1);
+  }
+  .tl-layers__bar[data-open="false"] .tl-lswitch {
+    width: var(--tl-tap);
+    padding: 0;
+    justify-content: center;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+    border-color: transparent;
+    color: var(--tl-ink-2);
+  }
+  .tl-layers__bar[data-open="false"] .tl-lswitch__w { display: none; }
+  /* the stage stops being a stacking context of its own here, or a fixed
+     child of it could never be painted above the rail */
+  .tl-stage { z-index: auto; }
+  .tl-app:has(.tl-layers__bar[data-open="false"]:not([hidden])) .tl-timerail__tools {
+    padding-right: calc(var(--tl-tap) + 2px);
+  }
+}
+
+/* 36px targets wherever a finger is the pointer */
+@media (pointer: coarse) {
+  .tl-rail .tl-iconbtn, .tl-timerail .tl-iconbtn { width: 36px; height: 36px; }
+}

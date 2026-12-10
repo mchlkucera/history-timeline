@@ -947,7 +947,9 @@ export const SelCard = {
     };
     const known = thumbKnown(id);
     if (known !== undefined) put(known);
-    else void thumbFor(id, s.name).then(put);
+    // A record derived from the map polygons ("On our maps …") has no article
+    // of its own, so asking Wikipedia for one only logs a 404 per click.
+    else if (!s.onMaps) void thumbFor(id, s.name).then(put);
   },
 
   /**
