@@ -24,12 +24,12 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   catColor, clampDomain, fmtBig, fmtSpan, fmtY, initData, onAtlas, setGotoTab, setLanes, SelStore,
-  TimeStore, tokens, warmAtlas, YMAX, YMIN,
+  TimeStore, tokens, warmAtlas, YMAX, YMIN, YREF,
   type Datasets,
 } from '@/render/shared';
 import { buildRelIndex } from '@/render/relations';
 import { SelCard, type SelSource } from '@/render/selcard';
-import { WorldMap } from '@/render/map';
+import { WorldMap, MAP_STEPS, MAP_H0, deepParts, fmtMapYear } from '@/render/map';
 import { TL } from '@/render/timeline';
 import { LayerPanel } from '@/render/layerpanel';
 import { VT } from '@/render/vertical';
@@ -150,8 +150,8 @@ interface ViewMeta { seg: string; name: string; gist: string; meta: string; rail
 const VIEWS: Record<ViewId, ViewMeta> = {
   map: {
     seg: 'Borders', name: 'World map + time dial', rail: 'live',
-    gist: 'Fix a moment, show me everywhere — drag the index to move the world.',
-    meta: '18 snapshots · 3000 BCE – 1994',
+    gist: 'Fix a moment, show me everywhere — scroll to move the world through time.',
+    meta: '18 snapshots · 3000 BCE – 1994 · continents back 1 billion years',
   },
   // HABITATION, NOT "PEOPLE". "People shuold be called something else, it seems
   // like it will show positions of people. instead it should be like people
@@ -390,6 +390,48 @@ function sizeRenderers() {
   Horizon.H = geoH; Pop.H = geoH;
 }
 
+/**
+ * ARRIVING ON THE TIMELINE ACROSS THE AGES. The map now steps back to 1 billion
+ * years, and ensureYearVisible() keeps the reader's span when it re-centres —
+ * so a 5,000-year window landed on 300 million years ago as a blank sliver of
+ * the Carboniferous, and the 360-million-year window that came back from it
+ * drew 1783 as a hairline against the present. So the window answers to the
+ * moment:
+ *   · deep (a million years or more ago): centred on it — panned when the
+ *     window is already the right order of size, otherwise the moment ±60% of
+ *     its age, so 300 Ma frames 480–120 Ma, Pangaea's whole life;
+ *   · history outside the window: centred on it at the reader's span (±2,500
+ *     years when that span is a deep one), narrowed near the present so the
+ *     future margin never shifts it off the moment.
+ * Centred in YEARS, because once the reader pans, the centre-year observer
+ * reads the window's linear middle back into TimeStore — so the timeline and
+ * the map agree on the moment, and returning to the map lands on the same
+ * snapshot. A moment already inside a window of its own order stays put: the
+ * observer no longer publishes the centre on arrival (see its seed below).
+ */
+function arriveAcrossAges(): boolean {
+  if (TL._holdYear) return false;                 // a deliberate framing outranks it
+  const y = TimeStore.year, a = YREF - y;
+  if (!Number.isFinite(y) || !(a > 0)) return false;
+  const span = TL.d1 - TL.d0, inside = y >= TL.d0 && y <= TL.d1;
+  // h never exceeds a / 0.72: the domain clamp keeps the present within 15%
+  // of the right edge, i.e. it SHIFTS any window reaching past y + 0.3·(2h)…
+  // and a shifted window has a different centre. Narrowed instead, the centre
+  // stays exactly on the moment — 1994 comes back as 1994, not 1991.
+  let h = 0;
+  if (a >= 1e6) {
+    if (inside && span >= a * 0.2 && span <= a * 4) return false;   // the reader's deep framing
+    h = a * 0.6;
+  } else if (!inside) {
+    h = Math.min(span > 1e5 ? 2500 : span / 2, a / 0.72);
+  } else if (span > 1e5) {
+    h = Math.min(2500, a / 0.72);                 // a deep window with history as a hairline in it
+  }
+  if (!(h > 0)) return false;
+  TL.frameTo(y - h, y + h);
+  return true;
+}
+
 function renderTab(v: ViewId) {
   sizeRenderers();
   switch (v) {
@@ -403,8 +445,8 @@ function renderTab(v: ViewId) {
     // so the store already agrees.
     case 'pop': Pop.syncToYear(TimeStore.year); Pop.render(); break;
     case 'horizon': Horizon.syncToYear(TimeStore.year); Horizon.render(); break;
-    case 'zoom': TL.ensureYearVisible(); TL.render(); break;
-    case 'vertical': TL.ensureYearVisible(); VT.render(); break;
+    case 'zoom': if (!arriveAcrossAges()) TL.ensureYearVisible(); TL.render(); break;
+    case 'vertical': if (!arriveAcrossAges()) TL.ensureYearVisible(); VT.render(); break;
     case 'flow': Flow.render(); break;
     case 'braid': Braids.religion.render(); break;
     case 'ideology': Braids.ideology.render(); break;
@@ -915,15 +957,8 @@ let landingGen = 0;
  *  called that destination "Timeline" since it had destinations. */
 const destWord = (v: ViewId) => v === 'zoom' ? 'Timeline' : VIEWS[v].seg;
 
-/** WHAT THE REVEAL ACTUALLY TOOK, in the panel's own vocabulary. The
- *  two needs are two different events and they are spelled differently; the
- *  dial is named only when it actually moved (an `add` can carry one too). */
-function didLine(p: RevealPlan): string {
-  const at = p.detailWord ? ` at “${p.detailWord}”` : '';
-  if (p.need === 'add') return `Opened “${p.layerName}” for now${at} — Keep it or ✕ in its row`;
-  if (p.need === 'show') return `Opened “${p.layerName}” in its folded group${at} — Keep it or ✕ in its row`;
-  return `Raised “${p.layerName}” to “${p.detailWord}”`;
-}
+/* didLine() — the landing toast's sentence — is gone with the toast (round 2):
+   the temporary lane's own gutter row says "for now · Keep ✕". */
 
 /* A ROW THAT CANNOT ACT IS NOT IN THE ARROW ORDER. A content hit whose thing is
    not drawn on this timeline at all (a belief stream, a spread with no
@@ -1000,6 +1035,9 @@ function frameSettled(a: number, b: number) {
 
 interface UrlState { v: ViewId | null; y: number | null; s: number | null }
 
+const subNever = () => () => {};
+const readDebug = () => new URLSearchParams(location.search).has('debug');
+
 function readUrl(): UrlState {
   const none: UrlState = { v: null, y: null, s: null };
   if (typeof location === 'undefined') return none;
@@ -1030,6 +1068,8 @@ const I = {
   prev: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5" /></svg>,
   next: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" /></svg>,
   close: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>,
+  plus: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" /></svg>,
+  minus: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3.5 8h9" /></svg>,
   // The wordmark's one affordance. 1.5 rather than the 1.3 the mark's own glyph
   // uses, because it is drawn at 9px and a 1.3 stroke disappears there — and it
   // is painted --tl-ink-3 by shell.css, a step quieter than the word it follows,
@@ -1155,6 +1195,9 @@ export default function Lab() {
   // the server), and an effect clears it once localStorage has been consulted.
   const seen = useRef<Set<string>>(new Set());
   const narrow = useSyncExternalStore(subNarrow, () => matchMedia(NARROW).matches, () => false);
+  /* ?debug=1 shows the internal and experimental doors (round 2: "some look
+     like a demo features"). Read once; a URL flag never changes under a page. */
+  const debug = useSyncExternalStore(subNever, readDebug, () => false);
   const collapsed = collapsedBy ?? narrow;
   const readCollapsed = readCollapsedBy ?? narrow;
   const viewRef = useRef<ViewId>(view);
@@ -1165,6 +1208,7 @@ export default function Lab() {
   // wiring closure reads the ref, so it can never be holding a stale copy.
   const goToRef = useRef<((id: string) => void) | null>(null);
   const showTlRef = useRef<((id: string) => void) | null>(null);
+  const flashRef = useRef<((lane: string) => void) | null>(null);
 
   const meta = VIEWS[view];
   // A HIDDEN view (Concepts, and a deep link to Connections or the Cube) is
@@ -1390,7 +1434,23 @@ export default function Lab() {
         // the two agree from the start and nothing moves.
         const u0 = url0.current ?? readUrl();
         if (u0.y !== null) {
-          if (u0.s !== null) { TL.d0 = u0.y - u0.s / 2; TL.d1 = u0.y + u0.s / 2; }
+          // CLAMPED, like every other path that writes the window: a Map link
+          // at 1994 carrying a 5,000-year span would otherwise centre the
+          // timeline on 1994 and hand the reader 2,500 years of empty future.
+          //
+          // A LINK FROM ANY OTHER VIEW KEEPS ITS MOMENT AT THE CENTRE. The
+          // clamp SHIFTS a window, so `?v=map&y=1783&s=5026` became
+          // −2246…2780, whose centre is 267 — and the timeline then handed the
+          // map back 400 CE. Off the timeline the span was never the reader's
+          // choice, so it is narrowed near the present (h ≤ ago/0.72, the
+          // arrival rule) and, in deep time, sized to the moment: a few
+          // thousand years centred on 300 Ma is an empty sliver. A timeline
+          // link's window IS the reader's framing, and is only clamped.
+          if (u0.s !== null) {
+            const ago = YREF - u0.y, onTl = u0.v === 'zoom' || u0.v === 'vertical';
+            const h = onTl || !(ago > 0) ? u0.s / 2 : ago >= 1e6 ? ago * 0.6 : Math.min(u0.s / 2, ago / 0.72);
+            const [a, b] = clampDomain(u0.y - h, u0.y + h); TL.d0 = a; TL.d1 = b;
+          }
           WorldMap.syncToYear(u0.y);
           TimeStore.set(u0.y, 'ui');
         }
@@ -1408,6 +1468,8 @@ export default function Lab() {
           // observer below turns the new window into the new moment, once, in
           // one place.
           showOnTimeline: (id) => { showTlRef.current?.(id); },
+          // the card's context line: land on the subject, then light its lane
+          showLane: (id, lane) => { showTlRef.current?.(id); flashRef.current?.(lane); },
           goTo: (id) => { goToRef.current?.(id); },
           // AT THE CURRENT GLOBAL YEAR — syncToYear moves the map to the nearest
           // snapshot without writing TimeStore back, so the rail keeps reading
@@ -1634,17 +1696,17 @@ export default function Lab() {
         // atlas year only earns a mention when it is NOT the year you are at,
         // which happens exactly when a card sent you here off-snapshot.
         year = TimeStore.year;
-        const shot = (WorldMap as any).year();
-        era = shot === year
-          ? `${railEraOf(year)} · ${WorldMap.ix + 1}/18`
-          // fmtY, not railNum: railNum drops the era, so the 1 BCE snapshot
-          // came out as a bare "ATLAS 1" — indistinguishable from 1 CE, which
-          // is the one place on this line where the era actually decides the
-          // meaning.
-          : `${railEraOf(year)} · ATLAS ${fmtY(shot)} · ${WorldMap.ix + 1}/18`;
+        const shot = WorldMap.year();
+        // BEFORE HISTORY the numeral is millions of years and the caption says
+        // so: "300" over "million years ago". The snapshot only earns a mention
+        // when it is not the moment — fmtY/fmtMapYear, not railNum, because
+        // the era decides the meaning there ("1 BCE" is not "1").
+        const dp = deepParts(year);
+        const eraWord = dp ? dp[1] : railEraOf(year);
+        era = shot === year ? eraWord : `${eraWord} · map of ${fmtMapYear(shot)}`;
       } else if (v === 'pop') {
         year = Pop.year();
-        era = `${railEraOf(year)} · slice ${Math.round(Pop.ix) + 1}/${Math.max(1, Pop.slices().length)}`;
+        era = railEraOf(year);
       } else {
         year = Horizon.year;
         era = `${railEraOf(year)} · standing still`;
@@ -1652,10 +1714,13 @@ export default function Lab() {
       const pct = railPos(year);
       setIndex(pct);
       const flag = document.getElementById('railFlag');
-      if (flag) flag.textContent = railNum(year);
+      // the engraved ruler starts at 3000 BCE, so a deep moment pins the index
+      // to its left edge and the flag names how far past it you are
+      const deepHere = v === 'map' && !!deepParts(year);
+      if (flag) flag.textContent = deepHere ? fmtBig(year) : railNum(year);
       if (v !== 'map' && v !== 'pop') { txt('railYear', railNum(year)); txt('railEra', era); }
       else { txt(v === 'map' ? 'mapEra' : 'popEra', era); }
-      stops.forEach(s => { s.dataset.here = String(Math.abs(railPos(+s.dataset.year!) - pct) < 0.35); });
+      stops.forEach(s => { s.dataset.here = String(!deepHere && Math.abs(railPos(+s.dataset.year!) - pct) < 0.35); });
       if (v === 'horizon' && generic && document.activeElement !== generic) generic.value = String(Math.round(pct * 10));
       return;
     }
@@ -1739,7 +1804,9 @@ export default function Lab() {
     // would tween against a stale window. The two timeline projections are not
     // in it: TL.ensureYearVisible() inside renderTab is their version of this,
     // with its own _holdYear, and calling both would be two courtesies arguing.
-    if (ready) { renderTab(view); arriveAtMoment(view, spanHome.current[view]); syncRail(); SelCard.setView(view); }
+    // Arriving on a map that stands in deep time closes a polity's card the
+    // same way stepping into it does (WorldMap.dropMapSelection).
+    if (ready) { renderTab(view); arriveAtMoment(view, spanHome.current[view]); syncRail(); if (view === 'map' && WorldMap.deep()) WorldMap.dropMapSelection(); SelCard.setView(view); }
   }, [view, ready, syncRail, writeUrl]);
 
   // Selecting something else closes the full list again — the dock is a place
@@ -1790,6 +1857,23 @@ export default function Lab() {
      one-member group has no seg at all), with the font, and with the viewport,
      so a media query could not know this. */
   const midRef = useRef<HTMLDivElement | null>(null);
+  /* THE SWITCHER'S THUMB (round 2 · D). One raised plate that slides under the
+     active word. Written straight to the DOM — it is geometry, not state — and
+     re-measured when the group changes, on resize and once the face lands. */
+  const switchRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const nav = switchRef.current; if (!nav) return;
+    const place = () => {
+      const on = nav.querySelector<HTMLElement>('.tl-switch__item[aria-selected="true"]');
+      nav.style.setProperty('--tl-thumb-x', on ? on.offsetLeft + 'px' : '0px');
+      nav.style.setProperty('--tl-thumb-w', on ? on.offsetWidth + 'px' : '0px');
+      nav.dataset.thumb = on ? 'on' : 'off';
+    };
+    place();
+    addEventListener('resize', place);
+    document.fonts?.ready.then(place).catch(() => {});
+    return () => removeEventListener('resize', place);
+  }, [group]);
   const [ovf, setOvf] = useState('');
   const readOvf = useCallback(() => {
     const el = midRef.current;
@@ -1887,7 +1971,13 @@ export default function Lab() {
         const c = Math.round((TL.d0 + TL.d1) / 2);
         const st = centreRef.current;
         const now = performance.now();
-        if (c !== st.y && now - st.t >= CENTRE_MS && Number.isFinite(c)) {
+        // ARRIVAL SEEDS, IT DOES NOT PUBLISH. The first frame on the timeline
+        // records the centre as already known; only a centre that then MOVES
+        // (the reader pans or zooms, or an arrival framing slides onto the
+        // moment) becomes the moment. Publishing it on arrival turned a map
+        // at 1783 into 267 — or 323 BCE — on a round trip nobody panned.
+        if (!Number.isFinite(st.y)) { if (Number.isFinite(c)) { st.y = c; st.t = now; } }
+        else if (c !== st.y && now - st.t >= CENTRE_MS && Number.isFinite(c)) {
           st.t = now; st.y = c;
           TimeStore.set(c, 'tl');
         }
@@ -1965,10 +2055,7 @@ export default function Lab() {
    */
   const scrubTo = (y: number, live: boolean) => {
     const v = viewRef.current;
-    if (v === 'map') {
-      WorldMap.stop(); WorldMap.syncToYear(y); WorldMap.render();
-      TimeStore.set((WorldMap as any).year(), 'map'); return;
-    }
+    if (v === 'map') { WorldMap.stop(); WorldMap.go(WorldMap.nearest(y)); return; }   // store, then paint
     if (v === 'pop') {
       if (!Pop.slices().length) return;
       Pop.stop(); Pop.syncToYear(y); Pop.render();
@@ -2187,13 +2274,11 @@ export default function Lab() {
       // A PERMANENT ADD IS NOT "FOR NOW". The library, the card's "Add new
       // lane" and a restore put a lane on the board for good; only a landing's
       // temporary lane (Layers.tempOf) is the one with Keep / ✕ in its row.
+      // ROUND 2: no toast for a landing's temporary lane — its own gutter row
+      // carries "for now · Keep ✕" (canvas builder). A permanent add still says
+      // so, in the year-rail strip (app.css §Notice), never over the board.
       const name = layerDef(id)?.name ?? id;
-      setNotice({
-        text: Layers.tempOf(id)
-          ? didLine({ need: 'add', layer: id, layerName: name, detail: null, detailWord: null, why: null })
-          : `Added “${name}”`,
-        n: ++noticeN,
-      });
+      if (!Layers.tempOf(id)) setNotice({ text: `Added “${name}”`, n: ++noticeN });
       // The panel with the row in it only exists on the horizontal timeline —
       // flashLayer's own precondition, and the reason the search's lane row has
       // always navigated before locating.
@@ -2393,8 +2478,10 @@ export default function Lab() {
       // wherever the glide did (a temporary Europe · Wars lane, 900px down,
       // never reached the window).
       flashLayer(plan.layer, to !== 'zoom');
-      setNotice({ text: didLine(plan), n: ++noticeN });
-    } else setNotice(null);                            // nothing changed, nothing to say
+    }
+    // ROUND 2 — NO LANDING TOAST. "This toast is uuugly and overlapping mozart"
+    // (Michal, 10. 12. 2026). The lane it opened says so in its own row.
+    setNotice(null);
   }, [go, flashLayer, centreMark]);
   useEffect(() => { showTlRef.current = (id: string) => goToSubject(id, 'zoom', 'point'); }, [goToSubject]);
 
@@ -2574,6 +2661,7 @@ export default function Lab() {
     });
   }, [landingFor]);
   useEffect(() => { goToRef.current = goHere; }, [goHere]);
+  useEffect(() => { flashRef.current = (lane: string) => flashLayer(lane, false); }, [flashLayer]);
 
   /* ── "ALL N →" IS THE SAME LIST, SO IT IS THE SAME GESTURE ─────────────────
      The card shows the top four connections; "All 23 →" opens the docked
@@ -2890,7 +2978,7 @@ export default function Lab() {
 
   const step = (d: number) => {
     const v = viewRef.current;
-    if (v === 'map') { WorldMap.stop(); WorldMap.ix = Math.max(0, Math.min(17, WorldMap.ix + d)); WorldMap.render(); TimeStore.set((WorldMap as any).year(), 'map'); }
+    if (v === 'map') { WorldMap.stop(); WorldMap.go(WorldMap.ix + d); }
     else if (v === 'pop') {
       const n = Pop.slices().length;
       if (!n) return;
@@ -2991,7 +3079,7 @@ export default function Lab() {
          back to whatever was pressed to open it, in both cases. */
       if (e.key === 'Escape') {
         if (welcome === 'in') { closeWelcome(); return; }
-        if (openGroup) { const id = openGroup; setOpenGroup(null); document.getElementById(`tab-btn-${id}`)?.focus(); }
+        if (openGroup) { setOpenGroup(null); document.getElementById('subBtn')?.focus(); }
         else if (markOpen) { setMarkOpen(false); document.getElementById('markBtn')?.focus(); }
         else if (notesOpen) { setNotesOpen(false); document.getElementById('notesBtn')?.focus(); }
         return;
@@ -3044,7 +3132,7 @@ export default function Lab() {
     if (!openGroup) return;
     const away = (ev: PointerEvent) => {
       const t = ev.target as HTMLElement | null;
-      if (!t?.closest?.('.tl-menu, .tl-switch__item')) setOpenGroup(null);
+      if (!t?.closest?.('.tl-menu, .tl-subview')) setOpenGroup(null);
     };
     addEventListener('pointerdown', away);
     return () => removeEventListener('pointerdown', away);
@@ -3059,7 +3147,7 @@ export default function Lab() {
      listener without a reader behind it" rule the dismissal effect above
      follows. */
   const placeGroupMenu = useCallback((id: string) => {
-    const btn = document.getElementById(`tab-btn-${id}`);
+    const btn = document.getElementById('subBtn') ?? document.getElementById(`tab-btn-${id}`);
     if (!btn) return;
     const r = btn.getBoundingClientRect();
     const w = 168;                                     // .tl-menu's min-width
@@ -3155,7 +3243,7 @@ export default function Lab() {
     return (
       <div className="tl-menu tl-menu--at" id={`menu-${g.id}`} role="menu"
         style={{ left: gBox.left, top: gBox.top }}
-        aria-labelledby={`tab-btn-${g.id}`}>
+        aria-labelledby="subBtn">
         {g.members.map(m => (
           <button key={m} type="button" role="menuitem" className="tl-menu__item"
             aria-current={m === view || undefined}
@@ -3203,7 +3291,7 @@ export default function Lab() {
      every view. Collapsed, .tl-panel keeps its glass, its rule and its shadow
      and shrinks to that header, which is the same "the thing is here, folded
      into a chip" shape the layers switch takes when its column is away. */
-  const hd = (title: string, extra?: React.ReactNode) => {
+  const hd = (title: string, extra?: React.ReactNode, help?: string) => {
     const reading = title === 'Reading';
     const off = reading ? readCollapsed : collapsed;
     const set = reading ? setReadCollapsedBy : setCollapsedBy;
@@ -3211,7 +3299,13 @@ export default function Lab() {
       <div className="tl-panel__hd">
         <span className="tl-panel__title">{title}</span>
         {extra}
-        <button className="tl-iconbtn" style={{ width: 20, height: 20 }}
+        {/* The help sentence that used to sit under the controls, repeating
+            them, is a "?" with a tooltip now (round 2). */}
+        {help && (
+          <span className="tl-iconbtn tl-panel__help" role="img" tabIndex={0}
+            aria-label={help} title={help}>{I.help}</span>
+        )}
+        <button className="tl-iconbtn"
           aria-label={`${off ? 'Show' : 'Hide'} ${title.toLowerCase()}`} aria-expanded={!off}
           onClick={() => set(!off)}>
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"
@@ -3268,10 +3362,12 @@ export default function Lab() {
     what?: React.ReactNode;
     /** the one-line "scroll to zoom" register, always last */
     note?: React.ReactNode;
+    /** how to drive the view — a "?" tooltip in the header, not a sentence */
+    help?: string;
   }) => (
     <aside {...panel('br', views, 'Controls')}>
       <div className="tl-panel__grip" aria-hidden="true" />
-      {hd('Controls')}
+      {hd('Controls', undefined, g.help)}
       <div className="tl-panel__bd">
         {g.where && <div className="tl-group" data-g="where">{g.where}</div>}
         {g.how && <div className="tl-group" data-g="how">{g.how}</div>}
@@ -3304,28 +3400,33 @@ export default function Lab() {
               (see shell.css, which was at pains to demote it and stays that
               way). The chevron is the only new pixel, and it is drawn a step
               quieter than the word. */}
+          {/* ROUND 2 · D: the mark is the glyph alone — the first tab already says
+              "Timeline", and the same word twice in one bar was the old bug. */}
           <span className="tl-mark">
-            <span className="tl-mark__glyph" aria-hidden="true">{I.mark}</span>
-            <button type="button" id="markBtn" className="tl-mark__word"
+            <button type="button" id="markBtn" className="tl-iconbtn tl-mark__btn"
               aria-haspopup="menu" aria-expanded={markOpen} aria-controls="markMenu"
+              aria-label="Timeline — a visual atlas of history" title="Timeline — a visual atlas of history"
               onClick={() => { setOpenGroup(null); setMarkOpen(o => !o); }}>
-              Timeline
-              <span className="tl-mark__chev" aria-hidden="true">{I.chev}</span>
+              {I.mark}
             </button>
             <div className="tl-menu" id="markMenu" role="menu"
               aria-labelledby="markBtn" hidden={!markOpen}>
-              <button type="button" role="menuitem" className="tl-menu__item"
-                aria-current={view === 'concepts' || undefined}
-                onClick={() => { setMarkOpen(false); leaveSearch('concepts'); }}>
-                Concepts, rated
-              </button>
+              {debug && (
+                <>
+                  <button type="button" role="menuitem" className="tl-menu__item"
+                    aria-current={view === 'concepts' || undefined}
+                    onClick={() => { setMarkOpen(false); leaveSearch('concepts'); }}>
+                    Concepts, rated
+                  </button>
+                  <div className="tl-menu__sep" role="separator" />
+                </>
+              )}
               {/* THE THEME, MOVED HERE FROM THE RAIL. "Make light/dark mode
                   selection more hidden somehow." A three-way row rather than a
                   cycling item, because a menu you opened on purpose can show
                   all three answers at once and say which one is on; picking one
                   leaves the menu open so the page can be judged under it. The
                   T key still cycles for anyone who never opens this. */}
-              <div className="tl-menu__sep" role="separator" />
               <div className="tl-menu__theme" role="group" aria-label="Theme" title="Theme — T cycles">
                 <span className="tl-menu__label" aria-hidden="true">Theme</span>
                 <span className="tl-seg">
@@ -3341,66 +3442,46 @@ export default function Lab() {
           </span>
 
           <div className="tl-rail__mid" ref={midRef} data-ovf={ovf || undefined}>
-            <nav className="tl-switch" role="tablist" aria-label="View">
+            {/* ROUND 2 · D — THREE WORDS AND A THUMB. The tabs are the groups and
+                nothing else: no chevrons. A press always takes you in, to the
+                member you were on last. The active one wears a raised thumb that
+                slides in a sunken track (placed by the effect on [group]). The
+                group's members are ONE quiet dropdown after the switcher (below),
+                not a popover per tab. */}
+            <nav className="tl-switch" role="tablist" aria-label="View" ref={switchRef}>
+              <span className="tl-switch__thumb" aria-hidden="true" />
               {GROUPS.map(g => {
-                const many = g.members.length > 1;
                 const here = g.id === group;
                 return (
                   <button key={g.id} id={`tab-btn-${g.id}`} className="tl-switch__item" role="tab"
-                      aria-selected={here}
-                      aria-controls={many && openGroup === g.id ? `menu-${g.id}` : `tab-${GROUP_DEFAULT[g.id]}`}
-                      aria-haspopup={many ? 'menu' : undefined}
-                      aria-expanded={many ? openGroup === g.id : undefined}
-                      title={many
-                        ? (here ? `${g.label} — choose a view` : `${g.label} · ${g.members.map(m => VIEWS[m].seg).join(' · ')}`)
-                        : undefined}
-                      onClick={e => {
-                        /* THE WHOLE RULE, IN ONE BRANCH, ON ONE CONTROL.
-                           The chevron is a SPAN inside this button rather than a
-                           second button beside it, and the difference is not
-                           laziness: the active tab's plate and its 2px underline
-                           are drawn on .tl-switch__item, so a chevron outside it
-                           would sit outside the mark that says you are here, and
-                           a second <button> would put a second focus stop in a
-                           row that already scrolls on a phone. Which half was
-                           pressed is a question the event can answer.
-
-                             · ON THE CHEVRON — the list, from anywhere. This is
-                               the founder's "a dropdown right where the tab is":
-                               standing on Flow, Map's members are one press away.
-                             · ON THE WORD, outside the group — a tab, unchanged:
-                               it takes you in, to whichever member you were on
-                               last.
-                             · ON THE WORD, inside the group — the list. Going to
-                               the view you are already on is a no-op, so the
-                               press spends itself on the only other thing the tab
-                               has to offer, and the target is the whole tab
-                               rather than 9px of glyph, which is what makes this
-                               work under a thumb.
-
-                           A KEYBOARD gets the word's behaviour (Enter targets
-                           the button itself): Tab to MAP, Enter to enter it,
-                           Enter again for the list. Two presses instead of one,
-                           no gesture to discover, everything reachable.
-
-                           A group with one member never reaches any of it — five
-                           tabs behave exactly as they did. */
-                        const onChev = !!(e.target as HTMLElement | null)?.closest?.('.tl-switch__disc');
-                        if (many && (onChev || here)) {
-                          setMarkOpen(false);
-                          placeGroupMenu(g.id);        // measure before the list exists
-                          setOpenGroup(o => o === g.id ? null : g.id);
-                          return;
-                        }
-                        setOpenGroup(null);
-                        leaveSearch(g.members.includes(view) ? view : lastMember.current[g.id]);
+                    aria-selected={here} aria-controls={`tab-${here ? view : GROUP_DEFAULT[g.id]}`}
+                    onClick={() => {
+                      setOpenGroup(null);
+                      leaveSearch(g.members.includes(view) ? view : lastMember.current[g.id]);
                     }}>
                     {g.label}
-                    {many && <span className="tl-switch__disc" aria-hidden="true">{I.chev}</span>}
                   </button>
                 );
               })}
             </nav>
+            {(() => {
+              const g = GROUPS.find(x => x.id === group);
+              if (!g || g.members.length < 2) return null;
+              const cur = view;                  // the active group always holds the view
+              return (
+                <button type="button" id="subBtn" className="tl-subview"
+                  aria-haspopup="menu" aria-expanded={openGroup === g.id} aria-controls={`menu-${g.id}`}
+                  title={`${g.label}: choose a view`}
+                  onClick={() => {
+                    setMarkOpen(false);
+                    placeGroupMenu(g.id);        // measure before the list exists
+                    setOpenGroup(o => o === g.id ? null : g.id);
+                  }}>
+                  {VIEWS[cur].seg}
+                  <span className="tl-subview__chev" aria-hidden="true">{I.chev}</span>
+                </button>
+              );
+            })()}
 
             {/* THE SECOND LEVEL IS BACK IN HERE — BEHIND THE TABS, NOT BESIDE
                 THEM. It was a row of three or four segs sitting next to the six
@@ -3722,7 +3803,7 @@ export default function Lab() {
                  the masthead, and its contents are the layer board — a whole
                  instrument in its own column, which a duplicate filter row in
                  this panel could only disagree with. */
-              note: <p className="note">Scroll to zoom · drag to pan · click anything to select it.</p>,
+              help: 'Scroll to zoom · drag to pan · click anything to select it',
             })}
             {/* map */}
             {ctrlPanel(['map'], {
@@ -3734,12 +3815,16 @@ export default function Lab() {
                 <>
                   <div className="tl-cluster">
                     <ResetBtn id="btnReset" title="Frame the whole world again" />
+                    {/* THE WHEEL MOVES TIME NOW, so zoom needs a home of its own:
+                        pinch, double-click, or these two. */}
+                    <button type="button" className="tl-iconbtn" id="mapZoomOut" aria-label="Zoom out" title="Zoom out">{I.minus}</button>
+                    <button type="button" className="tl-iconbtn" id="mapZoomIn" aria-label="Zoom in" title="Zoom in">{I.plus}</button>
                   </div>
                   <Transport prevId="railPrev" playId="btnPlay" nextId="railNext" unit="snapshot"
                     onPrev={() => step(-1)} onNext={() => step(1)} />
                 </>
               ),
-              note: <p className="note">Scroll to zoom · drag to pan · click any territory to select it.</p>,
+              help: 'Scroll to move through time · pinch or ⌘-scroll to zoom · drag to pan · click a territory to select it',
             })}
             {/* pop */}
             {/* HABITATION'S THREE SETTINGS CAME IN OFF THE STREET.
@@ -4291,7 +4376,7 @@ export default function Lab() {
             data-range={String(meta.rail === 'span')}>
             <div data-railcell="year-map" data-on={String(yearCell === 'map')}>
               <span className="tl-year" id="yearLabel">1783</span>
-              <span className="tl-year__era" id="mapEra">CE · 12/18</span>
+              <span className="tl-year__era" id="mapEra">CE</span>
             </div>
             <div data-railcell="year-pop" data-on={String(yearCell === 'pop')}>
               <span className="tl-year" id="popYear">1700</span>
@@ -4351,7 +4436,7 @@ export default function Lab() {
             <div className="tl-scale__sel" id="railSel" aria-hidden="true" hidden />
             <div className="tl-index" id="railIndex" aria-hidden="true"><span className="tl-index__flag" id="railFlag" /></div>
 
-            <input className="tl-range" type="range" id="yearSlider" min="0" max="17" step="1" defaultValue="11"
+            <input className="tl-range" type="range" id="yearSlider" min="0" max={MAP_STEPS.length - 1} step="1" defaultValue={MAP_H0 + 11}
               aria-label="Year" data-railcell="scale-map" data-on={String(scaleCell === 'yearSlider')} />
             <input className="tl-range" type="range" id="popSlider" min="0" max="15" step="1" defaultValue="10"
               aria-label="Year" data-railcell="scale-pop" data-on={String(scaleCell === 'popSlider')} />

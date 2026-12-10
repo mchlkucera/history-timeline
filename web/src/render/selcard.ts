@@ -225,6 +225,19 @@ function firstMapYear(polity: string | null): number | null {
 }
 
 /** Everything the card can do, injected by Lab.tsx at boot. */
+/** "30 CE", "44 BCE", "1905" — the era is named while a year could be read either way. */
+function eraYear(y: number): string {
+  const t = fmtY(y);
+  return y >= 1 && y < 1000 && !/[a-z]/i.test(t) ? `${t} CE` : t;
+}
+/** 14px icons for the "Open in …" actions — one stroke, one weight. */
+const VIEW_ICON: Record<string, string> = {
+  persp: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h7M5 8h8.5M3.5 11.5h6"/></svg>',
+  map: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M2 8h12"/><ellipse cx="8" cy="8" rx="2.7" ry="6"/></svg>',
+  flow: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 5c3 0 4 3 6 3s3-3 6-3M2 11c3 0 4-3 6-3s3 3 6 3"/></svg>',
+  braid: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 5c3 0 4 3 6 3s3-3 6-3M2 11c3 0 4-3 6-3s3 3 6 3"/></svg>',
+};
+
 export interface CardWiring {
   /**
    * THE TIMELINE DESTINATION — show THIS subject on the horizontal timeline.
@@ -238,6 +251,8 @@ export interface CardWiring {
    * finally holds for this cell too.
    */
   showOnTimeline(id: string): void;
+  /** The context line's lane link: show the subject on the Timeline and light the lane. */
+  showLane?(id: string, lane: string): void;
   /**
    * GO TO ANOTHER SUBJECT — a row in the Connections list.
    *
@@ -384,6 +399,9 @@ export const SelCard = {
    */
   dragged: readPos() as { x: number; y: number } | null,
   _bound: false,
+  _uiFor: '' as string,      // the subject the three toggles below belong to
+  _relAll: false,
+  _noteOpen: false,
   _ro: null as ResizeObserver | null,
   _settle: 0,
 
@@ -716,8 +734,9 @@ export const SelCard = {
     const dates = s.end > s.start ? `${fmtBig(s.start)} – ${fmtY(s.end)}` : fmtBig(s.start);
     const band = bandLabel(s);
     const folded = foldedInto(s.id);
-    const rels = topRelations(s.id, 4);
+    const rels = topRelations(s.id, 99);
     const present = this.presence(s);
+    if (this._uiFor !== s.id) { this._uiFor = s.id; this._relAll = false; this._noteOpen = false; }
 
     // ── head: identity, then where it lives ─────────────────────────────────
     // The owner: "make this draggeable better looking more modern". So the head
@@ -732,9 +751,14 @@ export const SelCard = {
     // possible?" A fixed square — the kind's glyph now, a Wikipedia thumbnail
     // laid over it if one arrives (mountThumb) — so the late image changes
     // nothing's position.
+    // ROUND 2 · D — one level each, no boxes (Michal, 10. 12. 2026: "this is
+    // still unmodern or not good enough visual hierarchy"). Header; one context
+    // line in place of the chip, the breadcrumb and the lane box; the note;
+    // the Inside row; the views you are NOT in; Related. Every fact once.
     const dot = CATBY[s.cat] ? ` style="--tl-dot: var(--tl-cat-${s.cat})"` : '';
     const len = lengthOf(s.start, s.end);
-    const path = this.placePath(s) ?? band ?? null;
+    const lane = this.laneFor(s);
+    const where = lane ? this.placePath(s) : band;
     let html =
       `<div class="tl-selcard__grip" aria-hidden="true" title="Drag to move"></div>` +
       `<div class="tl-selcard__head">` +
@@ -742,29 +766,38 @@ export const SelCard = {
       `<div class="tl-selcard__media" data-glyph="${glyphKey(s)}" aria-hidden="true">${glyphFor(s)}</div>` +
       `<div class="tl-selcard__idtext">` +
       `<h3 class="tl-selcard__name">${esc(s.name)}</h3>` +
-      // THE SUBJECT'S DATES, and only the subject's — never TimeStore.year, which
-      // used to sit flush right here and read as a third date (the Copernicus
-      // card printed 1621). The length is the one sum worth doing for the reader.
+      // THE SUBJECT'S DATES, and only the subject's — never TimeStore.year.
       `<div class="tl-selcard__ends" data-kind="${s.end === s.start ? 'moment' : 'span'}">` +
-      `<b>${esc(dates)}</b>${len ? ` · ${esc(len)}` : ''}</div>` +
+      `${esc(dates)}${len ? ` · ${esc(len)}` : ''}</div>` +
       `</div>` +                                        // /idtext
       `<button type="button" class="tl-selcard__x" data-act="close" aria-label="Close" title="Close  Esc">` +
       `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">` +
       `<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button>` +
       `</div>` +                                        // /id
-      `<div class="tl-selcard__meta">` +
-      `<span class="tl-selcard__chip"${dot} title="${attr(typeLabel(s))}">` +
-      `<span class="tl-selcard__dot" aria-hidden="true"></span>${esc(catLabel(s))}</span>` +
-      (path ? `<span class="tl-selcard__path">${esc(path)}</span>` : '') +
+      // ── under the meta: the one quiet "as …" / "shown at …" line ──
+      (present ? `<div class="tl-selcard__present">${esc(present)}</div>` : '') +
+      // ── context: domain dot, domain, then where it lives — the lane part
+      //    is a link that lands on it and lights the lane ──
+      `<div class="tl-selcard__ctx"${dot}>` +
+      `<span class="tl-selcard__dot" aria-hidden="true"></span>` +
+      `<span class="tl-selcard__cat" title="${attr(typeLabel(s))}">${esc(catLabel(s))}</span>` +
+      (where
+        ? (lane
+          ? ` · <button type="button" class="tl-selcard__lanelink" data-act="lane" title="Show its lane on the Timeline">${esc(where)}</button>`
+          : ` · <span>${esc(where)}</span>`)
+        : '') +
       `</div>` +
-      (present ? `<div class="tl-selcard__present">${esc(present)}</div>` : '');
+      `</div>`;                                         // /head
 
-    // some notes are written to follow a name ("went deaf in the middle of it…"); on the card they stand alone
-    if (s.note) html += `<p class="tl-selcard__note">${esc(s.note.charAt(0).toUpperCase() + s.note.slice(1))}</p>`;
-
-    // A founding or dissolution event fold.ts swallowed into this spread. One
-    // fact about the SUBJECT, not a connection to something else, so it sits
-    // with the note rather than in the Connections list.
+    // ── the note: four lines, then "More" ──
+    if (s.note) {
+      const long = s.note.length > 170;
+      html += `<div class="tl-selcard__notebox"${long && !this._noteOpen ? ' data-clamp' : ''}>` +
+        `<p class="tl-selcard__note">${esc(s.note.charAt(0).toUpperCase() + s.note.slice(1))}</p>` +
+        (long ? `<button type="button" class="tl-selcard__more" data-act="more">${this._noteOpen ? 'Less' : 'More'}</button>` : '') +
+        `</div>`;
+    }
+    // A founding or dissolution event fold.ts swallowed into this spread.
     if (folded.length) {
       html += `<div class="tl-selcard__folds">`;
       for (const f of folded) {
@@ -773,81 +806,44 @@ export const SelCard = {
       }
       html += `</div>`;
     }
-    html += `</div>`;                                   // /head
 
-    // ── §6 · INSIDE (canvas builder's block): what the block is made of, opened
-    // as a pocket on the Timeline — "Inside · 4 lands · 9 rulers · 9 events".
-    // One self-contained row; inside.ts builds it, wires it and keeps its state.
+    // ── INSIDE: what the block is made of, opened as a pocket on the Timeline —
+    //    "Inside · 4 lands · 9 rulers · 9 events". inside.ts builds, wires and syncs it.
     html += insideRow(s.id, this.view);
 
-    // ── the destinations ───────────────────────────────────────────────────
-    // A bare border feature has no destination at all now that Core is gone, so
-    // the whole block stands down rather than printing a lead over an empty row.
-    const dests = this.dests(s);
-    // V11a — NOTHING ELSE TO SHOW IT IN, NO ROW. A strip whose only cell is the
-    // view you are already on is one big button that goes nowhere new (Beethoven
-    // on the Timeline: "Show this in [Timeline]"). The row stands down; the
-    // Timeline's lane list below it still shows. One cell that DOES go somewhere
-    // stays, but compact (data-n="1", selcard.css §06) rather than full width.
-    const lone = dests.length === 1 && !!dests[0].current;
-    if (lone) {
-      const lanes = this.laneList(s, dests);
-      if (lanes) html += `<div class="tl-selcard__go">${lanes}</div>`;
-    } else if (dests.length) {
-      html += `<div class="tl-selcard__go">` +
-        `<span class="tl-selcard__lead" id="tlSelcardShowIn">Show this in</span>` +
-        `<div class="tl-selcard__dests" role="group" aria-labelledby="tlSelcardShowIn" data-n="${dests.length}">`;
-      for (const d of dests) {
-        const a = [
-          `type="button"`,
-          `class="tl-selcard__dest"`,
-          `data-act="${d.act}"`,
-          `title="${attr(d.title)}"`,
-        ];
-        if (d.current) a.push(`aria-current="true"`);
-        if (d.off) a.push(`aria-disabled="true"`);
-        html += `<button ${a.join(' ')}>${esc(d.label)}` +
-          (d.off ? `<span class="tl-selcard__sr">unavailable — ${esc(d.title)}</span>` : '') +
-          `</button>`;
+    // ── actions: only the views you are not in ──
+    const open = this.dests(s).filter(d => !d.current && !d.off);
+    if (open.length) {
+      html += `<div class="tl-selcard__go tl-selcard__acts">`;      // __go: keepH() measures it
+      for (const d of open) {
+        html += `<button type="button" class="tl-selcard__open" data-act="${d.act}" title="${attr(d.title)}">` +
+          `${VIEW_ICON[d.act] ?? ''}<span>Open in ${esc(d.label)}</span></button>`;
       }
-      html += `</div>`;                                 // /dests
-      html += this.laneList(s, dests);                  // Timeline's disclosure — '' on every other view
-      html += `</div>`;                                 // /go
+      html += `</div>`;
     }
 
-    // ── related: a ranked micro-chart, never a list of links ───────────────
-    // Headed "Related", not "Connections": the Connections VIEW is hidden from
-    // the menu (HIDDEN_DESTS), and a heading that names a view you can no
-    // longer open reads like a broken link. The list itself is unchanged.
-    // Each row carries the counterpart, the KIND (origin vs opposed-to is a
-    // completely different fact about the same pair) and the weight as a bar, so
-    // four rows read as a little histogram down the right edge: you learn the
-    // SHAPE of the neighbourhood in one fixation. The bar is ink at one value on
-    // a neutral track, never a kind hue — a --tl-cat-* may only be a legend key,
-    // and this card's legend key is already spent on the domain dot.
+    // ── related: names and when, at most five ──
+    // The index is undirected, so no kind word ("part of" which way?); the
+    // counterpart's own date, with its era, is the one fact that always reads
+    // right. Rows stay ranked by weight. Nothing curated → no section.
     if (rels.length) {
+      const shown = this._relAll ? rels : rels.slice(0, 5);
       html += `<div class="tl-selcard__rels">` +
-        `<div class="tl-selcard__relshd">` +
-        `<span class="tl-selcard__section">Related</span>` +
-        `</div><ul class="tl-selcard__rellist">`;
-      for (const r of rels) {
+        `<div class="tl-selcard__relshd"><span class="tl-selcard__section">Related</span></div>` +
+        `<ul class="tl-selcard__rellist">`;
+      for (const r of shown) {
+        const d = relDir.get(r.id);
+        const when = d && Number.isFinite(d.start) ? eraYear(d.start) : '';
         html += `<li><button type="button" class="tl-selcard__rel" data-goid="${attr(r.id)}">` +
           `<span class="tl-selcard__rel-n">${esc(r.name)}</span>` +
-          `<span class="tl-selcard__rel-k">${esc(r.kind)}</span>` +
-          `<span class="tl-selcard__bar" style="--sc-w:${Math.round(r.w * 100)}%" aria-hidden="true"><i></i></span>` +
-          `<span class="tl-selcard__sr">strength ${r.w.toFixed(2)}</span>` +
+          (when ? `<span class="tl-selcard__rel-k">${esc(when)}</span>` : '') +
           `</button></li>`;
       }
-      html += `</ul></div>`;
-    } else {
-      // The header absorbs the empty state and the whole block costs one line.
-      // "Yet" is doing work: the corpus is growing, and a subject with no
-      // curated links is not thereby unimportant.
-      html += `<div class="tl-selcard__rels" data-empty="true">` +
-        `<div class="tl-selcard__relshd">` +
-        `<span class="tl-selcard__section">Related</span>` +
-        `<span class="tl-selcard__none">None curated yet.</span>` +
-        `</div></div>`;
+      html += `</ul>`;
+      if (rels.length > 5 && !this._relAll) {
+        html += `<button type="button" class="tl-selcard__all" data-act="relall">Show all ${rels.length}</button>`;
+      }
+      html += `</div>`;
     }
 
     el.innerHTML = html;
@@ -861,17 +857,23 @@ export const SelCard = {
    * the board, and the lane's own "Region · Facet" name splits into steps.
    * Null when no lane can draw it — the band label stands in for those.
    */
-  placePath(s: Subject): string | null {
+  /** The lane the context line names: the reader's pick, else the one drawing it, else its first. */
+  laneFor(s: Subject): string | null {
     if (s.minimal) return null;
     let lane = pickedLane(s.id);
     if (!lane || !Layers.has(lane)) lane = planReveal(s.id).layer;
     if (!lane) lane = lanesOf(s.id)[0]?.id ?? null;
+    return lane;
+  },
+
+  placePath(s: Subject): string | null {
+    const lane = this.laneFor(s);
     if (!lane) return null;
     const name = layerDef(lane)?.name; if (!name) return null;
     const steps = name.split(' · ').map(t => t.trim()).filter(Boolean);
     const g = Layers.groupOf(lane);
     if (g && g.name && g.name !== steps[0]) steps.unshift(g.name);
-    return steps.join(' › ');
+    return steps.join(' · ');
   },
 
   /**
@@ -1174,6 +1176,15 @@ export const SelCard = {
       // reading of the selection, but it is the only reading that carries a
       // dismiss control, so dismissing it has to mean dismissing the thing.
       case 'close': SelStore.set(null); this.hide(true); break;
+      case 'more': this._noteOpen = !this._noteOpen; this.paint(); this.placeSoon(); break;
+      case 'relall': this._relAll = true; this.paint(); this.placeSoon(); break;
+      case 'lane': {
+        const lane = this.laneFor(s);
+        if (!lane) break;
+        pickLane(s.id, lane);
+        if (w?.showLane) w.showLane(s.id, lane); else w?.showOnTimeline(s.id);
+        break;
+      }
       // THE SAME VERB AS A CONNECTIONS ROW. It used to hand over a SPAN, which
       // framed two numbers whether or not any lane drew anything between them —
       // "Make sure its impossible to zoom in on something that does not exist"
