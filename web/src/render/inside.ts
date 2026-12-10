@@ -72,6 +72,8 @@ export function syncInside() {
     if (b.getAttribute('aria-expanded') !== String(open)) {
       b.setAttribute('aria-expanded', String(open));
       b.title = open ? 'Fold it back' : 'Open it on the timeline, under the block';
+      const k = b.querySelector('.tl-selcard__inside-k');
+      if (k) k.textContent = open ? 'Collapse' : 'Expand';
     }
   });
 }
@@ -87,11 +89,16 @@ export function insideRow(id: string, view: string): string {
   if (!g || !g.length) return '';
   const open = port.isOpen(id);
   const what = g.map(x => counted(x.n, x.c)).join(' · ');
+  // ROUND 3 · EXPAND — "the Insied currently is hard to udnerstand … on the
+  // window make it more highlighted" (owner, 10. 12. 2026). The card's primary
+  // act: one full-width button, the verb the bar chip ("⌄ 22") and search
+  // ("Expand · 10 inside") already use, then what it holds. The parts sum to
+  // the bar's number (both count kidsOf(id).kids).
   return `<button type="button" class="tl-selcard__inside" data-id="${esc(id)}" aria-expanded="${open}"` +
     ` title="${open ? 'Fold it back' : 'Open it on the timeline, under the block'}">` +
-    `<span class="tl-selcard__inside-k">Inside</span>` +
-    `<span class="tl-selcard__inside-v">${esc(what)}</span>` +
     `<svg class="tl-selcard__inside-i" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"` +
     ` stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5"/></svg>` +
+    `<span class="tl-selcard__inside-k">${open ? 'Collapse' : 'Expand'}</span>` +
+    `<span class="tl-selcard__inside-v">${esc(what)}</span>` +
     `</button>`;
 }
