@@ -88,7 +88,7 @@ import {
   type Detail, type GNode, type LayerDef,
 } from './layers';
 import { SelCard } from './selcard';
-import { TL, laneParts } from './timeline';
+import { AXIS_TOP, TL, laneParts } from './timeline';
 
 const el2 = (t: string, c?: string, h?: string) => el(t, c, h);
 const el = (t: string, c?: string, h?: string) => {
@@ -397,9 +397,15 @@ export const LayerPanel = {
      of its own, and every lane reads only its own part (12/500, ink-3,
      indented) — the region is said once. Only the last lane of a group keeps
      the rule under it; the canvas leaves the group line its room (GRP_LINE). */
+  _groups: [] as { g: string; el: HTMLButtonElement; keys: string[] }[],
   bundle() {
     const rows = this.rows.filter(r => r.type === 'layer' && !r.el.classList.contains('tl-lrow--in'));
     let prev: string | null | undefined;
+    // THE GROUP'S NAME IS A BUTTON OF ITS OWN, on the host rather than inside a
+    // lane's row, so it can stick at the top of its band while any of its lanes
+    // is on screen (a row clips) and so it stays when its lanes fold away
+    this.host?.querySelectorAll('.tl-lgrp').forEach(n => n.remove());
+    this._groups = [];
     rows.forEach((r, i) => {
       const d = layerDef(r.key); if (!d) return;
       // a lane for now stands alone, so it keeps its whole name ("Europe · Science")
@@ -413,17 +419,57 @@ export const LayerPanel = {
       r.el.classList.toggle('is-cont', cont);
       r.el.classList.toggle('tl-lrow--solo', p.group === null);
       if (nm) nm.textContent = p.lane;
-      r.el.querySelector('.tl-lgrp')?.remove();
       if (p.group !== null && first) {
-        const g = el('div', 'tl-lgrp');
+        const gname = p.group;
+        const b = el('button', 'tl-lgrp') as HTMLButtonElement;
+        b.type = 'button';
         const dot = r.el.querySelector('.tl-ldot') as HTMLElement | null;
         const gd = el('span', 'tl-lgrp__dot'); if (dot) gd.style.background = dot.style.background;
-        g.append(gd, el('span', 'tl-lgrp__n', p.group));
-        r.el.prepend(g);
-        r.el.dataset.grp = p.group;
-      } else delete r.el.dataset.grp;
+        b.append(gd, el('span', 'tl-lgrp__n', gname), el('span', 'tl-lgrp__c', ''));
+        // Enter and Space come with the element; the canvas's folded row is the
+        // other half of the same button (timeline.ts foldAt)
+        b.addEventListener('click', () => TL.toggleRegion(gname));
+        this.host?.append(b);
+        this._groups.push({ g: gname, el: b, keys: [r.key] });
+        r.el.dataset.grp = gname;
+      } else {
+        delete r.el.dataset.grp;
+        if (p.group !== null && this._groups.length && this._groups[this._groups.length - 1].g === p.group) {
+          this._groups[this._groups.length - 1].keys.push(r.key);
+        }
+      }
       prev = p.group;
     });
+  },
+
+  /** SPEC-2 E: each region group's name — at its first lane's first row of
+   *  marks, STUCK under the axis while the group runs on past the window's top,
+   *  and on the folded row ("Europe · 2") when the group is folded. */
+  placeGroups(byKey: Map<string, any>) {
+    const st = TL.scrollState();
+    const winTop = st.top + AXIS_TOP + 2;
+    for (const G of this._groups) {
+      const folded = TL.regionFolded(G.g);
+      const head = byKey.get('rg:' + G.g);
+      const n = G.keys.length;
+      G.el.setAttribute('aria-expanded', String(!folded));
+      G.el.title = folded ? `${G.g}: ${n} lanes — open` : `Fold ${G.g} to one row`;
+      (G.el.querySelector('.tl-lgrp__c') as HTMLElement).textContent = folded ? `· ${n}` : '';
+      let y: number | null = null, stuck = false;
+      if (folded && head) y = head.top + Math.max(0, (head.h - 20) / 2);
+      else if (!folded) {
+        const Ls = G.keys.map(k => byKey.get(k)).filter(Boolean);
+        if (Ls.length) {
+          const L0 = Ls[0], Ln = Ls[Ls.length - 1];
+          const y0 = L0.top + clamp(L0.headH - 3, 0, Math.max(0, L0.h - 20));
+          y = Math.max(y0, Math.min(winTop, Ln.top + Ln.h - 22));
+          stuck = y > y0 + 0.5;
+        }
+      }
+      G.el.hidden = y === null;
+      if (y !== null) G.el.style.top = y + 'px';
+      G.el.classList.toggle('is-stuck', stuck);
+    }
   },
 
   pushLayer(id: string, indent: boolean) {
@@ -493,12 +539,12 @@ export const LayerPanel = {
       const pad = r.type !== 'layer' ? 0 : clamp(L.headH - 3, 0, Math.max(0, h - 20));
       // a group's first lane: the GROUP's name sits at the first row of marks,
       // the lane's own name on the line under it (SPEC-2 E)
-      if (r.el.dataset.grp) { r.el.style.setProperty('--gtop', pad + 'px'); r.el.style.paddingTop = (pad + 17) + 'px'; }
-      else r.el.style.paddingTop = pad + 'px';
+      r.el.style.paddingTop = (r.el.dataset.grp ? pad + 18 : pad) + 'px';
       r.el.classList.toggle('is-thin', h < 26);
     }
     this.placePocket(lay, byKey);
     this.placeThemes(lay);
+    this.placeGroups(byKey);
     this.placeSel(lay);
   },
 
@@ -521,6 +567,7 @@ export const LayerPanel = {
     if (g === this._selG) return;
     this._selG = g;
     for (const r of this.rows) r.el.classList.toggle('is-selgrp', r.key === g);
+    for (const G of this._groups) G.el.classList.toggle('is-sel', G.keys[0] === g);
   },
 
   /** Which groups have their row under the fold (the bar's top edge), from the
