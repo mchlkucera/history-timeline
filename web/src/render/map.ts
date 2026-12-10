@@ -5,7 +5,7 @@
 import {
   $, GEO, YEARS, CAPSULES, SelStore, TimeStore, atlasState, clamp, ensureAtlas, fitCanvas,
   fmtY, featureAt, fontUI, hasAtlas, hexHsl, hexOklch, hslHex, maxChroma, mix, oklchHex,
-  onAtlas, repaintOnFonts, showTip, hideTip, sovColor, textW, tokens,
+  onAtlas, repaintOnFonts, showTip, hideTip, sovColor, textW, tokens, YREF,
 } from './shared';
 import {
   bindPinch, slopFor, armSafariGestureGuard, refuseSafariGestures,
@@ -104,14 +104,160 @@ function territoryFill(sov: string, light: boolean, sea: string): [string, strin
   return out;
 }
 
+/* =============================================================================
+   BACK TO ONE CONTINENT — the map's time axis runs past history into the plate
+   reconstructions the Deep time globe already draws.
+
+   "Make it go all the way to the one continent (the map)." The eighteen
+   atlas snapshots stop at 3000 BCE; public/data/paleo holds Merdith et al.
+   2021 (GPlates) at 28 ages from 10 Ma to 1 Ga. They join into ONE axis, oldest
+   first, so a scroll back from 1994 walks out of history, through Gondwana and
+   Laurasia, into Pangaea and on to Rodinia. 0 Ma is left out: it is today's
+   coastline, and the atlas already draws today.
+
+   Each age is ~90 KB, so they are fetched one at a time when the map nears
+   them (the current step and two either side) and cached for the session —
+   never at boot, and never all 2 MB at once the way the globe takes them.
+   The list is a constant for the same reason ATLAS_YEARS is: the slider and the
+   axis need it synchronously. It mirrors public/data/paleo/index.json.
+============================================================================= */
+export const PALEO_MA: readonly number[] = Object.freeze([
+  1000, 900, 800, 750, 700, 650, 600, 540, 500, 460, 420, 380, 340, 300,
+  275, 250, 225, 200, 175, 150, 120, 100, 80, 66, 50, 35, 20, 10,
+]);
+/** A reconstruction's age as a year on the app's one time axis. */
+export const maYear = (ma: number) => YREF - ma * 1e6;
+interface MapStep { year: number; ma: number | null }
+/** The map's whole time axis: the plate reconstructions, then the atlas. */
+export const MAP_STEPS: readonly MapStep[] = Object.freeze([
+  ...PALEO_MA.map(ma => ({ year: maYear(ma), ma })),
+  ...YEARS.map(y => ({ year: y, ma: null })),
+]);
+/** Index of the first historical snapshot (3000 BCE) on MAP_STEPS. */
+export const MAP_H0 = PALEO_MA.length;
+
+/** ["300", "million years ago"] for a deep moment, null inside the last million
+ *  years — where an ordinary year (fmtY) still reads better than a fraction. */
+export function deepParts(y: number): [string, string] | null {
+  const a = YREF - y;
+  if (!(a >= 1e6)) return null;
+  if (a >= 1e9) return [String(parseFloat((a / 1e9).toPrecision(3))), 'billion years ago'];
+  return [String(Math.round(a / 1e6)), 'million years ago'];
+}
+/** One moment, written the way the map's readout and Reading say it. */
+export const fmtMapYear = (y: number) => { const d = deepParts(y); return d ? `${d[0]} ${d[1]}` : fmtY(y); };
+
+/**
+ * WHAT YOU ARE LOOKING AT, ONE OR TWO SENTENCES PER AGE. Supercontinent dates
+ * are approximate and debated, so every one of them says "about" or names the
+ * process rather than a date; the snapshot's own age is the reconstruction's.
+ */
+const PALEO_NOTE: Record<number, string> = {
+  10: 'The continents sit almost where they are today. India keeps pressing into Asia, and the Himalaya are still rising.',
+  20: 'Africa and Arabia are closing on Eurasia, squeezing shut the last of the Tethys Ocean.',
+  35: 'Australia and South America are pulling away from Antarctica. With an ocean opening all around it, Antarctica begins to freeze over.',
+  50: 'India is meeting Asia — the collision that will raise the Himalaya. The world is far warmer than today, with no ice at the poles.',
+  66: 'The end of the age of dinosaurs: an asteroid strikes off Yucatán. India is an island, drifting north across the Tethys.',
+  80: 'The Atlantic keeps widening, and a shallow sea splits North America in two. India has broken away from Madagascar.',
+  100: 'Africa and South America have parted: the South Atlantic is open. High seas flood the low ground of every continent.',
+  120: 'Gondwana is breaking up. The South Atlantic is unzipping between Africa and South America, and India is leaving Antarctica and Australia behind.',
+  150: 'Pangaea has split in two: Laurasia in the north, Gondwana in the south, with the young Atlantic opening between them.',
+  175: 'Pangaea is starting to break apart. The central Atlantic opens as North America pulls away from Africa.',
+  200: 'Pangaea is still whole, but it is rifting where the Atlantic will open; the lava that pours out there comes with the end-Triassic extinction.',
+  225: 'Pangaea, one supercontinent wrapped around the Tethys Sea, facing a single world ocean, Panthalassa. The first dinosaurs appear about now.',
+  250: 'Pangaea, the one continent. The worst extinction in Earth’s history has just wiped out most life in the sea.',
+  275: 'Pangaea stretches from pole to pole. Its interior, far from any sea, is turning to desert.',
+  300: 'Gondwana and Laurussia have collided into Pangaea, raising a mountain chain across its middle. Coal swamps fill the tropics while ice covers the south.',
+  340: 'Gondwana is closing in on Laurussia from the south. The ocean between them is narrowing towards the collision that will make Pangaea.',
+  380: 'Laurussia — North America, Greenland and northern Europe — lies on the equator, Gondwana over the South Pole. The first forests are spreading on land.',
+  420: 'Laurentia and Baltica have collided into Laurussia, raising the Caledonian mountains. Small plants are starting to colonise the land.',
+  460: 'Gondwana, the great southern continent, sits over the South Pole. Laurentia, Baltica and Siberia lie apart, and life is still almost all in the sea.',
+  500: 'Gondwana fills much of the southern hemisphere, with Laurentia, Baltica and Siberia scattered to the north. The seas teem with the first animals with shells and eyes.',
+  540: 'Gondwana has come together in the south. The Cambrian explosion, when most animal body plans appear, is about to begin.',
+  600: 'Rodinia’s fragments are regrouping into Gondwana. Life is still microscopic or soft-bodied.',
+  650: 'Ice sheets may reach the equator — a “Snowball Earth” — while Rodinia’s fragments drift apart.',
+  700: 'Rodinia is breaking up, during a glaciation that may have frozen the planet almost to the equator.',
+  750: 'Rodinia, the supercontinent before Pangaea, is beginning to rift apart along its edges.',
+  800: 'Rodinia, with North America near its heart, is whole. There is no life on land; the seas hold single cells and simple algae.',
+  900: 'Rodinia, assembled by about this time from a long run of continental collisions.',
+  1000: 'Rodinia is assembling as continents collide around North America. The reconstruction ends here.',
+};
+
+/** The reconstructions in hand, as one Path2D each in the deep world's units
+ *  (1000 × 500, 90°N to 90°S), and the requests in flight. */
+const _paleoPath = new Map<number, Path2D>();
+const _paleoReq = new Map<number, Promise<void>>();
+const _paleoFail = new Set<number>();
+const PALEO_W = 1000, PALEO_H = 500;
+
+/**
+ * ONE RECONSTRUCTION AS ONE PATH, the way the globe rasterises it: each ring is
+ * unwrapped across the antimeridian (Pangaea straddles it), drawn again a turn
+ * east or west only where it actually runs past the edge, and a ring that has
+ * travelled a full turn of longitude encircles a pole and is closed THROUGH it
+ * (Gondwana sat on the South Pole). Coordinates are tenths of a degree.
+ */
+function paleoPath(polys: number[][]): Path2D {
+  const p = new Path2D();
+  const X = (lon: number) => (lon + 180) / 360 * PALEO_W, Y = (lat: number) => (90 - lat) / 180 * PALEO_H;
+  for (const flat of polys) {
+    const n = flat.length / 2; if (n < 3) continue;
+    const xs: number[] = [], ys: number[] = [];
+    let off = 0, prev = flat[0] / 10, lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const x = flat[2 * i] / 10;
+      if (i) { const d = x - prev; if (d > 180) off -= 360; else if (d < -180) off += 360; }
+      prev = x; xs.push(x + off); ys.push(flat[2 * i + 1] / 10);
+    }
+    let close = flat[0] / 10 - prev; if (close > 180) close -= 360; else if (close < -180) close += 360;
+    const end = xs[n - 1] + close;
+    if (Math.abs(end - xs[0]) > 180) {
+      const pole = ys.reduce((s, v) => s + v, 0) / n < 0 ? -90 : 90;
+      xs.push(xs[n - 1], end, end, xs[0]); ys.push(pole, pole, pole, pole);
+    }
+    for (const x of xs) { if (x < lo) lo = x; if (x > hi) hi = x; }
+    for (const shift of [-360, 0, 360]) {
+      if (lo + shift > 180 || hi + shift < -180) continue;
+      for (let i = 0; i < xs.length; i++) {
+        const px = X(xs[i] + shift), py = Y(ys[i]);
+        if (i) p.lineTo(px, py); else p.moveTo(px, py);
+      }
+      p.closePath();
+    }
+  }
+  return p;
+}
+
+/** Fetch one age once; `done` repaints when it lands (or fails). */
+function loadPaleo(ma: number, done: () => void): Promise<void> {
+  const had = _paleoReq.get(ma); if (had) return had;
+  const req = fetch(`/data/paleo/${ma}.json`)
+    .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+    .then((s: { polys: number[][] }) => { _paleoPath.set(ma, paleoPath(s.polys || [])); })
+    .catch(() => { _paleoFail.add(ma); })              // no retry loop: the Reading says so
+    .finally(done);
+  _paleoReq.set(ma, req);
+  return req;
+}
+
 export const WorldMap = {
-  cv: null as unknown as HTMLCanvasElement, ix: 11, k: 1, tx: 0, ty: 0, playing: null as any,
-  MW: 1000, MH: 403,
+  cv: null as unknown as HTMLCanvasElement, ix: MAP_H0 + 11, k: 1, tx: 0, ty: 0, playing: null as any,
+  MW: 1000,
+  /** THE DEEP WORLD IS TALLER. The atlas stops at 85°N/60°S, but a quarter of
+   *  Gondwana lay south of 60°S, so before history the map runs pole to pole —
+   *  the same degrees-per-unit on both axes, just more of them (500, not 403). */
+  get MH(): number { return this.deep() ? PALEO_H : 403; },
+  latN(): number { return this.deep() ? 90 : 85; },
+  latSpan(): number { return this.deep() ? 180 : 145; },
   _placed: false,                                  // has the first pan been centred?
   px(lon: number) { return (lon + 180) / 360 * this.MW; },
-  py(lat: number) { return (85 - lat) / 145 * this.MH; },
+  py(lat: number) { return (this.latN() - lat) / this.latSpan() * this.MH; },
   ilon(x: number) { return x / this.MW * 360 - 180; },
-  ilat(y: number) { return 85 - y / this.MH * 145; },
+  ilat(y: number) { return this.latN() - y / this.MH * this.latSpan(); },
+  /** Is the map before history — a plate reconstruction, no polities? */
+  deep(): boolean { return MAP_STEPS[this.ix].ma !== null; },
+  /** Every step's age where it has one: 300 for 300 Ma, null in history. */
+  ma(): number | null { return MAP_STEPS[this.ix].ma; },
   paths: {} as Record<number, { f: any; p: Path2D }[]>,
   /**
    * THE DRAW ORDER IS BIGGEST FIRST, and that is load-bearing now that the
@@ -143,7 +289,7 @@ export const WorldMap = {
     built.sort((a: any, b: any) => b.f.area - a.f.area);
     return this.paths[y] = built;
   },
-  year() { return YEARS[this.ix]; },
+  year(): number { return MAP_STEPS[this.ix].year; },
 
   /**
    * THE SELECTED POLITY'S TERRITORY IN THIS SNAPSHOT — or nothing at all.
@@ -163,7 +309,7 @@ export const WorldMap = {
    */
   highlight(): Set<string> | null {
     const s = describe(SelStore.id);
-    if (!s) return null;
+    if (!s || this.deep()) return null;            // no polity is older than history
     // A BARE FEATURE selected by clicking it: no curated polity, so no alias
     // table to join through — it is highlighted under the very strings the
     // border data draws it with, and ONLY while a snapshot still uses them.
@@ -200,10 +346,62 @@ export const WorldMap = {
 
   /** Move to the snapshot nearest a year WITHOUT writing TimeStore — the map
    *  follows the global moment here, it does not set it. */
-  syncToYear(year: number) {
+  syncToYear(year: number) { this.setIx(this.nearest(year)); },
+  /** The step nearest a year on the whole axis — deep years land on a
+   *  reconstruction, anything after the last one on the atlas. */
+  nearest(year: number): number {
     let best = 0, bd = Infinity;
-    for (let i = 0; i < YEARS.length; i++) { const d = Math.abs(YEARS[i] - year); if (d < bd) { bd = d; best = i; } }
-    this.ix = best;
+    for (let i = 0; i < MAP_STEPS.length; i++) { const d = Math.abs(MAP_STEPS[i].year - year); if (d < bd) { bd = d; best = i; } }
+    return best;
+  },
+  /**
+   * MOVE THE INDEX, KEEP THE PLACE. Crossing between history and deep time
+   * changes the world's height (403 → 500), so the pan is re-aimed to keep the
+   * same longitude and latitude at the centre of the frame — a reader zoomed on
+   * the Mediterranean stays on it as Africa drifts. Then the neighbours are
+   * asked for, so a scroll never waits on the network.
+   */
+  setIx(ix: number) {
+    ix = clamp(Math.round(ix), 0, MAP_STEPS.length - 1);
+    const cross = this.cv && (MAP_STEPS[ix].ma !== null) !== this.deep();
+    let c: number[] | null = null;
+    const d0 = cross ? this.size() : null;
+    if (d0) c = this.screenToLonLat(d0.cw / 2, d0.ch / 2);
+    this.ix = ix;
+    if (c) {
+      const d = this.size();
+      if (d) {
+        const lat = clamp(c[1], -90, 90);
+        this.tx = d.cw / 2 - this.px(c[0]) * this.k * d.s0;
+        this.ty = d.ch / 2 - this.py(lat) * this.k * d.s0;
+        this.fitPan(d);
+      }
+    }
+    this.prefetch();
+  },
+  /** Ask for the reconstructions within two steps of here (no-op in history
+   *  more than two steps from 3000 BCE). */
+  prefetch() {
+    for (let j = this.ix - 2; j <= this.ix + 2; j++) {
+      const st = MAP_STEPS[j];
+      if (st && st.ma !== null && !_paleoPath.has(st.ma) && !_paleoFail.has(st.ma)) void loadPaleo(st.ma, () => this.onPaleo(st.ma!));
+    }
+  },
+  onPaleo(ma: number) { if (this.ma() === ma) this.render(); },
+  /**
+   * THE ONE WAY THE MAP MOVES ITSELF THROUGH TIME — wheel, arrows, Play, the
+   * slider, the rail. STORE FIRST, THEN PAINT: render() writes the readout and
+   * the Reading off TimeStore, and the store ignores the map's own writes, so a
+   * paint before the write is a readout one move behind. That was the rail's
+   * "Nearest snapshot to 487 BCE — The world in 1994".
+   */
+  go(ix: number): boolean {
+    ix = clamp(Math.round(ix), 0, MAP_STEPS.length - 1);
+    if (ix === this.ix && TimeStore.year === this.year()) return false;
+    this.setIx(ix);
+    TimeStore.set(this.year(), 'map');
+    this.render();
+    return true;
   },
   /**
    * THE MAP COVERS THE STAGE — it does not letterbox inside it.
@@ -263,6 +461,7 @@ export const WorldMap = {
     for (let lon = -180; lon <= 180; lon += 30) { ctx.moveTo(this.px(lon), 0); ctx.lineTo(this.px(lon), this.MH); }
     for (let lat = -60; lat <= 85; lat += 30) { ctx.moveTo(0, this.py(lat)); ctx.lineTo(this.MW, this.py(lat)); }
     ctx.stroke(); ctx.globalAlpha = 1;
+    if (this.deep()) { this.renderDeep(ctx, s0, T, lightGround); return; }
     const paths = this.buildPaths(y);
     const solo = this.soloFeature();
     const hi = solo ? null : this.highlight();
@@ -309,10 +508,8 @@ export const WorldMap = {
     // there and this changes nothing; only the card's arrival left them apart,
     // and it is the reader's position that is right. The snapshot keeps its own
     // line: the lede below already says "Nearest snapshot to 184 — …".
-    $('#yearLabel')!.textContent = fmtY(TimeStore.year);
-    ($('#yearSlider') as HTMLInputElement).value = String(this.ix);
-    $('#yearSlider')!.setAttribute('aria-valuetext', fmtY(y));
-    const near = TimeStore.year !== y ? `Nearest snapshot to <b>${fmtY(TimeStore.year)}</b> — ` : '';
+    this.readout();
+    const near = TimeStore.year !== y ? `Nearest snapshot to <b>${fmtMapYear(TimeStore.year)}</b> — ` : '';
     // The selection's own line comes FIRST: if you pressed "See on map", the
     // answer to "where is it" outranks the capsule prose about the year.
     const sel = describe(SelStore.id);
@@ -338,6 +535,47 @@ export const WorldMap = {
       return;
     }
     $('#capsule')!.innerHTML = `${lede}${near}<b>The world in ${fmtY(y)}.</b> ${CAPSULES[String(y)] || ''}`;
+  },
+  /** The rail's year cell and the keyboard slider — written on every paint, so
+   *  every step of the wheel, the arrows and Play shows its year. */
+  readout() {
+    const d = deepParts(TimeStore.year);
+    $('#yearLabel')!.textContent = d ? d[0] : fmtY(TimeStore.year);
+    const sl = $('#yearSlider') as HTMLInputElement | null;
+    if (sl) { sl.value = String(this.ix); sl.setAttribute('aria-valuetext', fmtMapYear(this.year())); }
+  },
+  /** The last reconstruction drawn — held on screen while the next one loads,
+   *  so a fast scroll never flashes an empty sea. */
+  _lastDeep: null as Path2D | null,
+  /**
+   * BEFORE HISTORY: land and sea, nothing else. No polities, no names, no
+   * highlight — the calm ground the atlas gives nameless land, so the step from
+   * 3000 BCE to 10 Ma changes the shapes and not the palette. A shallow-shelf
+   * halo is the coastline: one wide stroke under one fill, because the
+   * reconstruction's plates overlap and a hairline would draw their seams
+   * across the continents. Called with the world transform up; restores it.
+   */
+  renderDeep(ctx: CanvasRenderingContext2D, s0: number, T: any, lightGround: boolean) {
+    this._lbl = [];
+    const ma = this.ma()!; const y = this.year();
+    const have = _paleoPath.get(ma);
+    if (!have) this.prefetch();
+    const path = have || this._lastDeep;
+    if (have) this._lastDeep = have;
+    if (path) {
+      const land = territoryFill('', lightGround, T.sea)[0];
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0, 0, this.MW, this.MH); ctx.clip();
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 5 / (this.k * s0); ctx.strokeStyle = mix(T.sea, land, 0.4); ctx.stroke(path);
+      ctx.fillStyle = land; ctx.fill(path);
+      ctx.restore();
+    }
+    ctx.restore(); ctx.textAlign = 'left';
+    this.readout();
+    const near = TimeStore.year !== y ? `Nearest snapshot to <b>${fmtMapYear(TimeStore.year)}</b> — ` : '';
+    const tail = have ? '' : _paleoFail.has(ma) ? ' <b>This reconstruction could not be loaded.</b>' : ' Drawing the continents…';
+    $('#capsule')!.innerHTML = `${near}<b>${fmtMapYear(y)}.</b> ${PALEO_NOTE[ma] || ''}${tail}`;
   },
   /**
    * PLACE NAMES — and the four rules that stop 881 of them from becoming a
@@ -449,9 +687,7 @@ export const WorldMap = {
     TimeStore.subscribe(() => {
       if (TimeStore.source === 'map') return;          // our own write — no-op (anti-loop)
       this.stop();
-      let best = 0, bd = Infinity;
-      for (let i = 0; i < YEARS.length; i++) { const d = Math.abs(YEARS[i] - TimeStore.year); if (d < bd) { bd = d; best = i; } }
-      this.ix = best;
+      this.syncToYear(TimeStore.year);
       this.render();
     });
     // SelStore is global, so the map has to answer it too — this is what makes
@@ -461,21 +697,92 @@ export const WorldMap = {
     // year, so setting it afterwards left the label one gesture behind: drag to
     // 1815 and the map drew 1815 under a headline still reading 184. The store
     // ignores its own 'map' source, so this cannot loop back.
-    $('#yearSlider')!.addEventListener('input', (e: any) => { this.ix = +e.target.value; TimeStore.set(YEARS[this.ix], 'map'); this.render(); });
+    const sl = $('#yearSlider') as HTMLInputElement;
+    sl.max = String(MAP_STEPS.length - 1);
+    sl.addEventListener('input', () => { this.stop(); this.go(+sl.value); });
     $('#btnReset')!.addEventListener('click', () => { this.k = 1; this.centrePan(); this.render(); });
+    // +/− zoom about the centre of the frame — the wheel belongs to time now
+    const zoomBtn = (id: string, f: number) => $(id)?.addEventListener('click', () => {
+      const d = this.size(); if (d) this.zoomAt(d.cw / 2, d.ch / 2, f);
+    });
+    zoomBtn('#mapZoomIn', 1.6); zoomBtn('#mapZoomOut', 1 / 1.6);
     $('#btnPlay')!.addEventListener('click', () => { this.playing ? this.stop() : this.play(); });
     this.setPlayLabel(false);                        // strips the shell's placeholder glyph on mount
     repaintOnFonts(() => this.render());
     armSafariGestureGuard();
+    /**
+     * THE WHEEL MOVES TIME. "Make it possible to somehow scroll on the map to
+     * move time - now i cannot move in history." Down is later, up is earlier —
+     * the vertical timeline's own direction, where the past is at the top — so
+     * scrolling up walks out of history and back to Pangaea.
+     *
+     *   · A MOUSE NOTCH IS ONE STEP. A discrete wheel (line/page deltas, or a
+     *     pixel delta that is a whole notch) steps once per event, whatever
+     *     size the browser makes the notch.
+     *   · A TRACKPAD ACCUMULATES. Its small deltas add up and every STEP_PX of
+     *     travel is one step, so a flick and its momentum move several. The
+     *     backlog is capped at one step and the steps are spaced STEP_MS
+     *     apart, so the momentum tail plays out as a readable walk, never a
+     *     jump; a pause of IDLE_MS or a change of direction starts fresh, so
+     *     noise left over from the last gesture never fires a step later.
+     *   · PINCH ZOOMS. A trackpad pinch arrives as a ctrlKey wheel in Chrome
+     *     and Firefox (and ctrl+wheel is the Windows zoom chord); Safari sends
+     *     gesture events instead, handled just below. +/−, double-click and
+     *     two fingers on a touch screen zoom too.
+     *   · A SIDEWAYS SWIPE PANS, so a trackpad still moves around the world.
+     */
+    const STEP_PX = 70, STEP_MS = 55, IDLE_MS = 220;
+    let acc = 0, lastWheel = 0, lastStep = 0;
     cv.addEventListener('wheel', e => {
       e.preventDefault();
-      const f = Math.pow(1.0015, -e.deltaY); const nk = clamp(this.k * f, this.kMin(), 9);
       const r = cv.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
-      // zoom about the cursor, in canvas pixels — independent of s0, so it
-      // survives the cover scale unchanged
-      this.tx = sx - (sx - this.tx) * (nk / this.k); this.ty = sy - (sy - this.ty) * (nk / this.k);
-      this.k = nk; this.clampPan(); this.render();
+      const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? cv.clientHeight : 1;
+      const dx = e.deltaX * unit, dy = e.deltaY * unit;
+      if (e.ctrlKey) {                                   // pinch, or the zoom chord
+        this.zoomAt(sx, sy, Math.pow(1.01, -clamp(dy, -60, 60)));
+        return;
+      }
+      hideTip();
+      if (Math.abs(dx) > Math.abs(dy)) {                 // sideways: pan
+        this.tx -= dx; this.clampPan(); this.render();
+        return;
+      }
+      if (!dy) return;
+      const now = performance.now();
+      const legacy = (e as any).wheelDeltaY as number | undefined;
+      // a notch: line/page mode, or the legacy wheelDelta in whole 120ths that
+      // is not the trackpad's −3×deltaY signature, or one big lone pixel jump
+      const notch = e.deltaMode !== 0
+        || (!!legacy && legacy % 120 === 0 && legacy !== -3 * e.deltaY)
+        || (Math.abs(dy) >= 50 && now - lastWheel > IDLE_MS);
+      const idle = now - lastWheel > IDLE_MS;
+      lastWheel = now;
+      if (notch) { acc = 0; this.stop(); this.go(this.ix + Math.sign(dy)); lastStep = now; return; }
+      if (idle || Math.sign(acc) !== Math.sign(dy)) acc = 0;
+      acc = clamp(acc + dy, -STEP_PX * 2, STEP_PX * 2);
+      if (Math.abs(acc) >= STEP_PX && now - lastStep >= STEP_MS) {
+        const dir = Math.sign(acc);
+        acc -= dir * STEP_PX;
+        lastStep = now;
+        this.stop(); this.go(this.ix + dir);
+      }
     }, { passive: false });
+    // SAFARI'S PINCH. WebKit sends gesture events, not ctrl-wheels; the guard
+    // above already stops them zooming the page, and this turns them into the
+    // map's own zoom about the fingers.
+    let gs = 1;
+    cv.addEventListener('gesturestart', (e: any) => { e.preventDefault(); gs = 1; }, { passive: false } as any);
+    cv.addEventListener('gesturechange', (e: any) => {
+      e.preventDefault();
+      const r = cv.getBoundingClientRect(), f = (e.scale || 1) / gs; gs = e.scale || 1;
+      this.zoomAt((e.clientX ?? r.left + r.width / 2) - r.left, (e.clientY ?? r.top + r.height / 2) - r.top, f);
+    }, { passive: false } as any);
+    // double-click zooms in about the point; shift+double-click zooms out
+    cv.addEventListener('dblclick', e => {
+      e.preventDefault();
+      const r = cv.getBoundingClientRect();
+      this.zoomAt(e.clientX - r.left, e.clientY - r.top, e.shiftKey ? 1 / 2 : 2);
+    });
     let drag: any = null;
     const startDrag = (p: { clientX: number; clientY: number }) => {
       drag = { x: p.clientX, y: p.clientY, tx: this.tx, ty: this.ty, moved: false };
@@ -519,6 +826,7 @@ export const WorldMap = {
         this.tx = drag.tx + dx; this.ty = drag.ty + dy; this.clampPan(); this.render();
       } else if (e.pointerType === 'mouse') {
         // hover is a mouse affordance; on touch the tap opens the card instead
+        if (this.deep()) { hideTip(); return; }          // nothing to name before history
         const r = cv.getBoundingClientRect();
         const [lon, lat] = this.screenToLonLat(e.clientX - r.left, e.clientY - r.top);
         // over a name, the tip names what a click will select: that name's country
@@ -551,6 +859,9 @@ export const WorldMap = {
     cv.addEventListener('pointerup', e => {
       const wasDrag = drag && drag.moved; drag = null;
       if (wasDrag || P.tapBlocked) return;               // a pinch's last lift is not a click
+      // BEFORE HISTORY THERE IS NOTHING TO SELECT, so a click is open ocean:
+      // it clears, by the same rule.
+      if (this.deep()) { SelCard.select(null, null); return; }
       const r = cv.getBoundingClientRect();
       let [lon, lat] = this.screenToLonLat(e.clientX - r.left, e.clientY - r.top);
       const inWorld = lon >= -180 && lon <= 180 && lat >= -60 && lat <= 85;
@@ -605,6 +916,15 @@ export const WorldMap = {
     this.ty = (centre || wh <= dim.ch) ? (dim.ch - wh) / 2 : clamp(this.ty, dim.ch - wh, 0);
   },
   clampPan() { const d = this.size(); if (d) this.fitPan(d); },
+  /** Zoom by f about a canvas point — the one zoom path for pinch, buttons and
+   *  double-click. In canvas pixels, independent of s0, so it survives the
+   *  cover scale unchanged. */
+  zoomAt(sx: number, sy: number, f: number) {
+    const nk = clamp(this.k * f, this.kMin(), 9);
+    if (nk === this.k) return;
+    this.tx = sx - (sx - this.tx) * (nk / this.k); this.ty = sy - (sy - this.ty) * (nk / this.k);
+    this.k = nk; this.clampPan(); this.render();
+  },
   centrePan() { const d = this.size(); if (d) this.fitPan(d, true); },
   /** The scale at which the whole world fits: 1 under a square-ish stage, less
    *  under a tall one — the floor the wheel may zoom out to. */
@@ -625,7 +945,9 @@ export const WorldMap = {
   },
   play() {
     this.setPlayLabel(true);
-    this.playing = setInterval(() => { this.ix = (this.ix + 1) % YEARS.length; TimeStore.set(YEARS[this.ix], 'map'); this.render(); }, 1400);   // store first — see the slider above
+    // forward through the axis; past 1994 it starts history again at 3000 BCE
+    // rather than replaying a billion years of geology before it
+    this.playing = setInterval(() => { this.go(this.ix + 1 < MAP_STEPS.length ? this.ix + 1 : MAP_H0); }, 1400);
   },
   stop() { this.setPlayLabel(false); clearInterval(this.playing); this.playing = null; },
 };
