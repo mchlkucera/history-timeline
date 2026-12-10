@@ -31,7 +31,7 @@ import '../styles/onboarding.css';
 type GlyphId =
   | 'bar' | 'dot' | 'tick' | 'domains' | 'pan' | 'click' | 'views' | 'search' | 'help'
   | 'down' | 'drag' | 'region' | 'rail' | 'cells' | 'rings' | 'pin' | 'play'
-  | 'ribbon' | 'fork' | 'merge' | 'hover' | 'orbit' | 'stack' | 'slice' | 'lanes';
+  | 'ribbon' | 'fork' | 'merge' | 'hover' | 'orbit' | 'stack' | 'slice' | 'lanes' | 'tap';
 
 const S = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 const CURSOR = 'M0 0v9.2l2.4-2.2 1.7 3.8 1.6-.7-1.7-3.7 3.3-.2z';
@@ -127,6 +127,14 @@ const GLYPHS: Record<GlyphId, ReactNode> = {
     <path d="M7 6.5h13v10H7zM7 6.5l4-3.5h13l-4 3.5M24 3v10l-4 3.5" {...S} opacity=".55" />
     <path d="M13.5 6.5v10l4-3.5V3z" fill="var(--tl-accent)" fillOpacity=".22" stroke="var(--tl-accent)" strokeWidth="1.2" strokeLinejoin="round" />
   </>,
+  // a fingertip and its ripple: the touch twin of `click` and `hover`, which
+  // both draw a mouse pointer (audit N7: "a mouse icon for Tap")
+  tap: <>
+    <rect x="2.5" y="3" width="13" height="4.5" rx="1.2" fill="currentColor" opacity=".35" />
+    <rect x="2.5" y="11" width="9" height="4.5" rx="1.2" fill="currentColor" opacity=".35" />
+    <circle cx="22" cy="10" r="6" {...S} opacity=".45" />
+    <circle cx="22" cy="10" r="2.8" fill="currentColor" />
+  </>,
   lanes: <>
     <path d="M3 5h26M3 10h26M3 15h26" {...S} opacity=".3" />
     <rect x="6" y="3.6" width="12" height="2.8" rx="1" fill="currentColor" />
@@ -135,8 +143,15 @@ const GLYPHS: Record<GlyphId, ReactNode> = {
   </>,
 };
 
+/* A POINTER GLYPH HAS A TOUCH TWIN. Under `pointer: coarse` the mouse arrow is
+   swapped for a fingertip by CSS (.tl-ob-fine / .tl-ob-coarse), not by a
+   width guess: a narrow desktop window still has a mouse. */
+const TOUCH: Partial<Record<GlyphId, GlyphId>> = { click: 'tap', hover: 'tap' };
 function Glyph({ g }: { g: GlyphId }) {
-  return <svg className="tl-ob-glyph" viewBox="0 0 32 20" aria-hidden="true">{GLYPHS[g]}</svg>;
+  const svg = (id: GlyphId, cls = '') =>
+    <svg className={'tl-ob-glyph' + cls} viewBox="0 0 32 20" aria-hidden="true">{GLYPHS[id]}</svg>;
+  const t = TOUCH[g];
+  return t ? <>{svg(g, ' tl-ob-fine')}{svg(t, ' tl-ob-coarse')}</> : svg(g);
 }
 
 // ── Per-view notes ──────────────────────────────────────────────────────────
@@ -146,13 +161,22 @@ function Glyph({ g }: { g: GlyphId }) {
 // obligation — the map's GPL attribution.
 interface ViewNote { gist: ReactNode; keys: [GlyphId, ReactNode][]; act?: [GlyphId, ReactNode]; src?: ReactNode }
 
-const HOVER_LINEAGE: [GlyphId, ReactNode] = ['hover', <><strong>Hover one</strong> to light its lineage.</>];
+// Copy swaps by pointer, not width: a narrow desktop window still has a wheel
+// and ⌘K, a tablet in landscape still has neither. (Defined above the notes,
+// which use them too: audit N7, "Scroll to zoom · Shift-scroll…" and "Hover
+// one…" were said to fingers.)
+const Fine = ({ children }: { children: ReactNode }) => <span className="tl-ob-fine">{children}</span>;
+const Coarse = ({ children }: { children: ReactNode }) => <span className="tl-ob-coarse">{children}</span>;
+const HoverTap = () => <><Fine>Hover</Fine><Coarse>Tap</Coarse></>;
+const ClickTap = () => <><Fine>Click</Fine><Coarse>Tap</Coarse></>;
+
+const HOVER_LINEAGE: [GlyphId, ReactNode] = ['hover', <><strong><HoverTap /> one</strong> to light its lineage.</>];
 
 export const VIEW_NOTES: Record<string, ViewNote> = {
   zoom: {
     gist: 'A map of time. Zoom in and smaller things fade in.',
     keys: [['bar', 'A bar lasted'], ['tick', 'A tick is a moment, its name above it'], ['domains', 'Colour is the domain: power, war, belief, science…']],
-    act: ['click', <><strong>Click anything</strong>: what is related stays lit.</>],
+    act: ['click', <><strong><ClickTap /> anything</strong>: what is related stays lit.</>],
     src: <>Pictures: Wikimedia Commons via Wikipedia and Wikidata, each under its own free licence.</>,
   },
   vertical: {
@@ -163,7 +187,7 @@ export const VIEW_NOTES: Record<string, ViewNote> = {
   map: {
     gist: 'Every border on Earth at eighteen real dates, 3000 BCE to 1994 — and before that, the continents back to Pangaea and a billion years.',
     keys: [['region', 'Land is coloured by whoever ruled it'], ['slice', 'Before history, plain land and sea: the plates as reconstructed']],
-    act: ['rail', <><strong>Scroll to zoom · Shift-scroll to move through time · drag to pan.</strong> On a touch screen, pinch to zoom and drag the time rail.</>],
+    act: ['rail', <><Fine><strong>Scroll to zoom · Shift-scroll to move through time · drag to pan.</strong></Fine><Coarse><strong>Pinch to zoom, drag to pan</strong>, and drag the time rail to move through time.</Coarse></>],
     src: <>Borders: aourednik/historical-basemaps (GPL-3.0) &mdash; a scholarly approximation, since historical borders are fuzzy and contested by nature. Continents: Merdith et al. 2021 via GPlates Web Service (EarthByte), CC BY 4.0.</>,
   },
   globe: {
@@ -185,7 +209,7 @@ export const VIEW_NOTES: Record<string, ViewNote> = {
   flow: {
     gist: 'Empires as ribbons, forking and merging as they inherit one another.',
     keys: [['ribbon', 'Thickness is weight in the world'], ['fork', 'A fork is real lineage']],
-    act: ['hover', <><strong>Hover one</strong> to light its whole ancestry.</>],
+    act: ['hover', <><strong><HoverTap /> one</strong> to light its whole ancestry.</>],
   },
   braid: {
     gist: 'Beliefs as streams: Christianity splits at 1054 and 1517, Islam at 632.',
@@ -200,12 +224,12 @@ export const VIEW_NOTES: Record<string, ViewNote> = {
   conn: {
     gist: 'What is linked to what.',
     keys: [['bar', 'A ribbon lasted'], ['dot', 'A dot is a moment inside it'], ['lanes', 'Four lanes, overlapping on purpose']],
-    act: ['click', <><strong>Click anything</strong>: its relations stay lit, the rest dims.</>],
+    act: ['click', <><strong><ClickTap /> anything</strong>: its relations stay lit, the rest dims.</>],
   },
   cube: {
     gist: 'Latitude × longitude × time as one solid block.',
     keys: [['stack', 'Eighteen world maps, stacked'], ['region', 'A traced empire is a volume through them']],
-    act: ['orbit', <><strong>Drag to orbit</strong>, scroll to zoom.</>],
+    act: ['orbit', <><strong>Drag to orbit</strong>, <Fine>scroll</Fine><Coarse>pinch</Coarse> to zoom.</>],
   },
   concepts: {
     gist: 'The divergent ideas, scored and pruned.',
@@ -235,27 +259,28 @@ export function ViewNotes({ view }: { view: string }) {
 }
 
 // ── Welcome ─────────────────────────────────────────────────────────────────
-// Copy swaps by pointer, not width: a narrow desktop window still has a wheel
-// and ⌘K, a tablet in landscape still has neither.
-const Fine = ({ children }: { children: ReactNode }) => <span className="tl-ob-fine">{children}</span>;
-const Coarse = ({ children }: { children: ReactNode }) => <span className="tl-ob-coarse">{children}</span>;
 
 // ROUND 3 · G — "this is too big! All UI should be condensed, image/icon-first,
 // easy to understand, keeping place for the actual information" (owner,
 // 10. 12. 2026). Each move is an icon and one or two words; the sentence that
 // used to sit under it is its tooltip (and the screen reader's description).
-const MOVES: { g: GlyphId; verb: ReactNode; what: string }[] = [
-  { g: 'pan', verb: 'Drag', what: 'Drag to move through time; scroll or pinch to zoom from a decade to deep time' },
-  { g: 'click', verb: <><Fine>Click</Fine><Coarse>Tap</Coarse></>, what: 'Click anything — its card opens, with what it touches' },
-  { g: 'views', verb: 'Views', what: 'The same moment as a timeline, a map or a flow' },
-  { g: 'search', verb: <><Fine><kbd className="tl-kbd">⌘K</kbd> Search</Fine><Coarse>Search</Coarse></>, what: 'Find any person, place or empire' },
+// AUDIT D26/N7 (10. 12. 2026): four bare words ("Drag", "Tap", "Views",
+// "Search") did not say enough, and the sentence was a tooltip a finger never
+// sees. Each verb now carries one short visible line; the full sentence stays
+// as the tooltip and the screen reader's text.
+const MOVES: { g: GlyphId; verb: ReactNode; short: ReactNode; what: string }[] = [
+  { g: 'pan', verb: 'Drag', short: 'through time', what: 'Drag to move through time; scroll or pinch to zoom from a decade to deep time' },
+  { g: 'click', verb: <ClickTap />, short: 'opens its card', what: 'Click anything — its card opens, with what it touches' },
+  { g: 'views', verb: 'Views', short: 'timeline, map, flow', what: 'The same moment as a timeline, a map or a flow' },
+  { g: 'search', verb: <><Fine><kbd className="tl-kbd">⌘K</kbd> Search</Fine><Coarse>Search</Coarse></>, short: 'any name', what: 'Find any person, place or empire' },
 ];
 
 export type WelcomeState = 'off' | 'in' | 'out';
 
 /** The first-run strip. Lab.tsx drives `state`; `onClose` is every way out.
- *  NOT A DIALOG ANY MORE: it docks on top of the year rail, takes no focus and
- *  blocks nothing, so the board under it stays live while it is read. */
+ *  NOT A DIALOG ANY MORE: it takes no focus and blocks nothing. DOCKED IN THE
+ *  YEAR RAIL (audit D26): it sat on the board's bottom edge and covered bars
+ *  and labels, so it now lies inside the rail's own height instead. */
 export function Welcome({ state, onClose }: { state: WelcomeState; onClose: () => void }) {
   if (state === 'off') return null;
   return (
@@ -264,7 +289,10 @@ export function Welcome({ state, onClose }: { state: WelcomeState; onClose: () =
         {MOVES.map((m, i) => (
           <li key={i} title={m.what}>
             <Glyph g={m.g} />
-            <span className="tl-ob__verb">{m.verb}</span>
+            <span className="tl-ob__txt" aria-hidden="true">
+              <span className="tl-ob__verb">{m.verb}</span>
+              <span className="tl-ob__short">{m.short}</span>
+            </span>
             <span className="tl-sr">{m.what}</span>
           </li>
         ))}
