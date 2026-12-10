@@ -126,15 +126,23 @@ export interface LayerDef {
   anchors?: string[];         // node ids adopted from ANOTHER band or facet (see MZ, and the big-wars adoption in build())
 }
 
-const REGIONS: [string, string][] = [
-  ['EU', 'Europe'], ['ME', 'MidEast & Africa'], ['AS', 'Asia'], ['AM', 'Americas'],
-];
+/* AUDIT D17 · ONE LABEL DICTIONARY. A region is called one thing on every
+   surface: the gutter, the card, the Add lane list, the Flow tooltip and the
+   screen reader. It was "Middle East & Africa" in the gutter (re-spelled by
+   timeline.ts laneParts) and "MidEast & Africa" everywhere else. Every other
+   file that names a region by its band key reads it from here. */
+export const REGION_NAME: Readonly<Record<string, string>> = {
+  CO: 'Deep time', EU: 'Europe', ME: 'Middle East & Africa', AS: 'Asia', AM: 'Americas',
+};
+export const regionName = (key: string): string => REGION_NAME[key] || key;
+const REGIONS: [string, string][] = (['EU', 'ME', 'AS', 'AM'] as const).map(k => [k, REGION_NAME[k]]);
 const FACET_NAME: Record<string, string> = {
   ess: 'Essentials', sci: 'Science', war: 'Wars', art: 'Art & culture', pol: 'States & empires',
 };
-// The founder's own word for Asia's polity layer. Everywhere else "States &
-// empires" is the truthful noun — Rome was not a dynasty.
-const FACET_NAME_BY: Record<string, Record<string, string>> = { AS: { pol: 'Dynasties' } };
+// Per-region overrides of a facet's name. Asia's polity lane was "Dynasties"
+// for screen readers while the gutter showed "States & empires" (audit D17);
+// SPEC-2 E asks for parallel names across regions, so it has none now.
+const FACET_NAME_BY: Record<string, Record<string, string>> = {};
 const FACET_SI: Record<string, number> = { ess: 0, sci: 2, war: 7, art: 4, pol: 0 };
 // A facet with fewer marks than this is not a topic, it is a footnote: Asia has
 // one war event and the Americas one science event of their own. Those fold

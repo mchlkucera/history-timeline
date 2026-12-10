@@ -29,7 +29,7 @@
    "from":[],"to":[],
    "note":"first steppe empire; forced the Han into tribute and set the nomad-versus-farmer pattern of Eurasian history"},
 
-  {"id":"han-dynasty","name":"Han Dynasty","start":-206,"end":220,"region":"AS",
+  {"id":"han-dynasty","name":"Han dynasty","start":-206,"end":220,"region":"AS",
    "weight":[[-206,5],[-100,9],[9,6],[100,10],[190,4],[220,2]],
    "from":["qin-dynasty"],"to":["three-kingdoms"],
    "note":"Rome's eastern equal; opened the Silk Road and gave the Chinese majority its name"},
