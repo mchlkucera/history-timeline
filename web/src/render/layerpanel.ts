@@ -200,7 +200,7 @@ export const LayerPanel = {
          on the button. So nothing anybody has can be stranded by this. */
       const grp = mk('+', 'Group');
       grp.dataset.lbar = 'group';
-      grp.title = 'Make an empty group, then drag layers into it';
+      grp.title = 'Make an empty group, then drag lanes into it';
       grp.addEventListener('click', () => { Layers.newGroup(); TL.ease(); });
       grp.hidden = true;
       const cnt = el('span', 'tl-lcount'); cnt.id = 'layerCount';
@@ -210,7 +210,7 @@ export const LayerPanel = {
       const sw = this.swBtn = el('button', 'tl-lswitch') as HTMLButtonElement;
       sw.type = 'button';
       sw.dataset.lbar = 'switch';
-      sw.append(el('span', 'tl-lswitch__g', COLS), el('span', 'tl-lswitch__w', 'Layers'));
+      sw.append(el('span', 'tl-lswitch__g', COLS), el('span', 'tl-lswitch__w', 'Lanes'));
       sw.addEventListener('click', () => this.setOpen(!this.open, true, true));
       bar.append(sw, add, grp, cnt);
       /* THE THEMES ARE BELOW THE FOLD, SO THE FOLD SAYS SO. The default board
@@ -281,10 +281,10 @@ export const LayerPanel = {
     const sw = this.swBtn;
     if (sw) {
       sw.setAttribute('aria-pressed', String(on));
-      sw.setAttribute('aria-label', on ? 'Hide the layers' : 'Show the layers');
+      sw.setAttribute('aria-label', on ? 'Hide the lanes' : 'Show the lanes');
       sw.title = on
-        ? 'Hide the layers column — the band names go back onto the chart'
-        : 'Show the layers column — hide, reorder, group and add layers';
+        ? 'Hide the lane names — they go back onto the chart'
+        : 'Show the lane names — reorder, fold and add lanes';
     }
   },
   /**
@@ -324,6 +324,30 @@ export const LayerPanel = {
     SelCard.reanchor();
   },
 
+  /** AUDIT D20 · BRING A LANE INTO VIEW AND SAY WHICH. Once the slew limiter
+   *  has opened it (~650ms), the sheet moves the least it can to show the
+   *  lane whole, under the axis and over the bar — never past the top, so
+   *  nothing above it is clipped by the move — and its row takes the found
+   *  flash. Read off the canvas's lane geometry, so it works with the column
+   *  closed too. */
+  locate(id: string) {
+    setTimeout(() => {
+      const lay = this._lay, sc = TL.scroller(), cv = document.getElementById('zoomCanvas');
+      if (!lay || !sc || !cv) return;
+      const L = lay.lanes.find((x: any) => x.key === id); if (!L) return;
+      const port = sc.getBoundingClientRect(), top = cv.getBoundingClientRect().top + L.top;
+      const bar = this.bar && !this.bar.hidden ? this.bar.getBoundingClientRect().top : port.bottom;
+      const lo = port.top + AXIS_TOP + 4, hi = Math.min(port.bottom, bar) - 8;
+      const dy = top < lo ? top - lo : top + L.h > hi ? Math.min(top + L.h - hi, top - lo) : 0;
+      if (Math.abs(dy) > 1) TL.scrollBy(dy);
+      const row = this.host?.querySelector(`.tl-lrow[data-lid="${CSS.escape(id)}"]`) as HTMLElement | null;
+      if (row) {
+        row.classList.remove('is-found'); void row.offsetWidth; row.classList.add('is-found');
+        setTimeout(() => row.classList.remove('is-found'), 1600);
+      }
+    }, 650);
+  },
+
   /** Rebuild the rows. Structure only — never geometry; place() owns that. */
   build() {
     const host = this.host; if (!host) return;
@@ -348,7 +372,7 @@ export const LayerPanel = {
       if (isFold) gh.title = `${g.name}: ${folded.map(shortName).join(' · ')} — click to open`;
       const ct = el('div', 'tl-lcnt'); ct.textContent = isFold ? String(g.kids.length) : '';
       const x = el('button', 'tl-lx tl-licon') as HTMLButtonElement;
-      x.type = 'button'; x.dataset.a = 'ungroup'; x.title = 'Ungroup — the layers stay, the group goes';
+      x.type = 'button'; x.dataset.a = 'ungroup'; x.title = 'Ungroup — the lanes stay, the group goes';
       x.innerHTML = ICON_X; x.setAttribute('aria-label', 'Ungroup ' + g.name);
       gh.append(chev, nm, ct, x);
       host.append(gh);
@@ -375,7 +399,7 @@ export const LayerPanel = {
       cnt.textContent = '';
       cnt.append(
         document.createTextNode(String(Layers.ids().length)),
-        el('span', 'tl-lcount__w', ' layers'),                // dropped when the panel narrows
+        el('span', 'tl-lcount__w', ' lanes'),                // dropped when the panel narrows
       );
     }
     /* AN EMPTY LIBRARY IS A STATE, NOT AN ABSENCE. When everything is already
@@ -390,8 +414,8 @@ export const LayerPanel = {
       const left = Layers.library().length;
       add.dataset.empty = String(left === 0);
       add.title = left
-        ? `Add one of ${left} more layers from the library`
-        : 'Every layer in the library is already on the board — remove one and it comes back here';
+        ? `Add one of ${left} more lanes`
+        : 'Every lane is already on the board — remove one and it comes back here';
       // SPEC-2 E: one quiet "+ Add lane"; the count lives in its tooltip
       add.title += ` · ${Layers.ids().length} lanes on the board`;
     }
@@ -912,25 +936,60 @@ function openDetail(anchor: HTMLElement, id: string) {
   place(anchor);
 }
 
-/** THE LIBRARY. Everything not on the board; clicking one puts it back. */
+/** THE LIBRARY. Everything not on the board; clicking one puts it back.
+ *  AUDIT D20: grouped (Regions, Topics, People), with a filter, and the lane
+ *  it adds is brought into view and flashed — it used to land off-screen. */
+const LIB_GROUPS: [LayerDef['kind'], string][] = [['region', 'Regions'], ['movements', 'Topics'], ['person', 'People']];
 function openLibrary(anchor: HTMLElement) {
   const p = pop();
   if (p.style.display === 'block' && p.dataset.kind === 'lib') { closePops(); return; }
   closePops();
   p.textContent = ''; p.dataset.kind = 'lib';
-  p.append(el('h4', undefined, 'Add a layer'));
+  p.append(el('h4', undefined, 'Add a lane'));
   const lib: LayerDef[] = Layers.library();
-  if (!lib.length) p.append(el('div', 'tl-lempty', 'Everything is already on the board.'));
-  for (const d of lib) {
-    const it = el('button', 'tl-litem') as HTMLButtonElement;
-    it.type = 'button';
-    const dot = el('span', 'tl-ldot');
-    dot.style.background = d.si === null ? 'var(--tl-ink-3)' : `var(--s${d.si + 1})`;
-    const n = el('span', 'tl-ln'); n.textContent = String(d.n);
-    it.append(dot, el('span', 'tl-lt', d.name), n);
-    it.addEventListener('click', () => { Layers.add(d.id); closePops(); });
-    p.append(it);
+  if (!lib.length) { p.append(el('div', 'tl-lempty', 'Every lane is already on the board.')); place(anchor); return; }
+  const q = el('input', 'tl-lfilter') as HTMLInputElement;
+  q.type = 'search'; q.placeholder = 'Filter lanes'; q.setAttribute('aria-label', 'Filter lanes');
+  p.append(q);
+  const take = (id: string) => { Layers.add(id); closePops(); LayerPanel.locate(id); };
+  const secs: { head: HTMLElement; items: { b: HTMLButtonElement; name: string; id: string }[] }[] = [];
+  for (const [kind, word] of LIB_GROUPS) {
+    const ds = lib.filter(d => d.kind === kind);
+    if (!ds.length) continue;
+    const head = el('div', 'tl-lsec', word);
+    p.append(head);
+    const items = ds.map(d => {
+      const it = el('button', 'tl-litem') as HTMLButtonElement;
+      it.type = 'button';
+      const dot = el('span', 'tl-ldot');
+      dot.style.background = d.si === null ? 'var(--tl-ink-3)' : `var(--s${d.si + 1})`;
+      const n = el('span', 'tl-ln'); n.textContent = String(d.n);
+      const t = el('span', 'tl-lt'); t.textContent = d.name;
+      it.append(dot, t, n);
+      it.addEventListener('click', () => take(d.id));
+      p.append(it);
+      return { b: it, name: d.name.toLowerCase(), id: d.id };
+    });
+    secs.push({ head, items });
   }
+  const none = el('div', 'tl-lempty', 'No lane by that name.'); none.hidden = true; p.append(none);
+  q.addEventListener('input', () => {
+    const w = q.value.trim().toLowerCase();
+    let any = false;
+    for (const S of secs) {
+      let n = 0;
+      for (const I of S.items) { const ok = !w || I.name.includes(w); I.b.hidden = !ok; if (ok) n++; }
+      S.head.hidden = !n; any = any || n > 0;
+    }
+    none.hidden = any;
+  });
+  // Enter takes the first lane the filter leaves
+  q.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    for (const S of secs) for (const I of S.items) if (!I.b.hidden) { e.preventDefault(); take(I.id); return; }
+  });
   place(anchor);
   p.dataset.kind = 'lib';
+  // a keyboard is there to type into; a phone's would cover the list
+  if (typeof matchMedia === 'undefined' || !matchMedia('(pointer: coarse)').matches) q.focus({ preventScroll: true });
 }
