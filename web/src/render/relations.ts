@@ -6,9 +6,7 @@
 // and the Related side panel. Moved out of connections.ts so that clicking a spread in
 // the timeline lights the same graph with the same math.
 
-import {
-  BELIEFS, EVENTS, POLITIES, SelStore, type Tokens, clamp, evId, fmtY, tokens,
-} from './shared';
+import { BELIEFS, EVENTS, POLITIES, SelStore, type Tokens, clamp, evId, tokens, fmtRange, fmtYear } from './shared';
 // The ONE rule for how long a belief stream lasted — a stream's row stops at a
 // schism, and `end` there is the end of its undivided phase, not its death.
 // The search reads its dates from this directory rather than from describe(),
@@ -187,7 +185,7 @@ export function renderRelatedPanel(el: HTMLElement | null, sel: string | null, o
   for (const r of rows) { if (!groups.has(r.kind)) groups.set(r.kind, []); groups.get(r.kind)!.push(r); }
   const wikiTerm = String(name).split(/ — | \(|·/)[0];
   let html = `<h4>${esc(name)}</h4>` +
-    `<div class="sub">${d ? esc(d.kind) : '—'}${d ? ` · ${fmtY(d.start)}${d.end > d.start ? ' – ' + fmtY(d.end) : ''}` : ''} · ${rows.length} link${rows.length === 1 ? '' : 's'}</div>` +
+    `<div class="sub">${d ? esc(d.kind) : '—'}${d ? ` · ${d.end > d.start ? fmtRange(d.start, d.end) : fmtYear(d.start)}` : ''} · ${rows.length} link${rows.length === 1 ? '' : 's'}</div>` +
     (d && d.note ? `<div class="sub">${esc(d.note)}</div>` : '') +
     `<div class="sub"><a class="sub" target="_blank" rel="noreferrer" href="https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(wikiTerm)}">Wikipedia ↗</a></div>` +
     (opts?.extraSub ? opts.extraSub(sel) : '');
@@ -199,7 +197,7 @@ export function renderRelatedPanel(el: HTMLElement | null, sel: string | null, o
     for (const r of g) {
       const t = relDir.get(r.other); if (!t) continue;
       html += `<div class="relrow" data-id="${esc(r.other)}">` +
-        `<div><div class="n">${esc(t.name)}</div><div class="k">${esc(t.kind)} · ${fmtY(t.start)}${t.end > t.start ? '–' + fmtY(t.end) : ''}</div>` +
+        `<div><div class="n">${esc(t.name)}</div><div class="k">${esc(t.kind)} · ${t.end > t.start ? fmtRange(t.start, t.end) : fmtYear(t.start)}</div>` +
         `<div class="bar"><i style="width:${Math.round(r.w * 100)}%;background:${kindColor(r.kind, T)}"></i></div></div>` +
         `<div class="w">${r.w.toFixed(2)}</div></div>`;
     }

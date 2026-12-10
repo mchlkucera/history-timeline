@@ -28,7 +28,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { SlabBuilder, OutlineBuilder, type SlabPoly } from './slabs';
 import { buildSovereignVolumes, type PolyRef } from './solid';
 import { CubeControls, type CubeCamera, type View } from './CubeControls';
-import { fmtY, fontMono, sovColor, tokens } from '../shared';
+import { fmtYear, fontMono, sovColor, tokens } from '../shared';
 
 // ───────────────────────────────────────────────────────── frame of reference
 const SX = 1, SY = 1;          // 1 world unit == 1 degree
@@ -662,7 +662,7 @@ export class CubeEngine {
     this.frameGroup.add(ls);
 
     this.yearLabels = this.years.map(y => {
-      const s = this.makeLabel(fmtY(y), 30);
+      const s = this.makeLabel(fmtYear(y, 'axis'), 30);
       this.labelGroup.add(s); return s;
     });
     const tickLine = new THREE.LineSegments(this.tickGeo, this.frameMat);
@@ -1052,7 +1052,7 @@ export class CubeEngine {
     }
     return this.years[this.NY - 1];
   }
-  private labelZ(z: number) { return fmtY(Math.round(this.yearAtZ(z))); }
+  private labelZ(z: number) { return fmtYear(Math.round(this.yearAtZ(z)), 'axis'); }
 
   /** the world-z window the cut keeps */
   private cutWindow(): [number, number] {

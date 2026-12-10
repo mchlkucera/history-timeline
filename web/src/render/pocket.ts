@@ -25,7 +25,7 @@
 import { REL, relIndex } from './relations';
 import { layerDefs } from './layers';
 import { describe, registerSubject } from './subject';
-import { EVENTS, LANES, catColor, ellipsize, evId, fontUI, textW, withA, type Tokens } from './shared';
+import { EVENTS, LANES, catColor, ellipsize, evId, fmtRange, fmtYear, fontUI, textW, withA, type Tokens } from './shared';
 import {
   packEventTiers, paintEvLabel, paintEvLink, paintEvTick, evTickH, evNameY,
   type EvPackItem, type EvPackSlot,
@@ -499,7 +499,10 @@ export function paintGlyph(ctx: CanvasRenderingContext2D, ink: string, cx: numbe
 }
 
 /** "1526 – 1867 · dynasty" — the panel's quiet first line. */
-export function pocketYears(start: number, end: number, fmt: (y: number) => string): string {
-  return end >= 2026 ? `${fmt(start)} – today` : end > start ? `${fmt(start)} – ${fmt(end)}` : fmt(start);
+/** A pocket's years in the one shared form. `fmt` is kept so old callers still
+ *  type-check; the shared fmtRange is the only formatter now. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export function pocketYears(start: number, end: number, fmt?: (y: number) => string): string {
+  return end > start ? fmtRange(start, end) : fmtYear(start);
 }
 

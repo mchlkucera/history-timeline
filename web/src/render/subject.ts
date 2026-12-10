@@ -18,7 +18,7 @@
    without dragging three.js into the first-paint bundle.
    ============================================================================= */
 
-import { BELIEFS, EVENTS, GEO, PLACES, POLITIES, evId, CATBY, LANES, fmtY, pip, sharpnessOf, clamp } from './shared';
+import { BELIEFS, EVENTS, GEO, PLACES, POLITIES, evId, CATBY, LANES, fmtRange, fmtYear, pip, sharpnessOf, clamp } from './shared';
 // The event corpus's note table, keyed by title. Not routed through shared.ts:
 // nothing else needs it, and shared.ts re-exports EVENTS because every renderer
 // draws them — this is read in exactly one place, by describe().
@@ -225,7 +225,7 @@ export function featureLabel(f: any, snapshotYear: number): FeatureNaming {
   // No name, but somebody's ground: lead with whose. It is the more useful of
   // the two facts anyway, and it is joinable, so the highlight still works.
   if (sov) return { title: sov, where: sov, sovs: [s0], named: true };
-  return { title: `Unclaimed or unnamed in the ${fmtY(snapshotYear)} atlas`, where: 'this point', sovs: [], named: false };
+  return { title: `Unclaimed or unnamed in the ${fmtYear(snapshotYear)} atlas`, where: 'this point', sovs: [], named: false };
 }
 
 // ---------- the subject ----------
@@ -378,7 +378,7 @@ export function describe(id: string | null): Subject | null {
         id, name: d.name, start: d.start, end: d.end, cat: 'power',
         type: d.kind === 'peoples' ? 'zone' : 'polity', note: '', lvl: 5,
         peakYear: a, hasCurve: false, polity: pid, band: d.region,
-        onMaps: a === b ? `On our maps in ${fmtY(a)}` : `On our maps ${fmtY(a)} – ${fmtY(b)}`,
+        onMaps: a === b ? `On our maps in ${fmtYear(a)}` : `On our maps ${fmtRange(a, b, { ongoing: false })}`,
         partOf: d.partOf || d.partName ? {
           id: d.partOf ? 'polity:' + d.partOf : null,
           name: (d.partOf && (DERIVED.get(d.partOf)?.name || ALIAS.get(d.partOf)?.name)) || d.partName || '',

@@ -8,9 +8,9 @@
 // old spreadsheets, live. One piecewise C1 scale (shared.ts tv/ty) runs the wheel from
 // a decade to the Big Bang with no mode switch; the old log toggle is dead.
 import {
-  $, BELIEFS, EVENTS, POLITIES, catColor, clamp, fitCanvas, fmtBig, fmtSpan, fmtY, fontUI,
+  $, BELIEFS, EVENTS, POLITIES, catColor, clamp, fitCanvas, fmtRange, fmtSpan, fmtY, fmtYear, fontUI,
   hideTip, reduceMotion, repaintOnFonts, showTip, tokens,
-  tv, ty, VFULL, timeTicks, withA, hexHsl, varyColor, inkFor, clampV, clampDomain,
+  tv, ty, VFULL, timeTicks, withA, hexHsl, varyColor, inkFor, clampV, clampDomain, mix, contrast,
   TimeStore, SelStore, evId, LANES, sharpnessOf,
   textW, ellipsize, clearTextCache,
 } from './shared';
@@ -607,7 +607,31 @@ const ND_LVL = 2;
 // sizes are constants, so there is no ratio and no floor left to keep.
 /** A bar under this drawn height names itself at 12/600 rather than 13/600. */
 const EXP_MIN_H = 13;
-const STUB_MIN = 5;                   // a cut name keeps at least this many letters
+const STUB_MIN = 5;
+/** The axis ticks in the one shared year form (fmtYear 'axis'), the era tick
+ *  standing at year 1 — "1 CE", the rail's word — not at a year 0 that never was.
+ *  Deep-time ticks ("12 kya") keep their own form. */
+export function axisTicks(d0: number, d1: number, px: number): { y: number; label: string }[] {
+  return timeTicks(d0, d1, px).map(t => {
+    if (t.label !== fmtY(t.y)) return t;
+    const y = t.y === 0 ? 1 : t.y;
+    return { y, label: fmtYear(y, 'axis') };
+  });
+}
+/* ONE INK PER THEME, NOT PER BAR (audit D30). In dark both candidate inks are
+   near-equal on the mid-bright fills, so inkFor's per-bar winner flipped from
+   bar to bar along one lane ("Spanish E…" dark, "Portuguese Empire" light).
+   In dark the dark ink now stands unless it is plainly unreadable there — below
+   4.5:1 AND the light ink clearly better — so a lane reads in one voice. */
+function barInk(fill: string, T: ReturnType<typeof tokens>, aLo: number, aHi: number): string {
+  const pick = inkFor(fill, T.panel, aLo, aHi, T.ink, T.panel);
+  if (pick === T.panel || contrast(T.panel, '#000000') > 2) return pick;   // light theme: as measured
+  const at = (t: number) => (t >= 0.995 ? fill : mix(T.panel, fill, clamp(t, 0, 1)));
+  const c0 = at(Math.min(aLo, aHi)), c1 = at(Math.max(aLo, aHi));
+  const w = (ink: string) => Math.min(contrast(c0, ink), contrast(c1, ink));
+  const d = w(T.panel), l = w(T.ink);
+  return d >= 4.5 || d * 1.3 >= l ? T.panel : T.ink;
+}                   // a cut name keeps at least this many letters
 const THREAD_MAX = 12;                // related threads drawn at most (the nearest)                 // a bar this tall holds "⌄ 22" inside it
 const BAR_TALL = 15;
 const INSIDE_MIN_H = 11;
@@ -2468,7 +2492,7 @@ export const TL = {
       const phone = !this.panelOn();
       const seen = new Set<string>();
       const add = (lane: string, id: string, v: LSpread, K: NonNullable<ReturnType<typeof kidsOf>>, hT: (g: PocketGeom) => number) => {
-        const head = phone ? `${pocketYears(v.it.start, v.it.end, fmtY)}${K.kind ? ' · ' + K.kind : ''}${K.about ? ' — ' + K.about : ''}` : '';
+        const head = phone ? `${pocketYears(v.it.start, v.it.end)}${K.kind ? ' · ' + K.kind : ''}${K.about ? ' — ' + K.about : ''}` : '';
         const geom = layoutPocket(ctx, id, K, live, latched, v.it.start, v.it.end, G, cw, lkey, head);
         const arr = pkBy.get(lane) || [];
         arr.push({ id, v, hT: hT(geom), geom, K });
@@ -3121,7 +3145,7 @@ export const TL = {
     const bar = document.getElementById('layerBar');
     if (bar && !bar.hidden) edge = Math.min(edge, bar.getBoundingClientRect().top);
     // a Controls panel that runs the full width is a bottom sheet over the plot
-    const ctl = document.querySelector('.tl-panel[aria-label="Controls"]:not([hidden])') as HTMLElement | null;
+    const ctl = document.querySelector('.tl-panel[data-panel="views"]:not([hidden])') as HTMLElement | null;
     if (ctl && ctl.offsetParent) {
       const cr = ctl.getBoundingClientRect();
       if (cr.left <= sr.left + 8 && cr.top < sr.bottom) edge = Math.min(edge, cr.top);
@@ -3173,7 +3197,7 @@ export const TL = {
     // sat half under it. It now stands just above the panel's top edge when the
     // two would meet — measured, because Controls folds and unfolds.
     if (st.top < 8) {
-      const ctl = document.querySelector('.tl-panel[aria-label="Controls"]:not([hidden])') as HTMLElement | null;
+      const ctl = document.querySelector('.tl-panel[data-panel="views"]:not([hidden])') as HTMLElement | null;
       const rr = this._rail!.getBoundingClientRect();
       const cr = ctl && ctl.offsetParent ? ctl.getBoundingClientRect() : null;
       const lift = cr && cr.left < rr.right - 20 && cr.top < rr.bottom ? rr.bottom - cr.top + 8 : 12;
@@ -3344,7 +3368,7 @@ export const TL = {
       ctx.fillStyle = g; ctx.fillRect(G, top + AXIS_TOP, cw - G, 10);
     }
     ctx.font = fontUI(11); ctx.fillStyle = T.ink2; ctx.textAlign = 'center';
-    for (const t of timeTicks(this.d0, this.d1, Wp)) {
+    for (const t of axisTicks(this.d0, this.d1, Wp)) {
       const x = this.x(t.y, G, Wp);
       if (x < G - 1 || x > cw - 4) continue;
       const tw = ctx.measureText(t.label).width;
@@ -3500,7 +3524,7 @@ export const TL = {
     ctx.strokeStyle = T.line; ctx.lineWidth = 1;
     ctx.font = fontUI(11); ctx.fillStyle = T.ink2; ctx.textAlign = 'center';     // one family, the UI sans (round 2)
     ctx.beginPath();
-    for (const t of timeTicks(this.d0, this.d1, Wp)) {
+    for (const t of axisTicks(this.d0, this.d1, Wp)) {
       const x = this.x(t.y, G, Wp);
       if (x < G - 1 || x > cw - 4) continue;
       ctx.moveTo(x, AXIS_TOP); ctx.lineTo(x, H - 30);
@@ -3802,9 +3826,9 @@ export const TL = {
               ctx.globalAlpha = Math.min(1, fillA + 0.2) * textA;
               // the word spans a stretch of the envelope, so ask what the fill is doing
               // at BOTH of its ends and take the ink whose worst end is still legible
-              ctx.fillStyle = inkFor(col, T.panel,
+              ctx.fillStyle = barInk(col, T,
                 this.spreadAlphaAt(P.x, s.x0, W, it.sharpness, fillA),
-                this.spreadAlphaAt(P.x + P.w, s.x0, W, it.sharpness, fillA), T.ink, T.panel);
+                this.spreadAlphaAt(P.x + P.w, s.x0, W, it.sharpness, fillA));
               ctx.fillText(P.text, P.x, yC + (P.font === inF ? 4.5 : 4));
             } else {
               ctx.globalAlpha = textA;
@@ -3911,7 +3935,7 @@ export const TL = {
             const name = ellipsize(ctx, it.name, room, fT);
             ctx.font = fT; ctx.fillStyle = T.ink; ctx.fillText(name, tx, yC + 4.5);
             const nw = ctx.measureText(name).width;
-            const dates = pocketYears(it.start, it.end, fmtY);
+            const dates = pocketYears(it.start, it.end);
             ctx.font = fD;
             const dw = ctx.measureText(dates).width;
             if (name === it.name && nw + 8 + dw <= room) {
@@ -4569,7 +4593,7 @@ export const TL = {
       }
       if (b && b.kind === 'kid') {
         const k: Kid = b.kid;
-        showTip(e.clientX, e.clientY, `<div class=t>${k.name}</div><div class=m>${fmtBig(k.start)}${k.end !== null ? ' – ' + fmtY(k.end) : ''}</div>`);
+        showTip(e.clientX, e.clientY, `<div class=t>${k.name}</div><div class=m>${k.end !== null ? fmtRange(k.start, k.end) : fmtYear(k.start)}</div>`);
         cv.style.cursor = 'pointer'; return;
       }
       if (b && b.kind === 'more') {
@@ -4581,12 +4605,12 @@ export const TL = {
       if (b && b.kind === 'spread') {
         // A TOOLTIP, NOT A SECOND CARD (audit D22): name, dates, one line
         const it = b.it;
-        showTip(e.clientX, e.clientY, `<div class=t>${it.name}</div><div class=m>${fmtBig(it.start)} – ${fmtY(it.end)}</div>` +
+        showTip(e.clientX, e.clientY, `<div class=t>${it.name}</div><div class=m>${fmtRange(it.start, it.end)}</div>` +
           (it.note ? `<div class=m>${it.note.length > 64 ? it.note.slice(0, 62).replace(/\s+\S*$/, '') + '…' : it.note}</div>` : ''));
         cv.style.cursor = 'pointer';
       } else if (b) {
         const [y0, y1, t] = b.ev; const pl = b.ev[8];
-        showTip(e.clientX, e.clientY, `<div class=t>${t}</div><div class=m>${fmtBig(y0)}${y1 ? ' – ' + fmtY(y1) : ''}${pl ? ' · ' + pl[2] : ''}</div>`);
+        showTip(e.clientX, e.clientY, `<div class=t>${t}</div><div class=m>${y1 ? fmtRange(y0, y1) : fmtYear(y0)}${pl ? ' · ' + pl[2] : ''}</div>`);
         cv.style.cursor = 'pointer';
       } else { hideTip(); cv.style.cursor = 'crosshair'; }
     });

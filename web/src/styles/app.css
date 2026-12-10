@@ -1616,7 +1616,7 @@ body.tl-dragging { cursor: grabbing; }
      panel a phone cannot do without. aria-label carries the panel's title
      straight from Lab's panel() helper, so the survivor is now named by what it
      IS and cannot drift with the geometry again. */
-  .tl-panel:not([aria-label="Controls"]) { display: none; }
+  .tl-panel:not([data-panel="views"]) { display: none; }
   .tl-cmdk { grid-template-rows: 6vh auto 1fr; }
 }
 
@@ -2074,7 +2074,14 @@ body.tl-dragging { cursor: grabbing; }
 .tl-hzrow > #hzYear { flex: none; width: 64px; font-variant-numeric: tabular-nums; }
 .tl-hzrow > .tl-hzrow__presets { flex: none; width: auto; }
 /* the row needs a readable city name: its panel is wider than the column */
-.tl-panel[aria-label="Controls"]:has(.tl-hzrow) { width: 300px; max-width: calc(100vw - 24px); align-self: flex-end; }
+/* THE VIEW OPTIONS SHEET (N22). A segmented control hugs its segments at
+   every width (on a phone the sheet is full width and the track used to
+   stretch with half-width segments), and the region row has no stray
+   hairline after "5 of 5": the count already ends the All / None group. */
+.tl-panel[data-panel="views"] .tl-seg { display: inline-flex; width: max-content; max-width: 100%; align-self: flex-start; }
+.tl-panel[data-panel="views"] .tl-seg > .tl-seg__item { flex: none; }
+.tl-panel[data-panel="views"] #flowRegionRow > span[aria-hidden="true"] { display: none; }
+.tl-panel[data-panel="views"]:has(.tl-hzrow) { width: 300px; max-width: calc(100vw - 24px); align-self: flex-end; }
 
 .tl-play .tl-play__off { display: none; }
 .tl-play[aria-pressed="true"] .tl-play__on { display: none; }
@@ -2083,7 +2090,7 @@ body.tl-dragging { cursor: grabbing; }
 
 /* View options opens what is left of Controls (HOW / WHAT); folded, the panel
    is not drawn at all — at every width now, not only on a phone. */
-.tl-panel[aria-label="Controls"][data-collapsed="true"] { display: none; }
+.tl-panel[data-panel="views"][data-collapsed="true"] { display: none; }
 
 /* ── Step 4: READING, one line of the rail's right cell ─────────────────── */
 .tl-timerail__read {
@@ -2195,7 +2202,7 @@ body.tl-dragging { cursor: grabbing; }
   .tl-app .tl-timerail__year { padding: 0 var(--tl-space-3) 0 var(--tl-space-2); }
 
   /* ── The view's options: a sheet you open, never a bar left on the plot ── */
-  .tl-panel[aria-label="Controls"] { max-height: 46dvh; }
+  .tl-panel[data-panel="views"] { max-height: 46dvh; }
   /* one sheet at a time: a selection takes the bottom of the screen */
   body:has(#selCard:not([hidden])) .tl-panel { display: none; }
 
