@@ -491,7 +491,10 @@ export const LayerPanel = {
       // the label line sits where the lane's FIRST row of marks sits, so the row
       // reads as that band's name rather than as a floating caption
       const pad = r.type !== 'layer' ? 0 : clamp(L.headH - 3, 0, Math.max(0, h - 20));
-      r.el.style.paddingTop = pad + 'px';
+      // a group's first lane: the GROUP's name sits at the first row of marks,
+      // the lane's own name on the line under it (SPEC-2 E)
+      if (r.el.dataset.grp) { r.el.style.setProperty('--gtop', pad + 'px'); r.el.style.paddingTop = (pad + 17) + 'px'; }
+      else r.el.style.paddingTop = pad + 'px';
       r.el.classList.toggle('is-thin', h < 26);
     }
     this.placePocket(lay, byKey);

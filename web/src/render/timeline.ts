@@ -374,9 +374,9 @@ const HIT_FLOOR = 0.34;     // below this a row is drawn but NOT hoverable (see 
    so it is a FLOOR in real pixels and does not move with the zoom. */
 const HEAD_PAD = 6;         // pad above the first row of a band that has content, at air 1
 // SPEC-2 E · TWO LEVELS. The first lane of a group ("Europe") carries the
-// group's name on a line of its own above its first row; the panel writes it
-// there (layerpanel.ts bundle()), so the band leaves it the room.
-const GRP_LINE = 15;
+// group's name at its first row of marks, and the lane's own name ("Essentials")
+// on the line under it — both in the gutter (layerpanel.ts bundle()), so the
+// band spends no height on the group at all.
 /** "Europe · States & empires" → group "Europe", lane "States & empires". The
  *  region is never repeated in a lane label, and the lanes read in parallel
  *  across regions (Asia's "Dynasties" is its states & empires). A name with no
@@ -408,7 +408,7 @@ const GAP_H = 6;            // spreads ↔ events separation, at air 1, faded in
    the label line, four for the air around it. Both splits are exact at air 1
    pitch 1, so the reference rung is untouched. */
 const ROW_AIR = 4;          // of SP_PITCH's 24, the part that is whitespace
-const EV_AIR = 4;           // …and of EV_PITCH's 17
+const EV_AIR = 4;           // …and of EV_PITCH's 16
 // The tick-label strip. It used to run along the BOTTOM of the canvas, under the plot,
 // with the set-year pill sliding about inside the lanes above it. His words: "Lets
 // remove the in-canvas orange date shower (which is sliding) altogether… Lets move the
@@ -605,6 +605,7 @@ const ND_LVL = 2;
 // sizes are constants, so there is no ratio and no floor left to keep.
 /** A bar under this drawn height names itself at 12/600 rather than 13/600. */
 const BAR_TALL = 15;
+const INSIDE_MIN_H = 11;
 /** THE THUMBNAIL SLOT (next round: a flag, an emblem or a portrait at the bar's
  *  left, before its name). An 18px square, radius 3, then 6px of air — only on
  *  a bar at least THUMB_MIN_H tall, and only when the mark HAS a thumbnail, so
@@ -892,7 +893,7 @@ export const TL = {
   // SPREAD_CAP / EVENT_CAP are gone with the density policy they were: a lane's
   // ceiling is what its detail dial asked for, and only the global height budget
   // can lower it. See `asks` in layout().
-  SP_PITCH: 24, EV_PITCH: 17,
+  SP_PITCH: 24, EV_PITCH: 16,           // SPEC-2 E: 12px event names + 4 of air
   // Lanes the reader has opened past their row cap by pressing "+N more".
   // Pressing it used to zoom one level of detail in, which could RAISE the
   // number it had just named: more items pass the LOD threshold while the rows
@@ -1659,7 +1660,8 @@ export const TL = {
    *  STEPS. sqrt(1) === 1, so the reference rung is untouched. */
   spOf(p: number) { return (this.SP_PITCH - ROW_AIR) * p + ROW_AIR * Math.sqrt(p); },
   /** An event row's pitch, split the same way. */
-  epOf(p: number) { return (this.EV_PITCH - EV_AIR) * p + EV_AIR * Math.sqrt(p); },
+  // never under 14: event names are a constant 12px now, at every rung
+  epOf(p: number) { return Math.max(14, (this.EV_PITCH - EV_AIR) * p + EV_AIR * Math.sqrt(p)); },
   /* ── WHERE THE GLOBAL HEIGHT BUDGET USED TO BE, AND WHY IT IS GONE ────────
      There was a `budgetOf(air)` here and a pair of trim maps under it. The plot
      was held to a stage-height budget: every frame, the lane with the most rows
@@ -2053,7 +2055,7 @@ export const TL = {
       L.dying ? 0
         : L.isGroupHead ? (L.fold ? FOLD_H : GRP)    // a folded group is one ~24px row
           : solo ? MIN_LANE_H                        // room for the name the canvas draws
-            : MIN_LANE_H - (MIN_LANE_H - HEAD) * Math.min(1, cum) + (L.gFirst ? GRP_LINE : 0);
+            : MIN_LANE_H - (MIN_LANE_H - HEAD) * Math.min(1, cum);
     // Rows spend their demand in permanent order and nothing caps them. The
     // signature keeps its shape — the callers below still ask for the cumulative
     // height, and a future cap (an explicit per-lane one, say) has a place to go.
@@ -3367,7 +3369,9 @@ export const TL = {
           const bh = (TIER_H[s.it.lvl] || 12) * pD;      // the settled height, so the size never flickers
           return {
             a: s.x0, b: s.x1 + (ci === 2 ? CHEV_W : 0), rx: s.x1 + 7 + (ci === 2 ? CHEV_W : 0), lx: s.x0 - 9,
-            ix: vx0 + 6 + thumbRoom(bh, s.it.id), iw: (s.x1 - vx0) - 12 - thumbRoom(bh, s.it.id) - (ci === 1 ? CHEV_W : 0),
+            ix: vx0 + 6 + thumbRoom(bh, s.it.id),
+            // a bar under INSIDE_MIN_H cannot hold 12px type: its name goes beside it
+            iw: bh < INSIDE_MIN_H ? 0 : (s.x1 - vx0) - 12 - thumbRoom(bh, s.it.id) - (ci === 1 ? CHEV_W : 0),
             lvl: s.it.lvl, name: s.it.name,
             ...(bh < BAR_TALL ? { fi: this._fInS, fo: this._fOutS } : {}),
           };

@@ -122,7 +122,7 @@
 .tl-lrow--layer.is-cont { box-shadow: none; }
 .tl-lrow--solo .tl-lname { font: 600 13px/20px var(--tl-font-ui); color: var(--tl-ink); }
 .tl-lgrp {
-  position: absolute; left: var(--tl-space-2); right: var(--tl-space-3); top: 3px;
+  position: absolute; left: var(--tl-space-2); right: var(--tl-space-3); top: var(--gtop, 3px);
   display: flex; align-items: center; gap: 7px; height: 18px;
   font: 600 13px/18px var(--tl-font-ui); color: var(--tl-ink);
   white-space: nowrap; overflow: hidden; pointer-events: none;
