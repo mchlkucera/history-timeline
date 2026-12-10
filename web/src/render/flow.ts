@@ -705,7 +705,7 @@ export function Ribbons(cfg: RibbonCfg) {
     fitName(ctx: CanvasRenderingContext2D, text: string, size: number, X: (y: number) => number, TOP: number,
       cw: number, placed: number[][], a: any) {
       const sh = this.shortName(text);
-      const clear = sh && !this.plateNames.some(n => n !== text && n.startsWith(sh));
+      const clear = sh && !this.plateNames.some(n => n !== text && (n === sh || n.startsWith(sh + ' ')));   // whole words: "Song" is not "Songhai"
       for (const t of [text, clear ? sh : null]) {
         if (!t) continue;
         const at = this.spotFor(a, ctx.measureText(t).width / 2, size, X, TOP, cw, placed);
