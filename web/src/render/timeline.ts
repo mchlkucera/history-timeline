@@ -35,7 +35,7 @@ import { SelCard } from './selcard';
 import { registerInside, syncInside } from './inside';
 import { drawThumb, onThumbsReady, thumbImage, thumbInfo } from './thumbs';
 import {
-  Layers, layerDef, layerDefs, layerIdFor, layerIdOfEvent, lanesOf, passesDetail, polityLvl, shortName,
+  Layers, layerDef, layerDefs, layerIdFor, layerIdOfEvent, lanesOf, passesDetail, polityLvl, regionName, shortName,
   type Detail, type GNode,
 } from './layers';
 import { beliefLifeEnd } from './subject';
@@ -387,10 +387,8 @@ const HEAD_PAD = 6;         // pad above the first row of a band that has conten
 export function laneParts(name: string): { group: string | null; lane: string } {
   const i = name.indexOf(' · ');
   if (i < 0) return { group: null, lane: name };
-  let g = name.slice(0, i), l = name.slice(i + 3);
-  if (g === 'MidEast & Africa') g = 'Middle East & Africa';
-  if (l === 'Dynasties') l = 'States & empires';
-  return { group: g, lane: l };
+  // the names arrive parallel and whole from layers.ts REGION_NAME (audit D17)
+  return { group: name.slice(0, i), lane: name.slice(i + 3) };
 }
 const MIN_LANE_H = 22;      // …and the floor for a band that is empty or hidden — NOT scaled
 const GRP_H = 16;           // a group's rule strip in the plot, at air 1
@@ -1427,7 +1425,7 @@ export const TL = {
     if (live.has('CO')) out.push(['CO', 'Deep time', 34, null]);
     for (const L of LANES) if (live.has(L.key)) out.push([L.key, L.label, 88, L.si]);
     const REG: [string, string, number][] = [
-      ['EU', 'Europe', 0], ['ME', 'MidEast & Africa', 1], ['AS', 'Asia', 2], ['AM', 'Americas', 3]];
+      ['EU', 'Europe', 0], ['ME', regionName('ME'), 1], ['AS', 'Asia', 2], ['AM', 'Americas', 3]];
     for (const r of REG) if (live.has(r[0])) out.push([r[0], r[1], 86, r[2]]);
     return out.length ? out : [['CO', 'Deep time', 34, null]];
   },
@@ -3596,12 +3594,12 @@ export const TL = {
           let x = isRest ? 20 : G + 6;
           ctx.globalAlpha = fa; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
           if (solo && !isRest) {
-            ctx.fillStyle = T.ink2; ctx.font = fontUI(11, 600);
+            ctx.fillStyle = T.ink2; ctx.font = fontUI(12, 600);
             const nm = L.label;
             ctx.fillText(nm, 20, L.top + 16);
             x = Math.max(x, 20 + ctx.measureText(nm).width + 12);
           }
-          ctx.fillStyle = T.ink3; ctx.font = 'italic ' + fontUI(11, 400);
+          ctx.fillStyle = T.ink3; ctx.font = fontUI(12, 400);      // no italics (audit D19)
           if (!isRest || solo) ctx.fillText(L.fold, x, L.top + 16);
           ctx.strokeStyle = T.line; ctx.globalAlpha = .8 * fa; ctx.lineWidth = 1;
           ctx.beginPath(); ctx.moveTo(0, Math.round(L.top + L.h) - .5); ctx.lineTo(cw, Math.round(L.top + L.h) - .5); ctx.stroke();
@@ -3619,18 +3617,13 @@ export const TL = {
         ctx.globalAlpha = 1;
         continue;
       }
-      // A TEMPORARY LANE IS HATCHED, with a dashed inset outline: it is on the
-      // board for now, because a landing put it there, until Keep or ✕.
+      // A TEMPORARY LANE IS A FLAT TINT: it is on the board for now, because a
+      // landing put it there, until Keep or ✕. The gutter row carries the same
+      // tint and a Keep pill (audit D19: one pattern, no stripes).
       if (L.temp && hs > 0.02) {
         ctx.save();
-        ctx.beginPath(); ctx.rect(0, L.top, cw, L.h); ctx.clip();
-        ctx.globalAlpha = .55 * hs; ctx.strokeStyle = T.line; ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let hx = -L.h; hx < cw; hx += 8) { ctx.moveTo(hx, L.top + L.h); ctx.lineTo(hx + L.h, L.top); }
-        ctx.stroke();
-        ctx.globalAlpha = hs; ctx.setLineDash([4, 3]);
-        ctx.strokeRect(G - 3.5, L.top + 2.5, cw - G - 2, Math.max(0, L.h - 5));
-        ctx.setLineDash([]);
+        ctx.globalAlpha = .06 * hs; ctx.fillStyle = T.ink;
+        ctx.fillRect(0, L.top, cw, L.h);
         ctx.restore();
       }
       // THE BAND SEPARATOR, ON A WHOLE PIXEL. It used to be stroked at the exact
@@ -3654,15 +3647,17 @@ export const TL = {
         // the phone's tags: the group in 600 ink, the lane after it in ink-3 —
         // the region is said once per group, not on every lane
         const pp = L.temp ? { group: null, lane: L.label } : laneParts(L.label);
+        // audit D7: an empty sub-lane of a group draws no tag
+        const mute = !!pp.group && !L.spreads.length && !L.events.length;
         let tx = 20;
         ctx.textAlign = 'left';
         if (!pp.group || L.gFirst) {
-          ctx.fillStyle = T.ink; ctx.font = fontUI(11, 600);
+          ctx.fillStyle = T.ink; ctx.font = fontUI(12, 600);
           const gname = pp.group || pp.lane;
           ctx.fillText(gname, tx, L.top + 17 * g2);
           tx += ctx.measureText(gname).width + 6;
         }
-        if (pp.group) { ctx.fillStyle = T.ink3; ctx.font = fontUI(11, 500); ctx.fillText(pp.lane, tx, L.top + 17 * g2); }
+        if (pp.group && !mute) { ctx.fillStyle = T.ink3; ctx.font = fontUI(12, 500); ctx.fillText(pp.lane, tx, L.top + 17 * g2); }
         ctx.globalAlpha = 1;
       }
       if (L.layerId && !L.dying && !Layers.visible(L.layerId) && hs > 0.5) {
