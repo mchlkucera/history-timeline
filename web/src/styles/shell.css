@@ -1877,6 +1877,10 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
 }
 .tl-btn svg { width: 14px; height: 14px; }
 .tl-btn:hover { background: var(--tl-surface-3); border-color: var(--tl-rule-strong); }
+/* the plain .tl-btn above is restated after the original primary rule, so primary
+   must be restated after it too — or the one main action turns pale on pale */
+.tl-btn--primary { background: var(--tl-ink); border-color: var(--tl-ink); color: var(--tl-ink-invert); font-weight: var(--tl-w-semi); }
+.tl-btn--primary:hover { background: var(--tl-ink); border-color: var(--tl-ink); box-shadow: inset 0 0 0 999px rgba(128, 128, 128, .16); }
 .tl-btn--quiet { background: transparent; border-color: transparent; color: var(--tl-ink-2); }
 .tl-btn--quiet:hover { background: var(--tl-hover); border-color: transparent; color: var(--tl-ink); }
 .tl-btn--sm { height: var(--tl-ctl); padding: 0 8px; font-size: var(--tl-text-body); }
