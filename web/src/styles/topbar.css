@@ -154,6 +154,10 @@
 .tl-search { position: relative; display: flex; align-items: center; flex: none; min-width: 0; }
 .tl-rail .tl-field--cmdk { width: 240px; min-width: 0; }
 .tl-rail .tl-field--cmdk input { min-width: 0; }
+/* THE WHOLE FIELD TAKES THE TAP (audit N8): the input was 22px tall inside a
+   36px field, so a finger on the field's upper or lower third did nothing. It
+   now fills the field edge to edge, over the 1px border too. */
+.tl-rail .tl-field--cmdk input { align-self: stretch; margin-block: calc(var(--tl-border) * -1); }
 
 /* ── The fit steps ────────────────────────────────────────────────────────── */
 .tl-rail[data-fit~="f1"] .tl-switch .tl-tabs__icon { display: none; }
@@ -184,8 +188,9 @@
 .tl-rail[data-fit~="f5"] .tl-field--cmdk:hover { background: var(--tl-hover); color: var(--tl-ink); }
 .tl-rail[data-fit~="f5"] .tl-field--cmdk input {
   position: absolute;
-  inset: 0;
-  width: 100%;
+  inset: calc(var(--tl-border) * -1);
+  width: auto;
+  margin: 0;
   opacity: 0;
   cursor: pointer;
 }
@@ -324,7 +329,8 @@ body:has(.tl-rail[data-fit~="f5"] .tl-search:focus-within) .tl-sugg {
   height: 24px;
   padding: 0;
   border: 0;
-  border-radius: calc(var(--tl-radius-control) - 2px);
+  /* one radius for every control (audit D13: segment items were 4) */
+  border-radius: var(--tl-radius-control);
   background: none;
   color: var(--tl-ink-3);
   cursor: pointer;
