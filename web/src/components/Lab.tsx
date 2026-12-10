@@ -109,6 +109,30 @@ const GROUPS: { id: string; label: string; members: ViewId[] }[] = [
 const GROUP_DEFAULT: Record<string, ViewId> = {
   'g-time': 'zoom', 'g-map': 'map', 'g-flow': 'flow',
 };
+
+// ROUND 3 · G — THE MODES ARE ICONS. "Not sure if showing tab group like this as
+// menu is professional!" (owner, 10. 12. 2026). The active group's members sit
+// right after the switcher as a small icon segmented control; the active one
+// adds its short label. Drawn at 16px, one stroke weight, currentColor. Order
+// is the reading order the spec names (horizontal first), not GROUPS' order.
+const MODE_ORDER: Record<string, ViewId[]> = {
+  'g-time': ['zoom', 'vertical'],
+  'g-map': ['map', 'pop', 'horizon', 'globe'],
+  'g-flow': ['flow', 'braid', 'ideology'],
+};
+const MP = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
+const MODE_ICON: Partial<Record<ViewId, React.ReactNode>> = {
+  zoom: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h7M5 8h8.5M3.5 11.5h6" {...MP} /></svg>,
+  vertical: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.5v7M8 5v8.5M11.5 3.5v6" {...MP} /></svg>,
+  map: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.2l3.8-1.5 4.4 1.6L14 2.8v9l-3.8 1.5-4.4-1.6L2 13.2z" {...MP} /><path d="M5.8 2.7v9M10.2 4.3v9" {...MP} /></svg>,
+  pop: <svg viewBox="0 0 16 16" aria-hidden="true"><g fill="currentColor"><circle cx="4" cy="5" r="1.3" /><circle cx="8" cy="4" r="1" /><circle cx="6.5" cy="8.5" r="1.6" /><circle cx="11.5" cy="7" r="1.2" /><circle cx="10" cy="11.5" r="1.4" /><circle cx="4" cy="12" r=".9" /><circle cx="13" cy="12" r=".8" /></g></svg>,
+  horizon: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 11.5h13M4 11.5a4 4 0 0 1 8 0" {...MP} /><path d="M8 3.5v1.6M3.3 5.6l1.1 1.1M12.7 5.6l-1.1 1.1" {...MP} /></svg>,
+  // deep time: a planet and its orbit, so it never reads as the mark's globe
+  globe: <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4" {...MP} /><ellipse cx="8" cy="8" rx="7" ry="2.6" transform="rotate(-20 8 8)" {...MP} /></svg>,
+  flow: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 5.5c3 0 3.5-2 6.5-2s3.5 2 6.5 2M1.5 10.5c3 0 3.5 2 6.5 2s3.5-2 6.5-2M1.5 8h13" {...MP} /></svg>,
+  braid: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5c4.5 0 8.5 7 13 7M1.5 11.5c4.5 0 8.5-7 13-7" {...MP} /></svg>,
+  ideology: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8h4.5c2.5 0 3-4 6-4h2.5M6 8c2.5 0 3 4 6 4h2.5M6 8h8.5" {...MP} /></svg>,
+};
 // A first-ever visitor — empty localStorage, no ?v= — lands on the horizontal
 // timeline. Read off GROUP_DEFAULT via the first group so the landing view and
 // the first tab in the rail can never drift apart.
@@ -3388,13 +3412,14 @@ export default function Lab() {
       <div className="tl-menu tl-menu--at" id={`menu-${g.id}`} role="menu"
         style={{ left: gBox.left, top: gBox.top }}
         aria-labelledby="subBtn">
-        {g.members.map(m => (
+        {(MODE_ORDER[g.id] ?? g.members).map(m => (
           <button key={m} type="button" role="menuitem" className="tl-menu__item"
             aria-current={m === view || undefined}
             title={timeline
               ? `Draw the same timeline ${m === 'vertical' ? 'down the page' : 'across the page'}`
               : VIEWS[m].gist}
             onClick={() => { setOpenGroup(null); leaveSearch(m); }}>
+            <span className="tl-menu__icon" aria-hidden="true">{MODE_ICON[m]}</span>
             {VIEWS[m].seg}
           </button>
         ))}
@@ -3625,6 +3650,24 @@ export default function Lab() {
                   {VIEWS[cur].seg}
                   <span className="tl-subview__chev" aria-hidden="true">{I.chev}</span>
                 </button>
+              );
+            })()}
+            {(() => {
+              const g = GROUPS.find(x => x.id === group);
+              const modes = g && (MODE_ORDER[g.id] ?? g.members);
+              if (!g || !modes || modes.length < 2) return null;
+              return (
+                <div className="tl-modes" role="radiogroup" aria-label={`${g.label} views`}>
+                  {modes.map(m => (
+                    <button key={m} type="button" role="radio" className="tl-modes__item"
+                      aria-checked={m === view} aria-label={VIEWS[m].seg}
+                      title={`${VIEWS[m].seg} — ${VIEWS[m].name}`}
+                      onClick={() => { setOpenGroup(null); if (m !== view) leaveSearch(m); }}>
+                      {MODE_ICON[m]}
+                      {m === view && <span className="tl-modes__label" aria-hidden="true">{VIEWS[m].seg}</span>}
+                    </button>
+                  ))}
+                </div>
               );
             })()}
 

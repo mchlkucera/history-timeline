@@ -1994,6 +1994,63 @@ body.tl-dragging { cursor: grabbing; }
 .tl-timerail__tools:empty { display: none; }
 .tl-timerail__opts { display: none; }
 
+/* ── The modes: an icon segmented control after the switcher ──────────────
+   "Not sure if showing tab group like this as menu is professional!" The
+   active group's views are icons, the active one with its short label, past a
+   short hairline. On a phone they fold back into the chevron's menu (the
+   same list, with the same icons). */
+.tl-subview { display: none; }
+.tl-modes {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  margin-left: -6px;
+}
+.tl-modes::before {
+  content: "";
+  width: var(--tl-border);
+  height: 16px;
+  margin-right: 8px;
+  background: var(--tl-rule);
+}
+.tl-modes__item {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: var(--tl-ctl);
+  height: var(--tl-ctl);
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--tl-radius-control);
+  background: transparent;
+  color: var(--tl-ink-3);
+  font: inherit;
+  font-size: var(--tl-text-body);
+  font-weight: var(--tl-w-medium);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--tl-dur-fast) var(--tl-ease), color var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-modes__item svg { display: block; width: 16px; height: 16px; flex: none; }
+.tl-modes__item:hover { color: var(--tl-ink); background: var(--tl-hover); }
+.tl-modes__item[aria-checked="true"] {
+  color: var(--tl-ink);
+  background: var(--tl-selected);
+  padding: 0 10px 0 7px;
+  cursor: default;
+}
+.tl-menu__item:has(> .tl-menu__icon) { display: flex; align-items: center; gap: 10px; }
+.tl-menu__icon { display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none; color: var(--tl-ink-2); }
+.tl-menu__icon svg { display: block; width: 16px; height: 16px; }
+@media (max-width: 759px) {
+  .tl-subview { display: inline-flex; }
+  .tl-modes { display: none; }
+}
+
 /* ── One top bar, 44px, at every width below the desktop ──────────────────── */
 @media (max-width: 1023px) {
   :root { --tl-switch-row: 0px; }
