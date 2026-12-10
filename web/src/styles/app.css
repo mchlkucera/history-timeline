@@ -737,6 +737,9 @@ body.tl-dragging { cursor: grabbing; }
   overflow-x: hidden;
   overflow-y: auto;
   display: none;
+  /* audit D27: a thin, quiet scrollbar instead of the native one over bar ends */
+  scrollbar-width: thin;
+  scrollbar-color: var(--tl-ink-3) transparent;
 }
 /* Flex column + auto margins on the child centres a SHORT canvas in the stage
    without clipping a TALL one — the classic failure of justify-content:center

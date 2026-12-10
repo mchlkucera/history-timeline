@@ -1467,150 +1467,53 @@ export const SelCard = {
       return;
     }
 
+    // ── AUDIT D15 · ONE FIXED SLOT ────────────────────────────────────────────
+    // "the card covers the selection … position varies (next to the bar,
+    // top-right, mid-right)" (audit, 10. 12. 2026). The card no longer follows
+    // the mark. It has ONE home: the stage's top-right corner, under any panel
+    // stacked there. It leaves that home only to uncover its own subject — down
+    // past it, else up over it, else to the stage's left — and never sideways
+    // to chase a bar. (A view switch still never moves it: the hold above.)
     el.style.left = '0px'; el.style.top = '0px';        // measure at a known origin
     el.style.maxHeight = '';                            // …and at its natural height
     const w = el.offsetWidth;
     let h = el.offsetHeight;
     const vw = innerWidth;
-    // THE DOCK IS NOT FAIR GAME. Five views give the control column a strip of
-    // its own and the canvas takes the rest (shell.css §04); the card sits above
-    // panels in z-order, so a spread wide enough to force a stacked placement
-    // used to put the card down at x = 10 — on top of the domain chips. The
-    // canvas's own left edge is the dock's right edge, so that is the floor.
     const minX = Math.max(MARGIN, this.dockRight());
     const maxX = Math.max(minX, vw - MARGIN - w);
-    // A SEARCHED SELECTION HAS NO ANCHOR EVEN WHEN IT HAS ONE. The renderer can
-    // say perfectly well where the hit is drawn — that is not the question. The
-    // question is whether the reader was LOOKING there, and after a search they
-    // were looking at the search box. So the anchor is dropped on the floor
-    // here rather than never resolved, which keeps `this.anchor` truthful for
-    // everything else that reads it.
-    const a = this.parked ? null : this.anchor;
-    let x: number, y: number, side = '';
-
-    if (a) {
-      const fitsR = a.right + GAP <= maxX;
-      const fitsL = a.left - GAP - w >= minX;
-      x = fitsR ? a.right + GAP
-        : fitsL ? a.left - GAP - w
-          : clampN(a.left, minX, maxX);
-      side = fitsR ? 'r' : fitsL ? 'l' : '';
-      y = clampN(a.top - 6, yMin, Math.max(yMin, yMax - h));
-      if (!fitsR && !fitsL) {
-        // NEITHER SIDE FITS, so it has to stack — and a spread wide enough to
-        // force that is usually wider than the window (Ancient Egypt at a 600
-        // year span runs 5243px, right off both edges), which means "above" and
-        // "below" are the only two places left and the card has to be short
-        // enough to be in one of them. So it takes the taller gap and SHRINKS
-        // into it, scrolling its own body, rather than parking on top of the
-        // bar it is describing.
-        const above = a.top - GAP - yMin;
-        const below = yMax - (a.bottom + GAP);
+    const st = document.getElementById('stage');
+    const sr = st ? st.getBoundingClientRect() : null;
+    let x = clampN((sr ? sr.right : vw) - 12 - w, minX, maxX);
+    let top = Math.max(yMin, (sr ? sr.top : 60) + 12);
+    // panels stacked in the slot's column push the slot below them, or the
+    // card steps inboard of them when there is no room under the stack
+    const col = this.panelRects().filter(p => p.right > x && p.left < x + w && p.top < top + h);
+    if (col.length) {
+      const bot = Math.max(...col.map(p => p.bottom)) + GAP;
+      const lft = Math.min(...col.map(p => p.left)) - GAP - w;
+      if (yMax - bot >= Math.min(h, this.keepH() + 40) || lft < minX) top = bot;
+      else x = lft;
+    }
+    let y = clampN(top, yMin, Math.max(yMin, yMax - h));
+    let side = '';
+    const a = this.anchor;
+    // a subject the size of the stage (a territory, a whole era) cannot be
+    // uncovered by moving a card; only a mark can
+    const big = !a || (a.width * a.height) > 0.35 * (sr ? sr.width * sr.height : vw * innerHeight);
+    if (a && !big && overlaps(x, y, w, h, a)) {
+      const below = yMax - (a.bottom + GAP);
+      const above = a.top - GAP - yMin;
+      if (below >= h) y = a.bottom + GAP;
+      else if (above >= h) y = a.top - GAP - h;
+      else if (!overlaps(minX, y, w, h, a)) { x = minX; side = 'r'; }
+      else {
         const room = Math.max(above, below);
-        // THE FLOOR IS MEASURED, NOT GUESSED. It used to be a flat 180px, which
-        // was safe while the whole card scrolled; it no longer does — only the
-        // connections list gives up height (SELCARD.md §3.7), so squeezing below
-        // the head-plus-destinations block now CLIPS the actions rather than
-        // scrolling them, and the actions are the card's entire purpose. So the
-        // floor is whatever those two blocks actually measure, and the list is
-        // the only thing that ever ends up at zero.
-        if (h > room) { h = Math.max(this.keepH(), room); el.style.maxHeight = h + 'px'; }
-        const belowFirst = below >= above;
-        y = belowFirst ? a.bottom + GAP : Math.max(yMin, a.top - GAP - h);
-        side = belowFirst ? '' : 't';
-      }
-      if (overlaps(x, y, w, h, a)) {                    // it may NEVER cover its subject
-        const fitsBelow = a.bottom + GAP + h <= yMax;
-        y = fitsBelow ? a.bottom + GAP : Math.max(yMin, a.top - GAP - h);
-        side = fitsBelow ? '' : 't';
-        if (overlaps(x, y, w, h, a)) { x = clampN(a.right + GAP, minX, maxX); side = 'r'; }
-      }
-    } else {
-      // ── PARKED: the top-right of the stage ────────────────────────────────
-      //
-      // Two things arrive here. A selection whose subject is not DRAWN on this
-      // view at all (no anchor to be had), and a selection that came from the
-      // SEARCH (an anchor exists and is deliberately ignored — see SelSource).
-      // They want the same thing for the same reason: one fixed, learnable
-      // place, chosen once, so the reader's eye knows where to go before the
-      // card is there.
-      //
-      // THE CORNER IS NOT EMPTY ANY MORE. It used to be — "empty on every view
-      // that docks its panels left, and ocean on the map" — and Controls is
-      // moving into it. The card is above panels in z-order, so parking on top
-      // of Controls does not look crowded, it looks like Controls is GONE, and
-      // the reader has no way to know a card they never positioned is what ate
-      // their toggles.
-      //
-      // THE RULE, in one line: the card is the next thing DOWN the right-hand
-      // column, never a second thing in the same corner. It right-aligns to the
-      // stage's right inset — the same margin the panels use, so the two read
-      // as one column rather than two floating boxes — and starts under
-      // whatever is already there.
-      const st = document.getElementById('stage');
-      const r = st ? st.getBoundingClientRect() : null;
-      const right = (r ? r.right : vw) - 12;
-      const top = (r ? r.top : 60) + 12;
-      x = clampN(right - w, minX, maxX);
-      y = clampN(top, yMin, Math.max(yMin, yMax - h));
-      // …BUT NEVER ON ITS SUBJECT. A parked card ignores where the mark is for
-      // choosing its corner, not for covering it: a selection waiting at the top
-      // edge of the timeline runs right under this corner, so the card steps
-      // down below it when the two would meet.
-      if (this.anchor && overlaps(x, y, w, h, this.anchor) && this.anchor.bottom + GAP + h <= yMax) {
-        y = this.anchor.bottom + GAP;
-      }
-
-      const hitting = () => this.panelRects().filter(p => overlaps(x, y, w, h, p));
-      const on = hitting();
-      if (on.length) {
-        let bot = yMin, lft = vw;
-        for (const p of on) { bot = Math.max(bot, p.bottom); lft = Math.min(lft, p.left); }
-        const under = bot + GAP;                  // the top of the slot below the stack
-        const room = yMax - under;                // …and how much height that slot has
-        const beside = lft - GAP - w;             // the x of the slot inboard of it
-
-        // THE ORDER IS BELOW, THEN BESIDE, THEN SQUEEZE — and "below" has to
-        // mean the card FITS below, at the height it actually wants.
-        //
-        // Ranking a squeezed below-slot above a full-height one beside is what
-        // made this knife-edge on Cube: Controls there is 584px tall, the slot
-        // under it holds 191px, keepH is 207px, and the two were close enough
-        // that a dozen pixels of late panel growth decided it. The card either
-        // took a slot it did not fit in or overlapped by two pixels, when there
-        // was a 320x294 hole to its left the whole time. Fitting beats staying
-        // in the column: a card that has to scroll its connections away to sit
-        // under Controls is worse than one sitting next to it whole.
-        if (h <= room) {
-          y = under;                              // 1. below, whole
-        } else if (beside >= minX) {
-          x = beside;                             // 2. beside, whole
-        } else if (room >= this.keepH()) {
-          // 3. NOWHERE WHOLE, so squeeze into the taller of the two — but never
-          // below the part that cannot scroll: the identity, the measurement
-          // and the destinations. Past that the card starts CLIPPING its
-          // actions rather than scrolling its list, and the actions are the
-          // card's entire purpose.
-          y = under; h = room; el.style.maxHeight = h + 'px';
-        }
-        // Below minX with no room under, there is genuinely nowhere left — a
-        // window too narrow to hold a 264px panel and a 320px card side by
-        // side. It keeps the corner and the clamp catches it; a few px narrower
-        // and CSS takes over with the bottom sheet, placement skipped entirely.
-
-        // ONE CORRECTION PASS: dropping down can walk into a BOTTOM-corner
-        // panel, which the first measurement had no reason to look at.
-        if (hitting().length && beside >= minX) {
-          x = beside;
-          y = clampN(top, yMin, Math.max(yMin, yMax - h));
+        if (room >= this.keepH()) {
+          h = room; el.style.maxHeight = h + 'px';
+          y = below >= above ? a.bottom + GAP : yMin;
         }
       }
     }
-    // FINAL CLAMP. A mark can be drawn a little past the canvas edge (the layout
-    // culls at cw + 40), so "the side that fits" can be chosen off an anchor that
-    // is itself off-screen and push the card's far edge out of the window. The
-    // clamp only ever pulls the card back INTO the viewport, which moves it away
-    // from an off-screen anchor, so it cannot introduce an overlap.
     x = clampN(x, minX, maxX);
     // a card taller than the band shrinks into it (only the related list scrolls)
     if (h > yMax - yMin) { h = Math.max(this.keepH(), yMax - yMin); el.style.maxHeight = h + 'px'; }
