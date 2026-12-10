@@ -946,11 +946,16 @@ export const SelCard = {
     html += insideRow(s.id, this.view);
 
     // ── actions: only the views you are not in ──
-    const open = this.dests(s).filter(d => !d.current && !d.off);
-    if (open.length) {
+    // AUDIT D15 · ONE ROW ON EVERY CARD: Timeline, Flow, Map, always in that
+    // order and always three — the view you are on reads pressed, a door this
+    // subject has no room behind reads off with its reason. Events and people
+    // had no row at all; a map territory had one full-width button.
+    const row = this.row(s);
+    {
       html += `<div class="tl-selcard__go tl-selcard__acts">`;      // __go: keepH() measures it
-      for (const d of open) {
-        html += `<button type="button" class="tl-selcard__open" data-act="${d.act}" title="${attr(d.title)}"` +
+      for (const d of row) {
+        const state = d.current ? ' aria-current="true" disabled' : d.off ? ' disabled' : '';
+        html += `<button type="button" class="tl-selcard__open"${state} data-act="${d.act}" title="${attr(d.title)}"` +
           ` aria-label="Open in ${attr(d.label)}${d.mode ? `, ${attr(d.mode)}` : ''}">${VIEW_ICON[d.act] ?? ''}<span>${esc(d.label)}</span>` +
           (d.mode ? `<span class="tl-selcard__open-m">${esc(d.mode)}</span>` : '') + `</button>`;
       }
@@ -1233,6 +1238,27 @@ export const SelCard = {
    * down from the tabs it quotes (selcard.css §06b); the accent stays spent
    * on time alone.
    */
+  /** The card's one row: Timeline, Flow, Map — live, current or off. */
+  row(s: Subject): Dest[] {
+    const ds = this.dests(s);
+    const pick = (acts: string[]) => ds.find(d => acts.includes(d.act));
+    const yr = Math.round(s.start);
+    const tl: Dest = pick(['persp']) ?? { act: 'persp', label: 'Timeline', title: 'Not drawn on the timeline', off: true };
+    const fl: Dest = pick(['flow', 'braid']) ?? {
+      act: 'flow', label: 'Flow', off: true,
+      title: s.polity ? 'It carries no weight curve, so Flow has no ribbon for it' : 'Flow draws states, beliefs and ideologies — not this',
+    };
+    let mp = pick(['map']);
+    if (!mp && !s.polity && !s.minimal && Number.isFinite(yr)) {
+      // No territory of its own: the map can still show the world it happened
+      // in — the snapshot nearest its year.
+      mp = { act: 'map', label: 'Map', title: `See the world's borders nearest ${fmtY(yr)}` };
+      mp.current = this.view === 'map';
+    }
+    if (!mp) mp = { act: 'map', label: 'Map', title: s.minimal ? 'You are looking at it on the map' : 'Not drawn on any of our maps', off: true, current: s.minimal && this.view === 'map' };
+    return [tl, fl, mp];
+  },
+
   laneList(s: Subject, dests: Dest[]): string {
     const tl = dests.find(d => d.act === 'persp');
     if (!tl || !tl.current) return '';
@@ -1359,6 +1385,7 @@ export const SelCard = {
       // always ends with the territory on screen rather than with an explanation
       // of why it is not. When it IS drawn here, the year does not move at all.
       case 'map': {
+        if (!s.polity) { w?.seeOnMap(Math.round(s.start)); break; }   // the world it happened in
         const here = s.polity ? territoryAt(s.polity, this.snapYear()).size : 0;
         const first = here ? null : firstMapYear(s.polity);
         w?.seeOnMap(first ?? undefined);

@@ -53,7 +53,7 @@
 */
 .tl-selcard {
   position: fixed;
-  z-index: var(--tl-z-pop);
+  z-index: var(--tl-z-card);
   /* 296px, down from 320, with a tighter type step and padding throughout.
      Founder: "make it all a bit smaller". The card is read BESIDE the canvas,
      so every pixel it gives back is canvas. */
@@ -267,7 +267,7 @@
    directly beneath it.
 */
 .tl-selcard__name {
-  font-size: 16px;                        /* the spec's 16px; no token sits there */
+  font-size: var(--tl-text-title);       /* audit: on the type scale (12/13/15/18) */
   font-weight: var(--tl-w-semi);
   letter-spacing: var(--tl-track-tight);
   line-height: var(--tl-lh-tight);
@@ -848,7 +848,7 @@
 .tl-selcard__dest {
   height: auto;
   border: 0;
-  border-radius: calc(var(--tl-radius-control) - 2px);
+  border-radius: var(--tl-radius-control);
   font-size: var(--tl-text-meta);
   font-weight: var(--tl-w-medium);
   color: var(--tl-ink-2);
@@ -872,7 +872,7 @@
 .tl-selcard__lane {
   min-height: 26px;
   padding: 0 8px;
-  border-radius: calc(var(--tl-radius-control) - 2px);
+  border-radius: var(--tl-radius-control);
   font-size: var(--tl-text-body);
 }
 .tl-selcard__lane[aria-current="true"] {
@@ -881,7 +881,7 @@
 }
 .tl-selcard__lane[aria-current="true"]::before { content: none; }
 .tl-selcard__laneshd { font-size: var(--tl-text-meta); padding: 6px 8px 2px; }
-.tl-selcard__lane-plus { border-radius: 4px; font-size: var(--tl-text-meta); }
+.tl-selcard__lane-plus { border-radius: var(--tl-radius-control); font-size: var(--tl-text-meta); }
 
 /* Related — names and when */
 .tl-selcard__rels { gap: 2px; padding-top: 10px; }
@@ -903,7 +903,7 @@
 .tl-selcard__head { gap: 6px; }
 .tl-selcard__id { gap: 10px; }
 .tl-selcard__media { width: 40px; height: 40px; border-radius: 8px; }
-.tl-selcard__name { font-size: 17px; font-weight: var(--tl-w-semi); line-height: 1.2; color: var(--tl-ink); }
+.tl-selcard__name { font-size: var(--tl-text-title); font-weight: var(--tl-w-semi); line-height: 1.25; color: var(--tl-ink); }
 .tl-selcard__ends { font-size: var(--tl-text-meta); color: var(--tl-ink-3); font-variant-numeric: tabular-nums; }
 .tl-selcard__present { font-size: var(--tl-text-meta); color: var(--tl-ink-3); line-height: var(--tl-lh-ui); }
 
@@ -1158,4 +1158,37 @@
 }
 @media (max-width: 759px) and (prefers-reduced-motion: reduce) {
   .tl-selcard[data-snapping] { transition: none; }
+}
+
+/* ── AUDIT · ONE CARD FOR EVERY KIND ─────────────────────────────────────────
+   The row is always Timeline · Flow · Map. The view you are on is pressed (a
+   quiet fill, no border or type change); a door with nothing behind it is
+   off, its reason in the tooltip. */
+.tl-selcard .tl-selcard__open[aria-current="true"] {
+  background: var(--tl-surface-2); border-color: transparent; color: var(--tl-ink); cursor: default;
+}
+.tl-selcard .tl-selcard__open[aria-current="true"] svg { color: var(--tl-ink); }
+.tl-selcard .tl-selcard__open:disabled:not([aria-current="true"]) {
+  color: var(--tl-ink-3); border-style: dashed; background: transparent; cursor: not-allowed;
+}
+.tl-selcard .tl-selcard__open:disabled:not([aria-current="true"]) svg { color: var(--tl-ink-3); opacity: .7; }
+.tl-selcard .tl-selcard__open:disabled:not([aria-current="true"]):hover { background: transparent; border-color: var(--tl-rule); }
+.tl-selcard .tl-selcard__open[aria-current="true"]:hover { background: var(--tl-surface-2); }
+
+/* related names: two lines at most, wrapped at words, never cut mid-word */
+.tl-selcard .tl-selcard__rel { align-items: start; padding-top: 4px; padding-bottom: 4px; }
+.tl-selcard .tl-selcard__rel-n {
+  white-space: normal; overflow: hidden; text-overflow: clip;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+  overflow-wrap: normal; word-break: normal; text-wrap: pretty;
+}
+.tl-selcard .tl-selcard__rel-k { padding-top: 1px; }
+
+/* 36px touch targets, look unchanged (audit, chrome builder) */
+@media (pointer: coarse) {
+  .tl-selcard__lanelink, .tl-selcard__open, .tl-selcard__rel { position: relative; }
+  .tl-selcard__lanelink::after, .tl-selcard__x::after, .tl-selcard__open::after, .tl-selcard__rel::after {
+    content: ""; position: absolute; left: 50%; top: 50%;
+    width: max(100%, 36px); height: max(100%, 36px); transform: translate(-50%, -50%);
+  }
 }
