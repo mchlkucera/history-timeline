@@ -163,7 +163,7 @@ export const VIEW_NOTES: Record<string, ViewNote> = {
   map: {
     gist: 'Every border on Earth at eighteen real dates, 3000 BCE to 1994 — and before that, the continents back to Pangaea and a billion years.',
     keys: [['region', 'Land is coloured by whoever ruled it'], ['slice', 'Before history, plain land and sea: the plates as reconstructed']],
-    act: ['rail', <><strong>Scroll over the map</strong> to move through time; pinch or use + and − to zoom, drag to pan.</>],
+    act: ['rail', <><strong>Scroll to zoom · Shift-scroll to move through time · drag to pan.</strong> On a touch screen, pinch to zoom and drag the time rail.</>],
     src: <>Borders: aourednik/historical-basemaps (GPL-3.0) &mdash; a scholarly approximation, since historical borders are fuzzy and contested by nature. Continents: Merdith et al. 2021 via GPlates Web Service (EarthByte), CC BY 4.0.</>,
   },
   globe: {

@@ -947,28 +947,18 @@ export const WorldMap = {
     repaintOnFonts(() => this.render());
     armSafariGestureGuard();
     /**
-     * THE WHEEL MOVES TIME. "Make it possible to somehow scroll on the map to
-     * move time - now i cannot move in history." Down is later, up is earlier —
-     * the vertical timeline's own direction, where the past is at the top — so
-     * scrolling up walks out of history and back to Pangaea.
+     * THE WHEEL ZOOMS; SHIFT-WHEEL MOVES TIME — the Timeline's grammar (see
+     * the handler). The time axis keeps the rules it had as the plain wheel:
      *
      *   · A MOUSE NOTCH IS ONE STEP. A discrete wheel (line/page deltas, or a
-     *     pixel delta that is a whole notch) steps once per event, whatever
-     *     size the browser makes the notch.
-     *   · A TRACKPAD ACCUMULATES. Its small deltas add up and every STEP_PX of
-     *     travel is one step, so a flick and its momentum move a few (PAD_CAP
-     *     at most, then the next gesture carries on). The
-     *     backlog is capped at one step and the steps are spaced STEP_MS
-     *     apart, so the momentum tail plays out as a readable walk, never a
-     *     jump; a pause of IDLE_MS or a change of direction starts fresh, so
-     *     noise left over from the last gesture never fires a step later.
+     *     pixel delta that is a whole notch) steps once per event.
+     *   · A TRACKPAD ACCUMULATES. Every STEP_PX of travel is one step, at most
+     *     PAD_CAP per gesture (momentum included), STEP_MS apart; a pause of
+     *     IDLE_MS or a change of direction starts fresh.
      *   · ONE GESTURE, ONE SIDE OF THE SEAM. History and deep time are joined
      *     at 3000 BCE / 10 Ma; a gesture stops on the first step across it.
-     *   · PINCH ZOOMS. A trackpad pinch arrives as a ctrlKey wheel in Chrome
-     *     and Firefox (and ctrl+wheel is the Windows zoom chord); Safari sends
-     *     gesture events instead, handled just below. +/−, double-click and
-     *     two fingers on a touch screen zoom too.
-     *   · A SIDEWAYS SWIPE PANS, so a trackpad still moves around the world.
+     *   · PINCH ZOOMS too (a ctrlKey wheel in Chrome and Firefox; Safari's
+     *     gesture events just below), as do +/−, double-click and two fingers.
      */
     const STEP_PX = 110, STEP_MS = 70, IDLE_MS = 220, PAD_CAP = 3;
     let acc = 0, lastWheel = 0, lastStep = 0, seamLock = false, padSteps = 0;
@@ -977,24 +967,32 @@ export const WorldMap = {
       const r = cv.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
       const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? cv.clientHeight : 1;
       const dx = e.deltaX * unit, dy = e.deltaY * unit;
+      this.closeEraCard(); hideTip();
       if (e.ctrlKey) {                                   // pinch, or the zoom chord
         this.zoomAt(sx, sy, Math.pow(1.01, -clamp(dy, -60, 60)));
         return;
       }
-      this.closeEraCard(); hideTip();
-      if (Math.abs(dx) > Math.abs(dy)) {                 // sideways: pan
-        this.tx -= dx; this._fade = null; this.clampPan(); this.render();
+      /* SCROLL ZOOMS, SHIFT-SCROLL MOVES THROUGH TIME — the Timeline's own
+         grammar. "keep the zooming on map as it was before (zoom is to zoom in
+         in both and shift scroll is move around (shift scroll should move map
+         in time)" (Michal, 10. 12. 2026). macOS hands a Shift-scroll over as
+         deltaX, so a sideways event — a horizontal trackpad swipe too — is the
+         time axis as well. Panning is the drag's. */
+      const sideways = Math.abs(dx) > Math.abs(dy);
+      if (!e.shiftKey && !sideways) {
+        if (dy) this.zoomAt(sx, sy, Math.pow(1.0015, -clamp(dy, -300, 300)));
         return;
       }
-      if (!dy) return;
+      const d = sideways ? dx : dy, raw = sideways ? e.deltaX : e.deltaY;
+      if (!d) return;
       const now = performance.now();
       const idle = now - lastWheel > IDLE_MS;
       lastWheel = now;
       if (idle) { acc = 0; seamLock = false; padSteps = 0; }   // a new gesture
-      const legacy = (e as any).wheelDeltaY as number | undefined;
-      // the trackpad's signature: legacy wheelDelta ≈ −3 × deltaY (rounded
+      const legacy = (sideways ? (e as any).wheelDeltaX : (e as any).wheelDeltaY) as number | undefined;
+      // the trackpad's signature: legacy wheelDelta ≈ −3 × delta (rounded
       // separately, so compared with a tolerance)
-      const pad = !!legacy && Math.abs(legacy + 3 * e.deltaY) <= 3;
+      const pad = !!legacy && Math.abs(legacy + 3 * raw) <= 3;
       // A NOTCH: a whole line or page; or the legacy wheelDelta in 120ths that
       // is not the trackpad's signature; or, where the browser cannot tell
       // (no legacy delta), the first event of a gesture — how a macOS mouse
@@ -1002,9 +1000,9 @@ export const WorldMap = {
       // steps on its first event: it accumulates from the start. Fractional
       // line deltas (Firefox, Windows) are pixels by another name and
       // accumulate the same way.
-      const notch = (e.deltaMode === 1 && Math.abs(e.deltaY) >= 1) || e.deltaMode === 2
+      const notch = (e.deltaMode === 1 && Math.abs(raw) >= 1) || e.deltaMode === 2
         || (!!legacy && legacy % 120 === 0 && !pad)
-        || (idle && !pad && e.deltaMode === 0 && Math.abs(dy) >= 3);
+        || (idle && !pad && e.deltaMode === 0 && Math.abs(d) >= 3);
       const stepBy = (dir: number) => {
         // ONE GESTURE NEVER CROSSES THE SEAM between history and deep time:
         // it may land on the first step past it, then it stops — the next
@@ -1015,9 +1013,9 @@ export const WorldMap = {
         this.stop(); this.go(this.ix + dir);
         if (this.deep() !== was) seamLock = true;
       };
-      if (notch) { acc = 0; stepBy(Math.sign(dy)); return; }
-      if (Math.sign(acc) !== Math.sign(dy)) acc = 0;
-      acc = clamp(acc + dy, -STEP_PX * 2, STEP_PX * 2);
+      if (notch) { acc = 0; stepBy(Math.sign(d)); return; }
+      if (Math.sign(acc) !== Math.sign(d)) acc = 0;
+      acc = clamp(acc + d, -STEP_PX * 2, STEP_PX * 2);
       // A TRACKPAD GESTURE, momentum included, moves at most PAD_CAP steps:
       // a flick is "a few snapshots", never a fling across five millennia.
       if (Math.abs(acc) >= STEP_PX && now - lastStep >= STEP_MS && padSteps < PAD_CAP) {
