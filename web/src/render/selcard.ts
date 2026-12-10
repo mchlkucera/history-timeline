@@ -421,7 +421,13 @@ export const SelCard = {
    * dragged spot still beats both.
    */
   last: null as { x: number; y: number; id: string } | null,
-  held: null as { x: number; y: number; id: string } | null,
+  held: null as { x: number; y: number; id: string; h?: number } | null,
+  /** The card's spot and height on screen now, as a hold (see `held`). */
+  here(id: string) {
+    const el = this.el; if (!el || el.hidden || !this.open) return null;
+    const r = el.getBoundingClientRect();
+    return r.width ? { x: r.left, y: r.top, id, h: r.height } : null;
+  },
   _bound: false,
   _uiFor: '' as string,      // the subject the three toggles below belong to
   _relAll: false,
@@ -485,8 +491,12 @@ export const SelCard = {
     addEventListener('resize', () => { if (this.open) this.place(); });
 
     SelStore.subscribe(() => {
+      // A NEW SELECTION ON THE MAP, with the card already open and placed,
+      // keeps the card where it is (Michal, 10. 12. 2026): territories are
+      // clicked in runs, and a card leaping to each patch is a moving target.
+      const stay = this.view === 'map' && SelStore.id ? this.here(SelStore.id) : null;
       this.dismissed = false;                     // a NEW selection un-dismisses
-      this.held = null;                           // …and is placed afresh, beside its mark
+      this.held = stay ? { x: stay.x, y: stay.y, id: stay.id } : null;   // …and is placed afresh, beside its mark
       const r = this._hint; this._hint = null;
       const p = this._pt; this._pt = null;
       const src = this._src; this._src = 'point';
@@ -583,8 +593,13 @@ export const SelCard = {
     if (this.view === v) return;
     this.view = v;
     if (!SelStore.id || this.dismissed) { this.hide(); return; }
-    // THE CARD STAYS WHERE IT WAS — see `last` / `held`.
-    if (this.last && this.last.id === SelStore.id) this.held = this.last;
+    // THE CARD STAYS WHERE IT WAS, AT THE SIZE IT WAS — see `held`. "When
+    // clicking between views the window and the timeline shold stay exactly
+    // the same" (Michal, 10. 12. 2026): read off the card itself, so a default,
+    // an anchored and a dragged card are all held the same way.
+    const now = this.here(SelStore.id);
+    if (now) this.held = now;
+    else if (this.last && this.last.id === SelStore.id) this.held = this.last;
     this.show(SelStore.id, this.resolveAnchor(SelStore.id));
   },
 
@@ -1369,6 +1384,8 @@ export const SelCard = {
       if (!moving) {
         if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 4) return;
         moving = true;
+        this.held = null;                       // the reader takes over from the hold
+        el.style.minHeight = '';
         el.dataset.drag = '';
         el.style.maxHeight = '';                // a REAL drag gives the card its full height back
         w = el.offsetWidth; h = el.offsetHeight; band = vBand();
@@ -1397,13 +1414,39 @@ export const SelCard = {
   place() {
     const el = this.el; if (!el || el.hidden) return;
     // CSS owns the sheet below 760px — clear every inline override placement set
-    if (innerWidth < NARROW) { el.style.left = ''; el.style.top = ''; el.style.maxHeight = ''; return; }
+    if (innerWidth < NARROW) { el.style.left = ''; el.style.top = ''; el.style.maxHeight = ''; el.style.minHeight = ''; return; }
     // V9 — BETWEEN THE HEADER AND THE YEAR RAIL, ALWAYS. Every vertical clamp
     // below used the window's 10px margin, so a card anchored to a mark that had
     // scrolled up went up over the top bar, and a drag could park it on the
     // bottom rail. The stage (#stage) is exactly the grid row between the two.
     const { top: yMin, bottom: yMax } = vBand();
 
+    // HELD ACROSS A VIEW SWITCH: the same spot and the same height, only ever
+    // pulled back inside the window. It no longer gives way to the new view's
+    // anchor or panels — a card that moves when you change views is the bug
+    // (Michal, 10. 12. 2026). Released by a new selection or a drag.
+    const held = this.held && this.held.id === SelStore.id ? this.held : null;
+    el.style.minHeight = '';
+    if (held) {
+      el.style.maxHeight = '';
+      const band = yMax - yMin;
+      // the SAME height: never shrunk (min) and never grown (max — the list
+      // gives up height first, and the head and actions are never squeezed:
+      // keepH is the floor)
+      if (held.h) {
+        const want = Math.min(held.h, band);
+        el.style.minHeight = Math.round(want) + 'px';
+        el.style.maxHeight = Math.round(Math.max(this.keepH(), want)) + 'px';
+      }
+      let hh = el.offsetHeight;
+      if (hh > band) { hh = Math.max(this.keepH(), band); el.style.maxHeight = hh + 'px'; }
+      const hx = clampN(held.x, MARGIN, Math.max(MARGIN, innerWidth - MARGIN - el.offsetWidth));
+      const hy = clampN(held.y, yMin, Math.max(yMin, yMax - hh));
+      el.style.left = Math.round(hx) + 'px';
+      el.style.top = Math.round(hy) + 'px';
+      this.last = { x: hx, y: hy, id: held.id };
+      return;
+    }
     // THE READER'S SPOT WINS. Once dragged, the card stays where it was put —
     // through a pan, a view switch, a new selection — and is only pulled back
     // inside the window if a resize or a taller body would push it out.
@@ -1435,26 +1478,6 @@ export const SelCard = {
     // were looking at the search box. So the anchor is dropped on the floor
     // here rather than never resolved, which keeps `this.anchor` truthful for
     // everything else that reads it.
-    // HELD ACROSS A VIEW SWITCH: the same spot, pulled inside the window, unless
-    // it would now cover the very thing it names — then it places afresh below.
-    const hold = this.held && this.held.id === SelStore.id ? this.held : null;
-    if (hold) {
-      let hh = h;
-      if (hh > yMax - yMin) { hh = Math.max(this.keepH(), yMax - yMin); el.style.maxHeight = hh + 'px'; }
-      const hx = clampN(hold.x, minX, maxX);
-      const hy = clampN(hold.y, yMin, Math.max(yMin, yMax - hh));
-      // …or on the new view's panels (Controls, Reading) — those are why the
-      // parked rules below exist at all (code review C1)
-      if ((!this.anchor || !overlaps(hx, hy, w, hh, this.anchor))
-        && !this.panelRects().some(p => overlaps(hx, hy, w, hh, p))) {
-        el.style.left = Math.round(hx) + 'px';
-        el.style.top = Math.round(hy) + 'px';
-        this.last = { x: hx, y: hy, id: hold.id };
-        return;
-      }
-      this.held = null;
-      el.style.maxHeight = '';
-    }
     const a = this.parked ? null : this.anchor;
     let x: number, y: number, side = '';
 
