@@ -3121,7 +3121,7 @@ export const TL = {
     const bar = document.getElementById('layerBar');
     if (bar && !bar.hidden) edge = Math.min(edge, bar.getBoundingClientRect().top);
     // a Controls panel that runs the full width is a bottom sheet over the plot
-    const ctl = document.querySelector('.tl-panel[aria-label="Controls"]:not([hidden])') as HTMLElement | null;
+    const ctl = document.querySelector('.tl-panel[data-panel="views"]:not([hidden])') as HTMLElement | null;
     if (ctl && ctl.offsetParent) {
       const cr = ctl.getBoundingClientRect();
       if (cr.left <= sr.left + 8 && cr.top < sr.bottom) edge = Math.min(edge, cr.top);
@@ -3173,7 +3173,7 @@ export const TL = {
     // sat half under it. It now stands just above the panel's top edge when the
     // two would meet — measured, because Controls folds and unfolds.
     if (st.top < 8) {
-      const ctl = document.querySelector('.tl-panel[aria-label="Controls"]:not([hidden])') as HTMLElement | null;
+      const ctl = document.querySelector('.tl-panel[data-panel="views"]:not([hidden])') as HTMLElement | null;
       const rr = this._rail!.getBoundingClientRect();
       const cr = ctl && ctl.offsetParent ? ctl.getBoundingClientRect() : null;
       const lift = cr && cr.left < rr.right - 20 && cr.top < rr.bottom ? rr.bottom - cr.top + 8 : 12;

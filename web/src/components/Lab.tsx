@@ -3395,7 +3395,7 @@ export default function Lab() {
      its renderer's binding, so all three doors press that one button. False
      when this view has no framing to put back (Habitation, Horizon…). */
   const resetView = (): boolean => {
-    const b = document.querySelector<HTMLButtonElement>('.tl-railctl:not([hidden]) button[aria-label="Reset view"], .tl-panel[aria-label="Controls"]:not([hidden]) button[aria-label="Reset view"]');
+    const b = document.querySelector<HTMLButtonElement>('.tl-railctl:not([hidden]) button[aria-label="Reset view"], .tl-panel[data-panel="views"]:not([hidden]) button[aria-label="Reset view"]');
     if (!b) return false;
     b.click();
     return true;
@@ -3648,7 +3648,9 @@ export default function Lab() {
     // and it stopped being true the moment Controls moved to the right column
     // and started sharing it with "Related".
     'data-collapsed': (title === 'Reading' ? readCollapsed
-      : title === 'Controls' && collapsed) ? 'true' : undefined,
+      : title === 'View options' && collapsed) ? 'true' : undefined,
+    // a stable hook for code that finds a panel: the title is copy, not an API
+    'data-panel': title === 'View options' ? 'views' : title === 'Reading' ? 'reading' : undefined,
     hidden: !forViews.includes(view),
     'aria-label': title,
     onClick: title === 'Reading' && readCollapsed ? () => setReadCollapsedBy(false) : undefined,
@@ -3746,9 +3748,9 @@ export default function Lab() {
     railTools.push({ views, where: g.where, help: g.help, opts });
     if (!opts) return null;
     return (
-      <aside {...panel('br', views, 'Controls')}>
+      <aside {...panel('br', views, 'View options')}>
         <div className="tl-panel__grip" aria-hidden="true" />
-        {hd('Controls')}
+        {hd('View options')}
         <div className="tl-panel__bd">
           {g.how && <div className="tl-group" data-g="how">{g.how}</div>}
           {g.what && <div className="tl-group" data-g="what">{g.what}</div>}
