@@ -20,6 +20,8 @@ export interface InsidePort {
   isOpen(id: string): boolean;
   /** Open it (scrolling it into view), or fold it if it is open. */
   toggle(id: string): void;
+  /** Optional: the names of what opens, so a short pocket can say them. */
+  names?(id: string): string[] | null;
 }
 
 let port: InsidePort | null = null;
@@ -37,7 +39,9 @@ const NOUNS: Record<string, [string, string]> = {
   travels: ['journey', 'journeys'],
   eras: ['era', 'eras'],
   dynasties: ['dynasty', 'dynasties'],
-  related: ['related', 'related'],
+  // the generic groups pocket.ts makes when nothing is curated: "2 related"
+  // said nothing about what opens (audit, 10. 12. 2026)
+  related: ['linked item', 'linked items'],
 };
 function counted(n: string, c: number): string {
   const key = n.trim().toLowerCase();
@@ -88,7 +92,13 @@ export function insideRow(id: string, view: string): string {
   const g = port.groups(id);
   if (!g || !g.length) return '';
   const open = port.isOpen(id);
-  const what = g.map(x => counted(x.n, x.c)).join(' · ');
+  // A SHORT POCKET NAMES ITS CONTENTS: "Expand · Punic Wars · Founding of
+  // Carthage" says what opens; a long one counts by kind.
+  const names = port.names?.(id);
+  const total = g.reduce((n, x) => n + x.c, 0);
+  const what = names && names.length === total && total <= 3
+    ? names.join(' · ')
+    : g.map(x => counted(x.n, x.c)).join(' · ');
   // ROUND 3 · EXPAND — "the Insied currently is hard to udnerstand … on the
   // window make it more highlighted" (owner, 10. 12. 2026). The card's primary
   // act: one full-width button, the verb the bar chip ("⌄ 22") and search
