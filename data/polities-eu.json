@@ -126,7 +126,7 @@
 
   {"id":"polish-lithuanian-commonwealth","name":"Polish-Lithuanian Commonwealth","start":1569,"end":1795,"region":"EU",
    "weight":[[1569,5],[1618,6],[1700,4],[1795,2]],
-   "from":["kingdom-of-poland"],"to":["russian-empire","prussia","habsburg-monarchy"],
+   "from":["kingdom-of-poland","grand-duchy-of-lithuania"],"to":["russian-empire","prussia","habsburg-monarchy"],
    "note":"an elective monarchy and the largest state in 17th-century Europe, erased by three partitions"},
 
   {"id":"swedish-empire","name":"Swedish Empire","start":1611,"end":1721,"region":"EU",
@@ -312,5 +312,14 @@
   {"id":"ukraine","name":"Ukraine","start":1991,"end":2026,"region":"EU",
    "weight":[[1991,2],[2026,1]],
    "from":["soviet-union"],"to":[],
-   "note":"independent at the Soviet collapse in 1991, the largest country wholly in Europe"}
+   "note":"independent at the Soviet collapse in 1991, the largest country wholly in Europe"},
+  {"id":"grand-duchy-of-lithuania","name":"Grand Duchy of Lithuania","start":1236,"end":1795,"region":"EU",
+   "weight":[[1236,1],[1430,2],[1569,2],[1795,1]],
+   "from":[],"to":["polish-lithuanian-commonwealth"],
+   "note":"united under Mindaugas in the 1230s, the last pagan state in Europe; joined Poland at Lublin in 1569"},
+
+  {"id":"teutonic-order-state","name":"State of the Teutonic Order","start":1230,"end":1525,"region":"EU",
+   "weight":[[1230,1],[1400,2],[1525,1]],
+   "from":[],"to":[],
+   "note":"the crusading knights' state on the Baltic, conquered from the Prussians; secularised as Ducal Prussia in 1525"}
 ]}

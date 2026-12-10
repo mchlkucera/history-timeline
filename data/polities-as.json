@@ -256,7 +256,7 @@
 
   {"id":"ayutthaya-kingdom","name":"Ayutthaya Kingdom","start":1351,"end":1767,"region":"AS",
    "weight":[[1351,1],[1650,2],[1767,2]],
-   "from":[],"to":["rattanakosin-kingdom"],
+   "from":["sukhothai-kingdom"],"to":["rattanakosin-kingdom"],
    "note":"Siamese kingdom on the Chao Phraya, a great trading power until Burmese armies sacked its capital in 1767"},
 
   {"id":"rattanakosin-kingdom","name":"Rattanakosin Kingdom","start":1782,"end":1932,"region":"AS",
@@ -337,5 +337,15 @@
   {"id":"kazakhstan","name":"Kazakhstan","start":1991,"end":2026,"region":"AS",
    "weight":[[1991,2],[2026,1]],
    "from":["soviet-union"],"to":[],
-   "note":"the world's largest landlocked country, independent at the Soviet collapse in 1991"}
+   "note":"the world's largest landlocked country, independent at the Soviet collapse in 1991"},
+
+  {"id":"sukhothai-kingdom","name":"Sukhothai Kingdom","start":1238,"end":1438,"region":"AS",
+   "weight":[[1238,1],[1300,2],[1438,1]],
+   "from":[],"to":["ayutthaya-kingdom"],
+   "note":"the first Thai kingdom, great under Ram Khamhaeng around 1300; absorbed by Ayutthaya in 1438"},
+
+  {"id":"pagan-kingdom","name":"Pagan Kingdom","start":849,"end":1297,"region":"AS",
+   "weight":[[849,1],[1100,2],[1297,1]],
+   "from":[],"to":[],
+   "note":"the first state to unite the Irrawaddy valley, builder of thousands of temples; broke up after Mongol invasions"}
 ]}
