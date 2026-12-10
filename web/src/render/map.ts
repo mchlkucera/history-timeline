@@ -11,6 +11,7 @@ import {
   bindPinch, slopFor, armSafariGestureGuard, refuseSafariGestures,
 } from './gesture';
 import { SelCard } from './selcard';
+import { posOf } from './globe/eras';
 import { describe, featureLabel, interiorPoint, polityForFeature, registerSubject, territoryAt } from './subject';
 
 /* =============================================================================
@@ -183,6 +184,88 @@ const PALEO_NOTE: Record<number, string> = {
   1000: 'Rodinia is assembling as continents collide around North America. The reconstruction ends here.',
 };
 
+/**
+ * WHERE EACH AGE IS CENTRED. A reconstruction's longitudes are its own, and
+ * cut at ±180° Rodinia fell off the right edge as a row of islands. Each age is
+ * turned so the antimeridian runs down the widest stretch of open ocean
+ * (measured on the reconstructions, ±60° of latitude), with as few turns as
+ * that allows between neighbouring ages; from 300 Ma on the modern frame
+ * already does it.
+ */
+const PALEO_CENTRE: Record<number, number> = {
+  1000: 50, 900: 50, 800: 50, 750: 50, 700: 50, 650: 90, 600: 130, 540: 150,
+  500: -160, 460: -160, 420: 40, 380: 10, 340: 30,
+};
+const centreOf = (ma: number) => PALEO_CENTRE[ma] ?? 0;
+const wrap180 = (x: number) => ((x + 180) % 360 + 360) % 360 - 180;
+
+/**
+ * THE NAMES BEFORE HISTORY — a dozen a reader may have met, each placed per
+ * age in the reconstruction's own coordinates (lon, lat), on the ground (or
+ * the water) it names. Places were measured on the reconstructions: a land
+ * name on the interior of its landmass, an ocean name far from any coast.
+ * Only names whose landmass can be told apart without doubt are drawn; the
+ * rest stay off rather than guess. A click opens the short card below.
+ */
+interface DeepName { name: string; sea?: boolean; card: string; at: Record<number, [number, number]> }
+const DEEP_NAMES: DeepName[] = [
+  { name: 'Rodinia', card: 'A supercontinent that came together by about a billion years ago and began to break apart about 750 million years ago. Its exact shape is still debated; this is one reconstruction.',
+    at: { 1000: [126, -30], 900: [104, -44], 800: [130, -50], 750: [120, -42] } },
+  { name: 'Mirovia', sea: true, card: 'The world ocean that surrounded Rodinia.',
+    at: { 1000: [-100, 35], 900: [-80, 10], 800: [-80, 10], 750: [-80, 10] } },
+  { name: 'Gondwana', card: 'The great southern continent: South America, Africa, Arabia, Madagascar, India, Antarctica and Australia. Assembled by about 550 million years ago, it became the southern half of Pangaea and broke apart from about 180 million years ago.',
+    at: { 540: [88, -60], 500: [-152, -54], 460: [130, -62], 420: [124, -42], 380: [-88, -62], 340: [-50, -44], 175: [-14, -18], 150: [-16, -16], 120: [-14, -12] } },
+  { name: 'Laurentia', card: 'The ancient core of North America, with Greenland. Through the early Paleozoic it lay on the equator, ringed by warm shallow seas.',
+    at: { 540: [-166, -2], 500: [-150, 2], 460: [-132, -4] } },
+  { name: 'Baltica', card: 'The ancient core of northern Europe, from Scandinavia to the Urals. It drifted north from high southern latitudes and collided with Laurentia about 420 million years ago.',
+    at: { 500: [-28, -46], 460: [-44, -34] } },
+  { name: 'Siberia', card: 'A continent of its own through most of the Paleozoic, near the equator. It joined the other northern lands near the end of the Paleozoic.',
+    at: { 500: [-58, -12], 460: [-14, 0] } },
+  { name: 'Laurussia', card: 'North America and northern Europe, joined when Laurentia and Baltica collided about 420 million years ago and raised the Caledonian mountains.',
+    at: { 420: [-106, -20], 380: [-78, -22] } },
+  { name: 'Pangaea', card: 'Every major continent joined in one, from about 335 to 175 million years ago. Its break-up opened the Atlantic.',
+    at: { 300: [18, -36], 275: [22, -28], 250: [-22, -26], 225: [-16, -26], 200: [-12, -22] } },
+  { name: 'Panthalassa', sea: true, card: 'The single world ocean around Pangaea, ancestor of the Pacific.',
+    at: { 300: [-135, 0], 275: [-150, -5], 250: [-150, -5], 225: [-140, 0], 200: [-140, 0], 175: [-140, 0] } },
+  { name: 'Tethys Ocean', sea: true, card: 'The tropical ocean in the crook of Pangaea’s eastern side. As Africa and India moved north it closed; the Mediterranean is what is left of it.',
+    at: { 275: [144, -5], 250: [142, -3], 225: [77, -9], 200: [83, 7], 175: [90, 1], 150: [86, -14] } },
+  { name: 'Laurasia', card: 'The northern half of Pangaea once it split: North America, Europe and most of Asia.',
+    at: { 175: [50, 58], 150: [82, 54], 120: [92, 50] } },
+  { name: 'Atlantic Ocean', sea: true, card: 'Opened as Pangaea broke up, first between North America and Africa about 180 million years ago, then between South America and Africa. It is still widening by a few centimetres a year.',
+    at: { 66: [-35, 22], 50: [-38, 22], 35: [-40, 22], 20: [-42, 22], 10: [-42, 22] } },
+];
+
+/**
+ * ONE RAIL, TWO SCALES. On the Map the rail carries deep time too: a
+ * compressed stub at the left (DEEP_RAIL % of the width) from 1 billion years
+ * ago to 3000 BCE, then the shared history ruler (rail.ts) unchanged in the
+ * rest. The stub is the globe's own piecewise scale (eras.ts posOf) down to
+ * 10 Ma, then a short logarithmic tail to 3000 BCE so a moment between
+ * (1 Ma, 100 ka) still has a place and is never pinned to an edge.
+ */
+export const DEEP_RAIL = 26;
+const STUB_GEO = 0.84;                       // share of the stub the geological scale gets
+const P1000 = posOf(1000), P10 = posOf(10);
+const SEAM_MA = (YREF + 3000) / 1e6;         // 3000 BCE in Ma
+export function deepRailPos(ma: number): number {
+  const m = clamp(ma, SEAM_MA, 1000);
+  const f = m >= 10
+    ? (posOf(m) - P1000) / (P10 - P1000) * STUB_GEO
+    : STUB_GEO + (1 - STUB_GEO) * (Math.log10(10 / m) / Math.log10(10 / SEAM_MA));
+  return f * DEEP_RAIL;
+}
+export function mapRailPos(year: number, hist: (y: number) => number): number {
+  if (year >= -3000) return DEEP_RAIL + (100 - DEEP_RAIL) * hist(year) / 100;
+  return deepRailPos((YREF - year) / 1e6);
+}
+export function mapRailYear(pct: number, histInv: (p: number) => number): number {
+  if (pct >= DEEP_RAIL) return histInv((pct - DEEP_RAIL) / (100 - DEEP_RAIL) * 100);
+  // invert the stub by bisection — monotone, 40 halvings is far below a pixel
+  let lo = SEAM_MA, hi = 1000;
+  for (let i = 0; i < 40; i++) { const mid = Math.sqrt(lo * hi); if (deepRailPos(mid) > pct) lo = mid; else hi = mid; }
+  return maYear(Math.sqrt(lo * hi));
+}
+
 /** The reconstructions in hand, as one Path2D each in the deep world's units
  *  (1000 × 500, 90°N to 90°S), and the requests in flight. */
 const _paleoPath = new Map<number, Path2D>();
@@ -191,6 +274,7 @@ const _paleoReq = new Map<number, Promise<void>>();
  *  next paint or visit, never in a loop and never poisoned for the session. */
 const _paleoFail = new Map<number, number>();
 const PALEO_RETRY_MS = 10000;
+const FADE_MS = 280;
 const failedRecently = (ma: number) => { const t = _paleoFail.get(ma); return t !== undefined && performance.now() - t < PALEO_RETRY_MS; };
 const PALEO_W = 1000, PALEO_H = 500;
 
@@ -201,7 +285,7 @@ const PALEO_W = 1000, PALEO_H = 500;
  * travelled a full turn of longitude encircles a pole and is closed THROUGH it
  * (Gondwana sat on the South Pole). Coordinates are tenths of a degree.
  */
-function paleoPath(polys: number[][]): Path2D {
+function paleoPath(polys: number[][], rot: number): Path2D {
   const p = new Path2D();
   const X = (lon: number) => (lon + 180) / 360 * PALEO_W, Y = (lat: number) => (90 - lat) / 180 * PALEO_H;
   for (const flat of polys) {
@@ -211,12 +295,20 @@ function paleoPath(polys: number[][]): Path2D {
     for (let i = 0; i < n; i++) {
       const x = flat[2 * i] / 10;
       if (i) { const d = x - prev; if (d > 180) off -= 360; else if (d < -180) off += 360; }
-      prev = x; xs.push(x + off); ys.push(flat[2 * i + 1] / 10);
+      prev = x; xs.push(x + off - rot); ys.push(flat[2 * i + 1] / 10);
     }
+    // A RING THAT IS ALL POLE — a scrap of plate within a few degrees of 90° —
+    // projects to a hairline the whole width of the frame (the sliver along
+    // the top at 250 Ma). It is nothing a reader could see on a globe.
+    if (ys.every(v => Math.abs(v) >= 83)) continue;
     let close = flat[0] / 10 - prev; if (close > 180) close -= 360; else if (close < -180) close += 360;
     const end = xs[n - 1] + close;
     if (Math.abs(end - xs[0]) > 180) {
-      const pole = ys.reduce((s, v) => s + v, 0) / n < 0 ? -90 : 90;
+      // the pole it encircles is the one it comes NEAREST to — not the side
+      // its vertices average on: Gondwana's outline reaches far north of the
+      // equator, and closing it through 90°N drew land across the top edge
+      let yl = Infinity, yh = -Infinity; for (const v of ys) { if (v < yl) yl = v; if (v > yh) yh = v; }
+      const pole = 90 - yh < yl + 90 ? 90 : -90;
       xs.push(xs[n - 1], end, end, xs[0]); ys.push(pole, pole, pole, pole);
     }
     for (const x of xs) { if (x < lo) lo = x; if (x > hi) hi = x; }
@@ -246,7 +338,7 @@ function loadPaleo(ma: number, done: () => void): Promise<void> {
   const had = _paleoReq.get(ma); if (had) return had;
   const req = fetch(`/data/paleo/${ma}.json`)
     .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
-    .then((s: { polys: number[][] }) => { _paleoPath.set(ma, paleoPath(s.polys || [])); _paleoFail.delete(ma); })
+    .then((s: { polys: number[][] }) => { _paleoPath.set(ma, paleoPath(s.polys || [], centreOf(ma))); _paleoFail.delete(ma); })
     .catch(() => { _paleoFail.set(ma, performance.now()); _paleoReq.delete(ma); })
     .finally(done);
   _paleoReq.set(ma, req);
@@ -380,15 +472,24 @@ export const WorldMap = {
     let c: number[] | null = null;
     const d0 = cross ? this.size() : null;
     if (d0) c = this.screenToLonLat(d0.cw / 2, d0.ch / 2);
+    if (ix !== this.ix) this.closeEraCard();
+    if (cross) this.cv.style.cursor = '';
     this.ix = ix;
     if (cross && this.deep()) this.dropMapSelection();
     if (c) {
       const d = this.size();
       if (d) {
-        const lat = clamp(c[1], -90, 90);
-        this.tx = d.cw / 2 - this.px(c[0]) * this.k * d.s0;
-        this.ty = d.ch / 2 - this.py(lat) * this.k * d.s0;
-        this.fitPan(d);
+        // THE SAME SCALE ON BOTH SIDES. The deep world is taller, so its cover
+        // scale differs; a reader who has zoomed in keeps the zoom they had
+        // (k re-expressed against the new s0). At the default view the new
+        // default framing is the better picture, so k stays 1.
+        if (d0 && this.k > 1.001) {
+          this.k = clamp(this.k * d0.s0 / d.s0, this.kMin(), 9);
+          const lat = clamp(c[1], -90, 90);
+          this.tx = d.cw / 2 - this.px(c[0]) * this.k * d.s0;
+          this.ty = d.ch / 2 - this.py(lat) * this.k * d.s0;
+          this.fitPan(d);
+        } else { this.k = 1; this.fitPan(d, true); }
       }
     }
     this.prefetch();
@@ -429,6 +530,7 @@ export const WorldMap = {
   go(ix: number): boolean {
     ix = clamp(Math.round(ix), 0, MAP_STEPS.length - 1);
     if (ix === this.ix && TimeStore.year === this.year()) return false;
+    if (ix !== this.ix) this.snapFade();
     this.setIx(ix);
     TimeStore.set(this.year(), 'map');
     this.render();
@@ -466,9 +568,40 @@ export const WorldMap = {
     const cw = this.cv.clientWidth || this.cv.parentElement!.clientWidth; if (!cw) return null;
     const ch = this.availH(cw);
     const d = fitCanvas(this.cv, ch); if (!d) return null;
-    return { cw: d.cw, ch, ctx: d.ctx, s0: Math.max(d.cw / this.MW, ch / this.MH) };
+    // A PHONE SEES THE WHOLE PLANET BEFORE HISTORY. Covering a tall stage
+    // would show a third of Pangaea; the deep world is fitted to the width
+    // instead, with sea above and below.
+    const fitW = this.deep() && d.cw < 640 && ch > d.cw;
+    return { cw: d.cw, ch, ctx: d.ctx, s0: fitW ? d.cw / this.MW : Math.max(d.cw / this.MW, ch / this.MH) };
+  },
+  /**
+   * ONE MAP CHANGING, NOT A SLIDESHOW. Each step crossfades from the frame
+   * before it (FADE_MS): borders dissolve into bare land at the 3000 BCE seam,
+   * and before history one reconstruction dissolves into the next. No morph —
+   * the plates are not interpolated, only the pictures. A pan or a zoom ends
+   * the fade at once, since the old picture no longer lines up.
+   */
+  _fade: null as null | { img: HTMLCanvasElement; t0: number },
+  snapFade() {
+    const cv = this.cv;
+    if (!cv || !cv.width || !cv.clientWidth || matchMedia('(prefers-reduced-motion: reduce)').matches) { this._fade = null; return; }
+    const img = document.createElement('canvas'); img.width = cv.width; img.height = cv.height;
+    img.getContext('2d')!.drawImage(cv, 0, 0);
+    this._fade = { img, t0: performance.now() };
   },
   render() {
+    this.paint();
+    const f = this._fade; if (!f) return;
+    const cv = this.cv, ctx = cv.getContext('2d')!;
+    const t = (performance.now() - f.t0) / FADE_MS;
+    if (t >= 1 || f.img.width !== cv.width || f.img.height !== cv.height) { this._fade = null; return; }
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1 - t * t * (3 - 2 * t); ctx.drawImage(f.img, 0, 0);
+    ctx.restore();
+    if (!this._fadeRaf) this._fadeRaf = requestAnimationFrame(() => { this._fadeRaf = 0; if (this._fade) this.render(); });
+  },
+  _fadeRaf: 0,
+  paint() {
     // A HIDDEN VIEW MEASURES ZERO, and size() returns null for it — which makes
     // this line the one place in the app that knows the map is actually being
     // looked at. So the atlas is demanded HERE and nowhere else: boot()'s
@@ -607,15 +740,59 @@ export const WorldMap = {
       // between them — the globe's blur closes them; here a land-coloured
       // stroke of ~0.4° does (in world units, so it holds at every zoom),
       // narrow enough that every real seaway stays open.
-      ctx.lineWidth = Math.max(1.1, 1.2 / (this.k * s0)); ctx.strokeStyle = land; ctx.stroke(path);
+      // Wider since the review: at 1000–750 Ma the narrower stroke left Rodinia
+      // reading as an archipelago. ~0.7°, still short of any real seaway.
+      ctx.lineWidth = Math.max(2, 1.6 / (this.k * s0)); ctx.strokeStyle = land; ctx.stroke(path);
       ctx.restore();
+      if (have) this.deepLabels(ctx, ma, s0, T);
     }
     ctx.restore(); ctx.textAlign = 'left';
     this.readout();
-    const near = TimeStore.year !== y ? `Nearest snapshot to <b>${fmtMapYear(TimeStore.year)}</b> — ` : '';
+    // by STEP, not by year: a deep moment and its snapshot's year are never
+    // the same number to the year, and "Nearest snapshot to 250 million years
+    // ago — 250 million years ago" says nothing
+    const near = this.nearest(TimeStore.year) !== this.ix ? `Nearest snapshot to <b>${fmtMapYear(TimeStore.year)}</b> — ` : '';
     const tail = have ? '' : _paleoFail.has(ma) ? ' <b>This reconstruction could not be loaded.</b>' : ' Drawing the continents…';
     $('#capsule')!.innerHTML = `${near}<b>${fmtMapYear(y)}.</b> ${PALEO_NOTE[ma] || ''}${tail}`;
   },
+  /** The deep names on the last paint, with their boxes in world units. */
+  _deepLbl: [] as { n: DeepName; b: number[] }[],
+  deepLabels(ctx: CanvasRenderingContext2D, ma: number, s0: number, T: any) {
+    const scale = this.k * s0, rot = centreOf(ma);
+    const hits: { n: DeepName; b: number[] }[] = [];
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const n of DEEP_NAMES) {
+      const at = n.at[ma]; if (!at) continue;
+      const font = n.sea ? fontUI(11 / scale, 500) : fontUI(12.5 / scale, 650);
+      ctx.font = font;
+      const w = textW(ctx, n.name, font), hh = 8 / scale, m = w / 2 + 6 / scale;
+      // never half a name against the frame's edge (Panthalassa on a phone)
+      const x = clamp(this.px(wrap180(at[0] - rot)), m, this.MW - m), y = this.py(at[1]);
+      hits.push({ n, b: [x - w / 2 - 3 / scale, y - hh, x + w / 2 + 3 / scale, y + hh] });
+      ctx.lineWidth = 3 / scale; ctx.strokeStyle = n.sea ? T.sea : T.bg; ctx.globalAlpha = .6;
+      ctx.strokeText(n.name, x, y);
+      ctx.globalAlpha = n.sea ? .62 : .92; ctx.fillStyle = T.ink;
+      ctx.fillText(n.name, x, y);
+    }
+    ctx.globalAlpha = 1;
+    this._deepLbl = hits;
+  },
+  deepNameAt(sx: number, sy: number): DeepName | null {
+    if (!this.deep()) return null;
+    const dim = this.size(); if (!dim) return null;
+    const s = this.k * dim.s0, mx = (sx - this.tx) / s, my = (sy - this.ty) / s;
+    for (const h of this._deepLbl) if (mx >= h.b[0] && mx <= h.b[2] && my >= h.b[1] && my <= h.b[3]) return h.n;
+    return null;
+  },
+  /** THE ERA CARD: a deep name, opened. The tooltip's own box, pinned where
+   *  the click was until the next click or step — no polity card, because
+   *  there is no polity. */
+  _eraPinned: false,
+  openEraCard(n: DeepName, x: number, y: number) {
+    showTip(x, y, `<div class=t>${n.name}</div><div>${n.card}</div><div class=m>${fmtMapYear(this.year())} · reconstruction: Merdith et al. 2021</div>`);
+    this._eraPinned = true;
+  },
+  closeEraCard() { if (this._eraPinned) { this._eraPinned = false; hideTip(); } },
   /**
    * PLACE NAMES — and the four rules that stop 881 of them from becoming a
    * second kind of noise.
@@ -804,9 +981,9 @@ export const WorldMap = {
         this.zoomAt(sx, sy, Math.pow(1.01, -clamp(dy, -60, 60)));
         return;
       }
-      hideTip();
+      this.closeEraCard(); hideTip();
       if (Math.abs(dx) > Math.abs(dy)) {                 // sideways: pan
-        this.tx -= dx; this.clampPan(); this.render();
+        this.tx -= dx; this._fade = null; this.clampPan(); this.render();
         return;
       }
       if (!dy) return;
@@ -893,7 +1070,7 @@ export const WorldMap = {
         this.k = nk;
         // then carry the sheet with the midpoint, so the fingers HOLD the map
         this.tx += now.cx - prev.cx; this.ty += now.cy - prev.cy;
-        this.clampPan(); this.render();
+        this._fade = null; this.clampPan(); this.render();
       },
       onRebase: p => startDrag(p),
     });
@@ -910,10 +1087,18 @@ export const WorldMap = {
       if (drag) {
         const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
         if (Math.abs(dx) + Math.abs(dy) > slopFor(e)) drag.moved = true;
-        this.tx = drag.tx + dx; this.ty = drag.ty + dy; this.clampPan(); this.render();
+        this.tx = drag.tx + dx; this.ty = drag.ty + dy; this._fade = null; this.clampPan(); this.render();
       } else if (e.pointerType === 'mouse') {
         // hover is a mouse affordance; on touch the tap opens the card instead
-        if (this.deep()) { hideTip(); return; }          // nothing to name before history
+        if (this.deep()) {                               // before history: only the deep names
+          if (this._eraPinned) return;
+          const r0 = cv.getBoundingClientRect();
+          const dn = this.deepNameAt(e.clientX - r0.left, e.clientY - r0.top);
+          if (dn) showTip(e.clientX, e.clientY, `<div class=t>${dn.name}</div><div class=m>${fmtMapYear(this.year())} · click to read</div>`);
+          else hideTip();
+          cv.style.cursor = dn ? 'pointer' : '';
+          return;
+        }
         const r = cv.getBoundingClientRect();
         const [lon, lat] = this.screenToLonLat(e.clientX - r.left, e.clientY - r.top);
         // over a name, the tip names what a click will select: that name's country
@@ -961,7 +1146,9 @@ export const WorldMap = {
       const ev = { clientX: e.clientX, clientY: e.clientY };
       pend = { t: now, x: e.clientX, y: e.clientY, timer: window.setTimeout(() => { pend = null; this.clickAt(ev); }, DBL_MS) };
     });
-    cv.addEventListener('pointerleave', hideTip);
+    cv.addEventListener('pointerleave', () => { if (!this._eraPinned) hideTip(); });
+    // a pinned era card closes on the next press anywhere else
+    document.addEventListener('pointerdown', e => { if (this._eraPinned && e.target !== cv) this.closeEraCard(); }, true);
   },
   /** What a single click on the map selects — see the pointerup above. */
   clickAt(e: { clientX: number; clientY: number }) {
@@ -969,7 +1156,13 @@ export const WorldMap = {
     {
       // BEFORE HISTORY THERE IS NOTHING TO SELECT, so a click is open ocean:
       // it clears, by the same rule.
-      if (this.deep()) { SelCard.select(null, null); return; }
+      if (this.deep()) {
+        const r0 = cv.getBoundingClientRect();
+        const dn = this.deepNameAt(e.clientX - r0.left, e.clientY - r0.top);
+        this.closeEraCard();
+        if (dn) { this.openEraCard(dn, e.clientX, e.clientY); return; }
+        SelCard.select(null, null); return;
+      }
       const r = cv.getBoundingClientRect();
       let [lon, lat] = this.screenToLonLat(e.clientX - r.left, e.clientY - r.top);
       const inWorld = lon >= -180 && lon <= 180 && lat >= -60 && lat <= 85;
@@ -1034,7 +1227,7 @@ export const WorldMap = {
     const nk = clamp(this.k * f, this.kMin(), 9);
     if (nk === this.k) return;
     this.tx = sx - (sx - this.tx) * (nk / this.k); this.ty = sy - (sy - this.ty) * (nk / this.k);
-    this.k = nk; this.clampPan(); this.render();
+    this.k = nk; this._fade = null; this.clampPan(); this.render();
   },
   centrePan() { const d = this.size(); if (d) this.fitPan(d, true); },
   /** The scale at which the whole world fits: 1 under a square-ish stage, less
