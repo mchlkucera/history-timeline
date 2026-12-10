@@ -256,7 +256,7 @@ body:has(.tl-rail[data-fit~="f5"] .tl-search:focus-within) .tl-sugg {
 /* ── The anchored menu (TopMenu.tsx): app menu and modes menu ─────────────── */
 .tl-amenu.tl-menu {
   position: fixed;
-  z-index: var(--tl-z-pop);
+  z-index: var(--tl-z-menu);
   min-width: 0;
   padding: 4px;
   background: var(--tl-surface);
@@ -412,3 +412,15 @@ body:has(.tl-rail[data-fit~="f5"] .tl-search:focus-within) .tl-sugg {
   white-space: nowrap;
 }
 .tl-year__reset svg { width: 12px; height: 12px; }
+
+/* =============================================================================
+   AUDIT 10. 12. 2026 — focus (D21). The search field showed a red ring around
+   its grey border. The border becomes the ring: one neutral line and a soft
+   halo, never two lines.
+   ============================================================================= */
+.tl-rail .tl-field--cmdk:focus-within {
+  outline: none;
+  border-color: var(--tl-focus-ring);
+  background: var(--tl-surface);
+  box-shadow: 0 0 0 3px var(--tl-focus-soft);
+}

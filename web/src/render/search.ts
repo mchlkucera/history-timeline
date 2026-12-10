@@ -295,6 +295,27 @@ function hayOf(d: DirEntry): Haystack {
  * whatever the directory happens to iterate first. Ties break alphabetically so
  * the list is stable between keystrokes rather than shuffling under the cursor.
  */
+/* EVERY NAME A CARD SHOWS IS SEARCHABLE (audit, 10. 12. 2026). A map label can
+   resolve to a differently named record — the 323 BCE atlas draws "Carthaginian
+   Empire" and the card opens Phoenicia and Carthage — and "carthaginian" found
+   nothing. A polity's `match` table lists every label the maps draw for it, so
+   those labels are its aliases: matched like a name, shown under the record's
+   own name. Rebuilt whenever the polity list is replaced. */
+const ALIASES = new Map<string, Haystack[]>();
+/** Lab.tsx hands over polities.json once it lands (the same table subject.ts
+ *  resolves map labels with). */
+export function setSearchAliases(json: { polities?: { id: string; name: string; match?: Record<string, string[]> }[] } | null) {
+  ALIASES.clear();
+  for (const p of (json && json.polities) || []) {
+    if (!p || !p.match) continue;
+    const own = (p.name || '').toLowerCase();
+    const names = new Set<string>();
+    for (const list of Object.values(p.match)) for (const n of list || []) if (n && /\p{L}/u.test(n) && n.toLowerCase() !== own) names.add(n);
+    if (names.size) ALIASES.set('polity:' + p.id, [...names].map(name => ({ name })));
+  }
+}
+const aliasesOf = (id: string): Haystack[] => ALIASES.get(id) || [];
+
 export function searchCorpus(
   query: string, cap: number,
   /** The curated children of an id (pocket.ts owns them; search.ts cannot import
@@ -307,7 +328,8 @@ export function searchCorpus(
 
   const scored: { h: Hit; s: number; band: string | null; m: number }[] = [];
   for (const [id, d] of relDir) {
-    const s = queryMatch(hayOf(d), query);
+    let s = queryMatch(hayOf(d), query);
+    for (const a of aliasesOf(id)) { const sa = queryMatch(a, query); if (sa > s) s = sa; }
     if (!s) continue;
     const sub = describe(id);
     // A YEAR IS NOT ASKED OF THE MAP'S OWN RECORDS. Their ends are the atlas

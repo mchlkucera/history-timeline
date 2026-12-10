@@ -82,7 +82,11 @@
   --tl-accent-hover: var(--tl-rubric);
   --tl-accent-soft:  rgba(180, 56, 42, 0.12);
   --tl-accent-line:  rgba(180, 56, 42, 0.45);
-  --tl-focus-ring:   var(--tl-minium);
+  /* FOCUS IS NOT THE INDEX (audit D21, 10. 12. 2026). A minium ring read as an
+     error beside the needle, so keyboard focus is a neutral ink ring, and a
+     field swaps its border for it instead of stacking a second line. */
+  --tl-focus-ring:   var(--tl-ink-2);
+  --tl-focus-soft:   rgba(18, 24, 26, 0.10);
 
   /* Destructive is the same hue, distinguished by FORM: a bordered button
      with a word on it, never a bare mark. The atlas is read-only, so this
@@ -256,14 +260,21 @@
   --tl-ease:        cubic-bezier(.2, .7, .3, 1);
   --tl-ease-in:     cubic-bezier(.5, 0, .9, .4);
 
-  /* ── Layers ────────────────────────────────────────────────────────────── */
+  /* ── Layers — ONE SCALE (audit D3, 10. 12. 2026) ──────────────────────────
+     Bottom to top, and nothing paints between two steps by accident:
+       canvas 0 · index 5 · panels and Field notes 20 · rails 40 · sheets 50
+       · canvas tooltip 58 (under the card: a hover never covers a selection)
+       · the card 60 · menus and search results 65 · nothing above.
+     --tl-z-pop stays as the card's old name; new code says --tl-z-card. */
   --tl-z-canvas:   0;
   --tl-z-index:    5;
   --tl-z-panel:    20;
   --tl-z-rail:     40;
   --tl-z-sheet:    50;
+  --tl-z-tip:      58;
+  --tl-z-card:     60;
   --tl-z-pop:      60;
-  --tl-z-tip:      70;
+  --tl-z-menu:     65;
 }
 
 /* =============================================================================
@@ -305,6 +316,7 @@
 
     --tl-accent-soft:  rgba(228, 100, 75, 0.16);
     --tl-accent-line:  rgba(228, 100, 75, 0.46);
+    --tl-focus-soft:   rgba(222, 230, 228, 0.12);
 
 
     --tl-cat-power:    #7098DC;
@@ -365,6 +377,7 @@
 
   --tl-accent-soft:  rgba(228, 100, 75, 0.16);
   --tl-accent-line:  rgba(228, 100, 75, 0.46);
+  --tl-focus-soft:   rgba(222, 230, 228, 0.12);
 
 
   --tl-cat-power:    #7098DC;

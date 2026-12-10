@@ -23,7 +23,7 @@
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  catColor, clampDomain, fmtBig, fmtSpan, fmtY, initData, onAtlas, setGotoTab, setLanes, SelStore,
+  catColor, clampDomain, fmtBig, fmtSpan, fmtY, hideTip, initData, onAtlas, setGotoTab, setLanes, SelStore,
   TimeStore, tokens, warmAtlas, YMAX, YMIN, YREF,
   type Datasets,
 } from '@/render/shared';
@@ -42,7 +42,7 @@ import { Horizon } from '@/render/horizon';
 import { Pop, loadPopulation } from '@/render/population';
 import { buildGallery } from '@/render/gallery';
 import { Conn, initConn, loadRelations } from '@/render/connections';
-import { searchCorpus, searchLayers, queryMatch, yearOf, type Haystack, type Hit, type LayerHit } from '@/render/search';
+import { searchCorpus, searchLayers, queryMatch, setSearchAliases, yearOf, type Haystack, type Hit, type LayerHit } from '@/render/search';
 import { Layers, layerDef, lanesOf, pickLane, planReveal, reveal, type RevealPlan } from '@/render/layers';
 import { kidsOf } from '@/render/pocket';
 import { describe, perspectiveSpan, setPolityAliases, type Subject } from '@/render/subject';
@@ -1519,6 +1519,7 @@ export default function Lab() {
         initData(datasets);
         setLanes(lanes);                         // AFTER initData: lane members append to EVENTS pre-classified
         setPolityAliases(polities);
+        setSearchAliases(polities);
         boot();
         // THE TIME STATE, restored before the first paint. Both halves matter:
         // the window WITHOUT the moment would be undone the instant the tab
@@ -2259,9 +2260,13 @@ export default function Lab() {
   const LAYER_CAP = 4;
   const VIEW_CAP = 5;
   const [sRows, setSRows] = useState<SRow[]>([]);
+  /* RECENTS (audit D18): an empty ⌘K showed nothing. The last five things taken
+     from the list are kept by id and name, and rebuilt through buildRows so a
+     recent row is exactly the row the word would give. */
+  const [sRecent, setSRecent] = useState(false);
   const [sTotal, setSTotal] = useState(0);          // content matches BEYOND the cap
   const [sSel, setSSel] = useState(0);
-  const [sBox, setSBox] = useState<{ left: number; top: number; width: number } | null>(null);
+  const [sBox, setSBox] = useState<{ left: number; top: number; width: number; maxH: number } | null>(null);
   /* THE WORDS THE OPEN LIST IS ANSWERING. A list with rows explains itself; a
      list with NONE cannot, and "graz" used to close the dropdown, print
      nothing, and leave the board at 12% — indistinguishable from a hang. So the
@@ -2290,8 +2295,16 @@ export default function Lab() {
     // the layer popovers already do.
     // 380, not 320: one row now carries a name, its years and its place ("in
     // Music ▾"), and at 320 the name was the thing that gave way.
-    const w = Math.min(Math.max(fr.width, 380), innerWidth - 16);
-    setSBox({ left: Math.max(8, Math.min(fr.left, innerWidth - w - 8)), top: fr.bottom + 4, width: w });
+    // AUDIT D18 (10. 12. 2026): the list's RIGHT edge is the field's right edge
+    // (it was 110px off on both sides), and it may use all the free space
+    // below the field instead of a 46vh cap that cut rows in half.
+    const w = Math.min(Math.max(fr.width, 400), innerWidth - 16);
+    const top = fr.bottom + 6;
+    setSBox({
+      left: Math.round(Math.max(8, Math.min(fr.right - w, innerWidth - w - 8))),
+      top: Math.round(top), width: Math.round(w),
+      maxH: Math.max(160, Math.round(innerHeight - top - 12)),
+    });
   }, []);
 
   const closeSearch = useCallback(() => { setSRows([]); setSTotal(0); setSSel(0); setSQ(''); setSCtx(-1); }, [setSRows, setSTotal, setSSel, setSQ]);
@@ -2959,6 +2972,13 @@ export default function Lab() {
   }, [closeSearch]);
   const takeRow = useCallback((r: SRow) => {
     if (r.k === 'c' && r.to === null) return;            // the door is bolted here too
+    if (r.k === 'c') {
+      try {
+        const prev = JSON.parse(localStorage.getItem('tl-recent') || '[]') as [string, string][];
+        const next = [[r.h.id, r.h.name] as [string, string], ...prev.filter(([id]) => id !== r.h.id)].slice(0, 5);
+        localStorage.setItem('tl-recent', JSON.stringify(next));
+      } catch { /* private mode: no recents */ }
+    }
     leaveField();
 
     if (r.k === 'v') { go(r.v); return; }
@@ -3062,7 +3082,16 @@ export default function Lab() {
     const onInput = () => {
       const q = box.value.trim();
       setHasQ(!!box.value);
-      const { rows, total } = buildRows(box.value);
+      let { rows, total } = buildRows(box.value);
+      const recent = !q;
+      if (recent) {
+        let saved: [string, string][] = [];
+        try { saved = JSON.parse(localStorage.getItem('tl-recent') || '[]'); } catch { /* none */ }
+        rows = saved.map(([id, name]) => buildRows(name).rows.find(x => x.k === 'c' && x.h.id === id))
+          .filter((x): x is SRow => !!x);
+        total = 0;
+      }
+      setSRecent(recent);
       setSRows(rows); setSTotal(total); setSSel(firstSel(rows)); setSCtx(-1);
       setSQ(q);
       // Two characters is where a query begins — under that there is nothing to
@@ -3079,7 +3108,10 @@ export default function Lab() {
          field (clearSearch blanks the input), only the dim goes. This runs
          after timeline.ts's own listener on the same event — it is bound at
          boot, this one on ready — so it has the last word. */
-      if (!rows.some(r => r.k === 'c')) TL.setQuery('');
+      /* AND A DIM WITH NOTHING LIT IS THE SAME LIE (audit D18): "mozart" with
+         his lane hidden dimmed the whole board and lit nothing. Dim only when
+         something matched is drawn here; the row says where the rest is. */
+      if (recent || !rows.some(r => r.k === 'c' && r.p.need === 'ready')) TL.setQuery('');
     };
     const onKey = (ev: KeyboardEvent) => {
       const k = ev.key;
@@ -3355,6 +3387,14 @@ export default function Lab() {
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
   });
+
+  /* A PRESS HIDES THE CANVAS TOOLTIP (audit D3): after a click on the map,
+     "Hausa States · click to select" stayed over the card it had opened. */
+  useEffect(() => {
+    const h = () => hideTip();
+    addEventListener('pointerdown', h, true);
+    return () => removeEventListener('pointerdown', h, true);
+  }, []);
 
   // ── derived flags ─────────────────────────────────────────────────────────
   const railOn = meta.rail !== 'off';
@@ -4815,17 +4855,23 @@ export default function Lab() {
              it is a message, and a status is what a screen reader should be
              told it just heard. */
           role={sRows.length ? 'listbox' : 'status'}
-          style={{ left: sBox.left, top: sBox.top, width: sBox.width }}>
+          style={{ left: sBox.left, top: sBox.top, width: sBox.width, maxHeight: sBox.maxH }}>
           {/* NOTHING IS AN ANSWER. One quiet line, in the reader's own words,
               instead of a dropdown that vanishes and a board that dims. */}
-          {!sRows.length && <div className="tl-sugg__miss">nothing for “{sQ}”</div>}
+          {!sRows.length && (
+            <div className="tl-sugg__miss">
+              No results for “{sQ}”
+              <small>Try a person, a place, an empire or a year</small>
+            </div>
+          )}
           {sRows.map((r, i) => {
             // A header wherever the KIND changes: the three groups are
             // contiguous by construction, so this needs no grouping pass — it
             // just notices the seam.
-            const head = i === 0 || sRows[i - 1].k !== r.k
-              ? (r.k === 'c' ? 'In history' : r.k === 'l' ? 'Lanes' : 'Views')
-              : null;
+            const head = sRecent ? (i === 0 ? 'Recent' : null)
+              : i === 0 || sRows[i - 1].k !== r.k
+                ? (r.k === 'c' ? 'In history' : r.k === 'l' ? 'Lanes' : 'Views')
+                : null;
             const sel = i === sSel;
             const key = r.k === 'c' ? r.h.id : r.k === 'l' ? 'l:' + r.l.id : 'v:' + r.v;
             return (
@@ -4842,7 +4888,9 @@ export default function Lab() {
                   // line of chips under it — only that row, so the list stays
                   // one row per thing. The lane after the years and the second
                   // line would say what the ticked chip says, so they step aside.
-                  const ctx = sel && selCtx.length > 1 ? selCtx : null;
+                  // the selected row always carries its chip row (D18: a
+                  // fixed height, so the list never jumps under the arrows)
+                  const ctx = sel && selCtx.length > 0 ? selCtx : null;
                   const note = ctx ? null : needLine(r, view);
                   const yrs = r.h.end > r.h.start ? `${fmtBig(r.h.start)}–${fmtY(r.h.end)}` : fmtBig(r.h.start);
                   return (
@@ -4850,7 +4898,7 @@ export default function Lab() {
                     <button id={`searchRow-${i}`} className="tl-sugg__row" role="option" aria-selected={sel} data-sel={String(sel)}
                       /* The row SAYS its places: where Enter lands, and what
                          ← → reach. */
-                      aria-label={ctx ? `${r.h.name}, ${yrs}, ${ctx[0].label.toLowerCase()}. Left and right arrows: ${ctx.slice(1).map(c => c.label.toLowerCase() + (c.meta ? ', ' + c.meta : '')).join('; ')}.` : undefined}
+                      aria-label={ctx && ctx.length > 1 ? `${r.h.name}, ${yrs}, ${ctx[0].label.toLowerCase()}. Left and right arrows: ${ctx.slice(1).map(c => c.label.toLowerCase() + (c.meta ? ', ' + c.meta : '')).join('; ')}.` : undefined}
                       /* THE STYLING FOLLOWS THE LANDING, NOT THE TIMELINE'S
                          PLAN. `p.need === 'never'` only ever meant "no layer on
                          the timeline draws this", and on the Beliefs view — the
@@ -4869,7 +4917,7 @@ export default function Lab() {
                       <i className="tl-sugg__dot" style={{ background: catColor(r.h.cat, tokens()) }} aria-hidden="true" />
                       <span className="tl-sugg__name">{r.h.name}</span>
                       <span className="tl-sugg__meta">
-                        {yrs}{!ctx && r.h.lane ? ` · ${r.h.lane}` : ''}
+                        {yrs}{r.h.lane ? ` · ${r.h.lane}` : ''}
                       </span>
                       {note && <span className="tl-sugg__need">{note}</span>}
                     </button>
@@ -4882,18 +4930,17 @@ export default function Lab() {
                             aria-selected={j === Math.max(sCtx, 0)} data-sel={String(j === sCtx)}
                             data-default={j === 0 ? 'true' : undefined}
                             aria-label={c.label + (c.meta ? `, ${c.meta}` : '') + (j === 0 ? ', default' : '')}
-                            title={c.expand ? 'Land it with its contents open under it, on its own row' : undefined}
+                            title={c.expand ? 'Land it with its contents open under it, on its own row'
+                              : j === 0 ? 'Enter lands it here' : undefined}
                             onMouseDown={e => e.preventDefault()}
                             onMouseEnter={() => setSCtx(j === 0 ? -1 : j)}
                             onClick={() => takeCtx(c)}>
-                            {j === 0 && (
-                              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2l2 2 4-4.4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                            )}
                             {c.expand && (
                               <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 3h7M3.5 6.5l2.5 2.5 2.5-2.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
                             )}
                             <span>{c.label}</span>
                             {c.meta && <span className="tl-sugg__chip-n">{c.meta}</span>}
+                            {j === 0 && <span className="tl-sugg__enter" aria-hidden="true">↵</span>}
                           </button>
                         ))}
                       </div>
