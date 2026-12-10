@@ -3,7 +3,7 @@
 // Ported from prototypes/partB.html. Ribbons() is shared with ⑥a braid.ts, exactly as in
 // the original. Only change: `cv` is resolved in init().
 import {
-  $, POLITIES, SelStore, clamp, fitCanvas, fmtY, fontMono, fontUI, hideTip, mix, reduceMotion, repaintOnFonts,
+  $, POLITIES, SelStore, clamp, fitCanvas, fmtRange, fmtYear, fontUI, hideTip, mix, reduceMotion, repaintOnFonts,
   showTip, TimeStore, contrast, tokens, yearPill, type Tokens,
 } from './shared';
 import { SelCard } from './selcard';
@@ -466,6 +466,27 @@ export function Ribbons(cfg: RibbonCfg) {
         ctx.fillStyle = col; const hex = String(ctx.fillStyle);
         return alpha >= 0.995 ? hex : mix(ground, hex, alpha);
       };
+      /* THE AXIS, FROM MEASURED WIDTHS (audit N4). The step used to be "about six ticks
+         across", whatever the canvas, so at 390 "2000 BCE 1500 BCE 1000 BCE" ran into one
+         another. Now each candidate step's labels are measured in the axis font and the
+         finest step whose widest label still leaves 16px to its neighbour wins. Sans 12,
+         one year format (fmtYear's axis form), 8px clear of the plate's edges. The grid
+         lines go down BEFORE the ribbons: drawn over them they read as seams. */
+      const span = this.d1 - this.d0;
+      ctx.font = fontUI(12);
+      let ticks: { y: number; text: string; w: number }[] = [];
+      for (const st of [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2000, 5000]) {
+        const ts: { y: number; text: string; w: number }[] = [];
+        for (let y = Math.ceil(this.d0 / st) * st; y <= this.d1 && ts.length < 60; y += st) {
+          // the zero tick is written "1 CE", as the rail writes it: there is no year 0
+          const text = fmtYear(y === 0 ? 1 : y, 'axis'); ts.push({ y, text, w: ctx.measureText(text).width });
+        }
+        ticks = ts;
+        if (ts.length < 60 && st / span * Wp >= Math.max(0, ...ts.map(t => t.w)) + 16) break;
+      }
+      ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.beginPath();
+      for (const t of ticks) { const x = X(t.y); ctx.moveTo(x, TOP - 6); ctx.lineTo(x, BOT + 4); }
+      ctx.globalAlpha = .3; ctx.stroke(); ctx.globalAlpha = 1;
       const outlines: (() => void)[] = [];
       ctx.lineJoin = 'round';
       for (const [id, a] of this.lay.paths) {
@@ -541,20 +562,10 @@ export function Ribbons(cfg: RibbonCfg) {
         }
       }
       ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.lineWidth = 1;
-      // axis
-      ctx.strokeStyle = T.line; ctx.font = fontMono(11); ctx.fillStyle = T.ink2; ctx.textAlign = 'center';   // years are measurements
-      const span = this.d1 - this.d0;
-      const steps = [2000, 1000, 500, 250, 100, 50, 25, 10, 5];
-      const step = steps.find(s => span / s >= 6) || 5;
-      ctx.beginPath();
-      for (let y = Math.ceil(this.d0 / step) * step; y <= this.d1; y += step) {
-        const x = X(y); ctx.moveTo(x, TOP - 6); ctx.lineTo(x, BOT + 4);
-        // the tick keeps its exact x; only the centred label is nudged in, because a
-        // first or last tick landing on the inset used to render as "00 BCE"
-        const hw = ctx.measureText(fmtY(y)).width / 2;
-        ctx.fillText(fmtY(y), clamp(x, hw + 3, cw - hw - 3), BOT + 20);
-      }
-      ctx.globalAlpha = .3; ctx.stroke(); ctx.globalAlpha = 1; ctx.textAlign = 'left';
+      // axis years, under the plate (the grid lines were drawn before the ribbons)
+      ctx.font = fontUI(12); ctx.fillStyle = T.ink2; ctx.textAlign = 'center';
+      for (const t of ticks) ctx.fillText(t.text, clamp(X(t.y), t.w / 2 + 8, cw - t.w / 2 - 8), BOT + 20);
+      ctx.textAlign = 'left';
 
       // ---- ribbon names, in one pass, on top of everything they name ----
       // Ribbons are filled in lineage order, so a name painted the instant its own ribbon
@@ -589,7 +600,7 @@ export function Ribbons(cfg: RibbonCfg) {
         const yr = this.d0 + (this.hoverX - G) / Wp * span;
         ctx.strokeStyle = T.accent; ctx.globalAlpha = .5; ctx.beginPath();
         ctx.moveTo(this.hoverX, TOP - 6); ctx.lineTo(this.hoverX, BOT + 2); ctx.stroke(); ctx.globalAlpha = 1;
-        yearPill(ctx, T, this.hoverX, 2, fmtY(yr));
+        yearPill(ctx, T, this.hoverX, 2, fmtYear(yr));
       }
       if (cfg.onRender) cfg.onRender(this);
     },
@@ -612,7 +623,7 @@ export function Ribbons(cfg: RibbonCfg) {
       const p = b.p;
       const par = (this.lay.pars.get(p.id) || []).map((i: string) => this.lay.set.get(i).name);
       const kid = (this.lay.kids.get(p.id) || []).map((i: string) => this.lay.set.get(i).name);
-      return `<div class=t>${p.name}</div><div class=m>${fmtY(p.start)} – ${fmtY(p.end)}${p.region ? ' · ' + p.region : ''}</div>` +
+      return `<div class=t>${p.name}</div><div class=m>${fmtRange(p.start, p.end)}${p.region ? ' · ' + (REGIONNAMES[p.region] || p.region) : ''}</div>` +
         (p.note ? `<div class=m>${p.note}</div>` : '') +
         (par.length ? `<div class=m>← from ${par.join(', ')}</div>` : '') +
         (kid.length ? `<div class=m>→ becomes ${kid.join(', ')}</div>` : '');
@@ -777,7 +788,7 @@ export function Ribbons(cfg: RibbonCfg) {
         const b = document.createElement('button');
         b.type = 'button'; b.dataset.id = id;
         const here = L.paths.has(id);
-        b.title = `${p.name} · ${fmtY(p.start)} – ${fmtY(p.end)}` + (role === 'sel'
+        b.title = `${p.name} · ${fmtRange(p.start, p.end)}` + (role === 'sel'
           ? ' — selected'
           : (here ? ' — click to select it and read its lineage' : ' — off this window; click to pan there and select it'));
         if (role === 'sel') b.setAttribute('aria-current', 'true');
