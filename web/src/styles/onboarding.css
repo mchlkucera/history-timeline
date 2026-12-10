@@ -70,23 +70,33 @@
    the top edge of the year rail like a tab; the board above it stays visible
    and live. Each tile's sentence is its tooltip. On a phone the tiles fold
    2×2 beside the button, under 90px. */
+/* AUDIT D26 (10. 12. 2026): as a tab on the rail's top edge it covered bars
+   and labels at the foot of the board, and its square bottom corners read as
+   a mistake. It now lies INSIDE the year rail's height — a whole panel, all
+   four corners round — and the board above it stays uncovered. It sits
+   outside the stage (which clips) and above the rail on the layer scale. */
 .tl-ob {
   position: absolute;
   left: 50%;
-  bottom: 0;
+  bottom: calc((var(--tl-rail-time) - 48px) / 2);
   translate: -50% 0;
-  z-index: calc(var(--tl-z-pop) + 1);
+  z-index: var(--tl-z-sheet);
   display: flex;
   align-items: center;
   gap: var(--tl-space-3);
   max-width: calc(100% - var(--tl-space-6));
-  height: 44px;
+  height: 48px;
   padding: 0 var(--tl-space-3) 0 var(--tl-space-2);
   background: var(--tl-surface);
-  border: var(--tl-hairline);
-  border-bottom: 0;
-  border-radius: var(--tl-radius-panel) var(--tl-radius-panel) 0 0;
-  box-shadow: 0 -2px 10px rgba(0, 0, 0, .06);
+  border: var(--tl-border) solid var(--tl-rule);
+  border-radius: var(--tl-radius-panel);
+  box-shadow: var(--tl-shadow-pop);
+}
+.tl-app[data-rail="off"] .tl-ob { bottom: var(--tl-space-4); }
+/* between phone and wide, centred it would cover the rail's year readout:
+   it keeps to the right of it instead */
+@media (min-width: 760px) and (max-width: 1100px) {
+  .tl-ob { left: auto; right: var(--tl-space-4); translate: none; }
 }
 .tl-ob__moves {
   display: flex;
@@ -102,7 +112,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
+  height: 40px;
   padding: 0 10px 0 4px;
   border-radius: var(--tl-radius-control);
   font-size: var(--tl-text-body);
@@ -114,12 +124,30 @@
 }
 .tl-ob__moves li:hover { background: var(--tl-hover); }
 .tl-ob__moves .tl-ob-glyph { width: 28px; height: 18px; color: var(--tl-ink-2); }
+.tl-ob__txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .tl-ob__verb { display: inline-flex; align-items: center; gap: 4px; }
+.tl-ob__short {
+  font-size: var(--tl-text-meta);
+  font-weight: var(--tl-w-regular);
+  color: var(--tl-ink-3);
+}
 .tl-ob__verb .tl-kbd { font-size: var(--tl-text-meta); }
 .tl-ob__go { flex: none; height: var(--tl-ctl); padding: 0 12px; font-size: var(--tl-text-body); }
 
 /* Pointer-specific copy. */
 .tl-ob-coarse { display: none; }
+
+/* A notes body that scrolls says so (audit D11: bodies clipped without a
+   fade). The two covers scroll with the text, the two shades stay put, so a
+   shade shows only where there is more to read. */
+#fieldNotes .tl-pop__bd {
+  background:
+    linear-gradient(var(--tl-surface) 30%, transparent) center top / 100% 20px no-repeat local,
+    linear-gradient(transparent, var(--tl-surface) 70%) center bottom / 100% 20px no-repeat local,
+    linear-gradient(var(--tl-focus-soft), transparent) center top / 100% 10px no-repeat scroll,
+    linear-gradient(transparent, var(--tl-focus-soft)) center bottom / 100% 10px no-repeat scroll;
+  background-color: var(--tl-surface);
+}
 @media (pointer: coarse) {
   .tl-ob-fine { display: none; }
   .tl-ob-coarse { display: inline; }
@@ -160,20 +188,24 @@
 }
 
 /* ── Phone: 2×2 tiles beside the button ─────────────────────────────────── */
+/* It is taller than the rail here, so it rests on the screen's floor over
+   the rail and rises into the board as little as two rows allow. */
 @media (max-width: 759px) {
   .tl-ob {
     left: var(--tl-space-3);
     right: var(--tl-space-3);
+    bottom: var(--tl-space-3);
     translate: none;
     max-width: none;
     height: auto;
-    padding: var(--tl-space-3);
+    padding: var(--tl-space-2) var(--tl-space-3) var(--tl-space-2) var(--tl-space-2);
   }
   .tl-ob__moves {
     flex: 1;
     display: grid;
     grid-template-columns: 1fr 1fr;
   }
-  .tl-ob__moves li { height: 36px; }
+  .tl-ob__moves li { height: 40px; padding-right: 4px; }
+  .tl-ob__moves .tl-ob-glyph { width: 24px; }
   .tl-ob__go { height: 36px; }
 }

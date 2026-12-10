@@ -1376,6 +1376,11 @@ export default function Lab() {
      one panel, on the view you stopped at. */
   useEffect(() => {
     if (!ready || seen.current.has(view)) return;
+    /* ONCE PER APP, AND NEVER ON A PHONE (audit D11/N7, 10. 12. 2026). Opening
+       on the first visit to every view and mode covered 55–95% of a phone and
+       the top-right of a desktop each time. The first one is the lesson that
+       "?" holds these; after that the dot on "?" says a view has notes. */
+    if (seen.current.size > 0 || matchMedia('(max-width: 759px)').matches) return;
     const t = setTimeout(() => {
       // …and the WELCOME is a fourth: on the very first visit it replaces the
       // landing view's notes, which stay unread (the dot on "?") rather than
@@ -4582,9 +4587,6 @@ export default function Lab() {
                 with them. */}
           </aside>
 
-          {/* ══ THE WELCOME — first visit only; see Onboarding.tsx ══════════ */}
-          <Welcome state={welcome} onClose={closeWelcome} />
-
           {/* ══ THE NOTICE ═══════════════════════════════════════════════════
               What going to a subject had to change about the board, or why it
               could change nothing. One line, one action, and it lives at the
@@ -4604,6 +4606,10 @@ export default function Lab() {
             </div>
           )}
         </main>
+
+        {/* ══ THE WELCOME — first visit only; see Onboarding.tsx. Outside the
+            stage (which clips) so it can lie in the year rail (audit D26). ══ */}
+        <Welcome state={welcome} onClose={closeWelcome} />
 
         {/* ══ TIME RAIL ════════════════════════════════════════════════════
             Shared chrome, but "time" means three things across ten views, so
