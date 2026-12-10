@@ -66,7 +66,10 @@ export const GLYPH: Record<string, string> = {
 };
 
 const BY_CAT: Record<string, string> = {
-  power: 'polity', war: 'war', belief: 'belief', sci: 'tech', art: 'culture',
+  // A crown is a STATE's mark, not a political event's: "Mandela elected
+  // president" showed one (audit D15, 10. 12. 2026). glyphKey gives polities
+  // the crown by type; a power EVENT is an event.
+  power: 'event', war: 'war', belief: 'belief', sci: 'tech', art: 'culture',
   nature: 'nature', society: 'society', reach: 'reach',
 };
 
