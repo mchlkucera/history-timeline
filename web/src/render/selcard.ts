@@ -133,7 +133,7 @@
    views — so there is no cycle back through timeline.ts, map.ts or cube.ts.
    ============================================================================= */
 
-import { $, BELIEFS, CATBY, POLITIES, SelStore, TimeStore, YEARS, atlasState, fmtBig, fmtY } from './shared';
+import { $, BELIEFS, CATBY, POLITIES, SelStore, TimeStore, YEARS, atlasState, fmtBig, fmtRange, fmtY, fmtYear } from './shared';
 import { esc, relDir } from './relations';
 import {
   bandLabel, catLabel, describe, perspectiveSpan, relCount, territoryAt,
@@ -226,11 +226,6 @@ function firstMapYear(polity: string | null): number | null {
 }
 
 /** Everything the card can do, injected by Lab.tsx at boot. */
-/** "30 CE", "44 BCE", "1905" — the era is named while a year could be read either way. */
-function eraYear(y: number): string {
-  const t = fmtY(y);
-  return y >= 1 && y < 1000 && !/[a-z]/i.test(t) ? `${t} CE` : t;
-}
 /** 14px icons for the "Open in …" actions — one stroke, one weight. */
 const VIEW_ICON: Record<string, string> = {
   persp: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h7M5 8h8.5M3.5 11.5h6"/></svg>',
@@ -777,7 +772,7 @@ export const SelCard = {
   /** "1783", or "1776 (nearest snapshot 1783)" — the map draws one of eighteen. */
   whenOnMap(): string {
     const y = TimeStore.year, snap = this.snapYear();
-    return snap === y ? fmtY(y) : `${fmtY(y)} (nearest snapshot ${fmtY(snap)})`;
+    return snap === y ? fmtYear(y) : `${fmtYear(y)} (nearest snapshot ${fmtYear(snap)})`;
   },
 
   /**
@@ -847,13 +842,18 @@ export const SelCard = {
     // THE NAME YOU CLICKED. A map label that resolves to a differently named
     // record keeps its own name as the title and says, in one quiet line, what
     // it is shown as ("Sweden" at 1715: "as the Swedish Empire, 1611–1721").
+    // AUDIT N21 · ONE NAME EVERYWHERE: the record's, as the lane, the bar and
+    // search say it. A map label that differs ("France" for the Kingdom of
+    // France) is a quiet meta line, not the title.
     const shownAs = this.shownAs(s);
-    const title = shownAs ? shownAs.label : s.name;
+    const title = s.name;
     el.setAttribute('aria-label', title);
 
     // A record derived from the map's names knows only which maps draw it — so
     // that is what it says, instead of a founding date it does not have.
-    const dates = s.onMaps ?? (s.end > s.start ? `${fmtBig(s.start)} – ${fmtY(s.end)}` : fmtBig(s.start));
+    // one formatter (shared.ts): "27 BCE – 395", and an end at today reads
+    // "– today" ("Ukraine 1991 – today", audit D16)
+    const dates = s.onMaps ?? fmtRange(s.start, Math.max(s.start, s.end));
     const band = bandLabel(s);
     const folded = foldedInto(s.id);
     const rels = topRelations(s.id, 99);
@@ -898,7 +898,7 @@ export const SelCard = {
       (present ? `<div class="tl-selcard__present">${esc(present)}</div>` : '') +
       // A founding or dissolution event fold.ts swallowed into this spread.
       folded.map(f => `<div class="tl-selcard__present" data-fold="">${esc(roleWord(FOLD[f].role))}: ` +
-        `${esc(f)}, <time>${esc(fmtY(foldYear(f)))}</time></div>`).join('');
+        `${esc(f)}, <time>${esc(fmtYear(foldYear(f)))}</time></div>`).join('');
     let html =
       `<div class="tl-selcard__grip" aria-hidden="true" title="Drag to move"></div>` +
       `<div class="tl-selcard__head">` +
@@ -977,7 +977,7 @@ export const SelCard = {
         `<ul class="tl-selcard__rellist">`;
       for (const r of shown) {
         const d = relDir.get(r.id);
-        const when = d && Number.isFinite(d.start) ? eraYear(d.start) : '';
+        const when = d && Number.isFinite(d.start) ? fmtYear(d.start) : '';
         html += `<li><button type="button" class="tl-selcard__rel" data-goid="${attr(r.id)}">` +
           `<span class="tl-selcard__rel-n">${esc(r.name)}</span>` +
           (when ? `<span class="tl-selcard__rel-k">${esc(when)}</span>` : '') +
@@ -1088,7 +1088,7 @@ export const SelCard = {
         act: 'persp', label: 'Timeline',
         title: deep
           ? `Frame the timeline on the ${a1 - a0} years around it`
-          : `Frame the timeline on ${fmtY(a0)} – ${fmtY(a1)} — what else was going on`,
+          : `Frame the timeline on ${fmtRange(a0, a1, { ongoing: false })} — what else was going on`,
       });
     }
 
@@ -1144,7 +1144,7 @@ export const SelCard = {
             ? `The atlas could not be loaded — the map is unavailable`
             : shown
               ? 'Highlight its territory on the map, at the year you are already on'
-              : `Not drawn at ${this.whenOnMap()} — go to ${fmtY(first as number)}, where its borders first appear`,
+              : `Not drawn at ${this.whenOnMap()} — go to ${fmtYear(first as number)}, where its borders first appear`,
           off: down,
         });
       }
@@ -1256,7 +1256,7 @@ export const SelCard = {
     if (!mp && !s.polity && !s.minimal && Number.isFinite(yr)) {
       // No territory of its own: the map can still show the world it happened
       // in — the snapshot nearest its year.
-      mp = { act: 'map', label: 'Map', title: `See the world's borders nearest ${fmtY(yr)}` };
+      mp = { act: 'map', label: 'Map', title: `See the world's borders nearest ${fmtYear(yr)}` };
       mp.current = this.view === 'map';
     }
     if (!mp) mp = { act: 'map', label: 'Map', title: s.minimal ? 'You are looking at it on the map' : 'Not drawn on any of our maps', off: true, current: s.minimal && this.view === 'map' };
@@ -1322,7 +1322,7 @@ export const SelCard = {
    */
   /** The title this selection wears on every surface (card, map's Reading line). */
   titleFor(s: Subject): string {
-    return this.shownAs(s)?.label ?? s.name;
+    return s.name;
   },
 
   shownAs(s: Subject): { label: string; line: string } | null {
@@ -1333,8 +1333,8 @@ export const SelCard = {
     const label = m ? `${m[2]} ${m[1]}` : raw;
     const k = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     if (!k(label) || k(label) === k(s.name)) return null;
-    // Its dates are the record's, already on the dates line — so only the name.
-    return { label, line: `Shown as ${theFor(s.name)}${s.name}` };
+    // The title is the record's name (N21); the label the map drew is the aside.
+    return { label, line: `On the map as ${label}` };
   },
 
   presence(s: Subject): string | null {
