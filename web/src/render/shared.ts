@@ -431,7 +431,7 @@ if (Math.abs(tv(YMIN) + 151448.14) > 0.5 || tv(YMAX) !== 74) {
    going in is the v-span coming out. At the absolute maximum zoom-out the v-span
    IS VFULL and the YMIN clamp binds first, so the whole of time still fills the
    canvas edge to edge — there is nothing to scroll to out there anyway. */
-export const OVER = 0.15;
+export const OVER = 0.06; // audit N6/D16: ~75px of label room past today, not centuries of empty future
 /** The clamp itself, in v-space — every pan and zoom path in the app routes here. */
 export function clampV(v0: number, v1: number): [number, number] {
   const hi = OVER * Math.max(v1 - v0, 1e-6), lo = tv(YMIN);
