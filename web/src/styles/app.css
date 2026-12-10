@@ -139,16 +139,15 @@
   cursor: grab;
 }
 .tl-lname--group {
-  font-size: var(--tl-text-2xs);
+  /* sentence case, weight for hierarchy — no letter-spaced caps (round 2) */
+  font-size: var(--tl-text-sm);
   font-weight: var(--tl-w-semi);
-  letter-spacing: var(--tl-track-caps);
-  text-transform: uppercase;
-  color: var(--tl-ink-2);
+  color: var(--tl-ink);
 }
 .tl-lcnt {
   flex: none;
-  font-family: var(--tl-font-mono);          /* a count is a measurement */
-  font-size: var(--tl-text-2xs);
+  font-family: var(--tl-font-ui);            /* one family; the digits align by tabular-nums */
+  font-size: var(--tl-text-xs);
   font-variant-numeric: tabular-nums;
   color: var(--tl-ink-3);
 }
@@ -215,26 +214,62 @@
 
 /* ── §6 · BESIDE AN OPEN POCKET: what it is, not how it is sorted ("no need for
    stages, events and we coudl give some info about it in the left menu").
-   Placed by layerpanel.ts at the pocket's own y and drawn height; the text
-   lines up with the lane's name, the stroke with its dot. Not interactive. */
+   Round 2: placed by layerpanel.ts at the OBJECT — its top is the header bar's
+   top, its height the header plus the pocket, so the stroke runs exactly as far
+   as the thing it names ("its coloured stroke runs far below its text" was the
+   complaint). The first line sits level with the header's title: "27 BCE – 395
+   · empire" in the sans at 12, then the one-line about. Not interactive. */
 .tl-lpocket {
   position: absolute; left: 0; right: 0; z-index: 1;
-  padding: 5px var(--tl-space-3) 0 calc(var(--tl-space-2) + 7px + var(--tl-space-3));
+  padding: 0 var(--tl-space-3) 0 calc(var(--tl-space-2) + 7px + var(--tl-space-3));
   overflow: hidden; pointer-events: none;
 }
 .tl-lpocket::before {
-  content: ""; position: absolute; left: calc(var(--tl-space-2) + 2.5px); top: 6px; bottom: 9px;
-  width: 2px; border-radius: 1px; background: var(--c, var(--tl-ink-3)); opacity: .75;
+  content: ""; position: absolute; left: calc(var(--tl-space-2) + 2.5px); top: 0; bottom: 0;
+  width: 2px; border-radius: 1px; background: var(--c, var(--tl-ink-3)); opacity: .8;
 }
 .tl-lpocket--in { padding-left: calc(18px + 7px + var(--tl-space-3)); }
 .tl-lpocket--in::before { left: calc(18px + 2.5px); }
 .tl-lpocket__k {
-  font: 500 9.5px/12px var(--tl-font-mono); letter-spacing: .03em; color: var(--tl-ink-3);
+  display: flex; align-items: center; height: var(--hh, 20px);
+  font: 500 12px/1.35 var(--tl-font-ui); font-variant-numeric: tabular-nums; color: var(--tl-ink);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .tl-lpocket__t {
-  margin-top: 3px; font: 400 11px/14px var(--tl-font-ui); color: var(--tl-ink-2);
+  margin-top: 4px; font: 400 12px/1.35 var(--tl-font-ui); color: var(--tl-ink-2);
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* ── §6 · THE CARD'S "INSIDE" ROW (inside.ts) — the expansion, in the window.
+   The owner: "I think expansion can be not on the timeline itself but maybe in
+   the window instead". One control in the system's default look (the search
+   field's): 28px, 13px sans, a hairline, the surface-2 fill, radius 6, a 14px
+   chevron that turns when the pocket is open. Sentence case, no caps. */
+.tl-selcard__inside {
+  appearance: none; display: flex; align-items: center; gap: 6px;
+  width: 100%; height: 28px; margin: 0; padding: 0 6px 0 10px;
+  font: 400 13px/1.35 var(--tl-font-ui); text-align: left; color: var(--tl-ink-2);
+  background: var(--tl-surface-2); border: 1px solid var(--tl-rule); border-radius: 6px;
+  cursor: pointer;
+  transition: background-color var(--tl-dur-fast, 120ms) var(--tl-ease, ease),
+    border-color var(--tl-dur-fast, 120ms) var(--tl-ease, ease);
+}
+.tl-selcard__inside:hover { border-color: var(--tl-rule-strong); color: var(--tl-ink); }
+.tl-selcard__inside:focus-visible { outline: 2px solid var(--tl-ink-3); outline-offset: 1px; }
+.tl-selcard__inside[aria-expanded="true"] { border-color: var(--tl-rule-strong); color: var(--tl-ink); }
+.tl-selcard__inside-k { flex: none; font-weight: 600; color: var(--tl-ink); }
+.tl-selcard__inside-v {
+  flex: 1; min-width: 0; font-variant-numeric: tabular-nums;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tl-selcard__inside-i {
+  flex: none; width: 14px; height: 14px; color: var(--tl-ink-3);
+  transition: transform var(--tl-dur-fast, 120ms) var(--tl-ease, ease);
+}
+.tl-selcard__inside:hover .tl-selcard__inside-i { color: var(--tl-ink); }
+.tl-selcard__inside[aria-expanded="true"] .tl-selcard__inside-i { transform: rotate(180deg); color: var(--tl-ink); }
+@media (prefers-reduced-motion: reduce) {
+  .tl-selcard__inside, .tl-selcard__inside-i { transition: none; }
 }
 
 /* ── A TEMPORARY LANE: a landing opened it because its home was not drawn.
@@ -320,7 +355,7 @@
   display: flex; align-items: center; gap: var(--tl-space-2);
   height: 24px;
   padding: 0 var(--tl-space-3);
-  font: italic var(--tl-text-xs)/1 var(--tl-font-ui);
+  font: 500 12px/1 var(--tl-font-ui);
   color: var(--tl-ink-2);
   background: var(--tl-surface);
   border: 0;
@@ -334,12 +369,11 @@
 .tl-layers__bar[hidden] + .tl-lthemes { display: none; }
 .tl-lthemes:hover { color: var(--tl-ink); background: var(--tl-surface-2); }
 .tl-lthemes__k {
-  font: 600 var(--tl-text-2xs)/1 var(--tl-font-ui);
+  font: 400 12px/1 var(--tl-font-ui);
   font-style: normal;
-  letter-spacing: .06em; text-transform: uppercase;
   color: var(--tl-ink-3);
 }
-.tl-lthemes__n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-lthemes__n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-lthemes__a { font-style: normal; color: var(--tl-ink-3); }
 .tl-layers__bar[data-open="false"] + .tl-lthemes {
   width: auto;
@@ -369,9 +403,9 @@
     border-color var(--tl-dur-fast) var(--tl-ease);
 }
 /* The + is the affordance and the word is the language, so they are not the
-   same ink: mono for the glyph, UI for the noun. */
+   same ink: a quieter + beside the noun, in the one family. */
 .tl-lbtn__plus {
-  font-family: var(--tl-font-mono);
+  font-family: var(--tl-font-ui);
   font-size: var(--tl-text-sm);
   line-height: 1;
   color: var(--tl-ink-3);
@@ -429,8 +463,8 @@
 .tl-lcount {
   margin-left: auto;
   min-width: 0;
-  font-family: var(--tl-font-mono);
-  font-size: var(--tl-text-2xs);
+  font-family: var(--tl-font-ui);
+  font-size: var(--tl-text-xs);
   font-variant-numeric: tabular-nums;
   color: var(--tl-ink-3);
   white-space: nowrap;
@@ -553,12 +587,10 @@
   box-shadow: var(--tl-shadow-pop, 0 8px 24px rgba(18, 24, 26, .16));
 }
 .tl-lpop h4 {
-  font-family: var(--tl-font-mono);
-  font-size: var(--tl-text-2xs);
-  font-weight: var(--tl-w-regular);
-  text-transform: uppercase;
-  letter-spacing: var(--tl-track-caps);
-  color: var(--tl-ink-3);
+  font-family: var(--tl-font-ui);
+  font-size: var(--tl-text-sm);
+  font-weight: var(--tl-w-semi);
+  color: var(--tl-ink-2);
   padding: var(--tl-space-2) var(--tl-space-3) var(--tl-space-3);
 }
 .tl-lopt {
@@ -586,7 +618,7 @@
 .tl-litem .tl-ldot { margin-top: 0; }
 .tl-lt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-ln {
-  font-family: var(--tl-font-mono); font-size: var(--tl-text-2xs);
+  font-family: var(--tl-font-ui); font-size: var(--tl-text-xs);
   font-variant-numeric: tabular-nums; color: var(--tl-ink-3);
 }
 .tl-lempty { padding: var(--tl-space-3) var(--tl-space-4); font-size: var(--tl-text-xs); color: var(--tl-ink-3); }

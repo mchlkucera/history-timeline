@@ -473,7 +473,8 @@ export const LayerPanel = {
     th.hidden = !names.length;
     if (!names.length) return;
     th.textContent = '';
-    th.append(el('span', 'tl-lthemes__k', 'Below'), el('span', 'tl-lthemes__n', key), el('span', 'tl-lthemes__a', '↓'));
+    // sentence case, the names first: "Culture · Ideas below ↓"
+    th.append(el('span', 'tl-lthemes__n', key), el('span', 'tl-lthemes__k', 'below'), el('span', 'tl-lthemes__a', '↓'));
     th.title = `Scroll down to ${key}`;
     th.setAttribute('aria-label', `Scroll down to ${key}`);
   },
@@ -490,9 +491,12 @@ export const LayerPanel = {
 
   /* §6 · BESIDE AN OPEN POCKET THE PANEL SAYS WHAT IT IS. The owner: "no need
      for stages, events and we coudl give some info about it in the left menu".
-     So no group names — "1526 – 1867 · dynasty" in quiet mono, then a one-line
-     about (clamped to three), with a 2px stroke in the block's colour. Same
-     lock as the rows: placed from the canvas's drawn pocket, every frame. */
+     So no group names — "1526 – 1867 · dynasty", then a one-line about
+     (clamped to three), with a 2px stroke in the block's colour. Same lock as
+     the rows: placed from the canvas's drawn object, every frame.
+     ROUND 2: it starts at the OBJECT'S top — the header bar the block became —
+     and its stroke ends at the pocket's foot, exactly; the first line sits
+     level with the header's title. Never above the lane's own name. */
   placePocket(lay: any, byKey: Map<string, any>) {
     const host = this.host; if (!host) return;
     let P: any = null, L0: any = null;
@@ -503,8 +507,12 @@ export const LayerPanel = {
     el.hidden = false;
     const row = this.rows.find(r => r.key === L0.key);
     el.classList.toggle('tl-lpocket--in', !!row && row.el.classList.contains('tl-lrow--in'));
-    el.style.top = (L0.top + L0.headH + P.y) + 'px';
-    el.style.height = Math.max(0, P.h) + 'px';
+    const nameFoot = L0.top + Math.max(0, L0.headH - 3) + 20;  // the lane name row (place(): pad + 20px line)
+    const top = Math.max(L0.top + L0.headH + P.yHead, nameFoot);
+    const foot = L0.top + L0.headH + P.y + P.h;
+    el.style.top = top + 'px';
+    el.style.height = Math.max(0, foot - top) + 'px';
+    el.style.setProperty('--hh', Math.max(14, P.hHead - (top - (L0.top + L0.headH + P.yHead))) + 'px');
     el.style.opacity = String(clamp(P.hT > 0 ? P.h / P.hT : 0, 0, 1));
     el.style.setProperty('--c', `var(--tl-cat-${P.cat})`);
     const k = `${pocketYears(P.start, P.end, fmtY)}${P.kind ? ' · ' + P.kind : ''}`;

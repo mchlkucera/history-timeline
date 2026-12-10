@@ -8,7 +8,7 @@
 // old spreadsheets, live. One piecewise C1 scale (shared.ts tv/ty) runs the wheel from
 // a decade to the Big Bang with no mode switch; the old log toggle is dead.
 import {
-  $, EVENTS, POLITIES, CATBY, catColor, clamp, fitCanvas, fmtBig, fmtSpan, fmtY, fontMono, fontUI,
+  $, EVENTS, POLITIES, CATBY, catColor, clamp, fitCanvas, fmtBig, fmtSpan, fmtY, fontUI,
   hideTip, reduceMotion, repaintOnFonts, showTip, tokens, yearPill,
   tv, ty, VFULL, timeTicks, withA, hexHsl, varyColor, inkFor, clampV, clampDomain,
   TimeStore, SelStore, evId, LANES, sharpnessOf,
@@ -32,12 +32,13 @@ import { FOLD, roleWord } from './fold';
    boolean, because the canvas dims, it does not rank. */
 import { queryMatch } from './search';
 import { SelCard } from './selcard';
+import { registerInside, syncInside } from './inside';
 import {
   Layers, layerDef, layerDefs, layerIdFor, layerIdOfEvent, passesDetail, polityLvl, shortName,
   type Detail, type GNode,
 } from './layers';
 import {
-  kidsOf, isKidOf, ensureKidSubject, layoutPocket, paintPocket, paintChevron, loadChildren, pocketYears, clearPocketPlans,
+  kidsOf, isKidOf, ensureKidSubject, layoutPocket, paintPocket, paintPocketShell, paintGlyph, loadChildren, pocketYears, clearPocketPlans,
   type PocketGeom, type Kid,
 } from './pocket';
 
@@ -66,7 +67,12 @@ interface SpreadItem {
   // every frame and there is no reason to keep paying tv() for it.
   v0: number; v1: number;
 }
-interface LSpread { it: SpreadItem; row: number; x0: number; x1: number; lodA: number; isMatch: boolean }
+interface LSpread {
+  it: SpreadItem; row: number; x0: number; x1: number; lodA: number; isMatch: boolean;
+  /** §6 round 2: lifted onto a HEADER ROW of its own (its pocket's) — drawn by
+   *  the pocket painter as the object's head, never by the row loop. */
+  head?: boolean;
+}
 /* `x0` is LIVE (where the dot is drawn this frame); `xp` is the LATCHED x the
    packer and the label plan were both decided against. A label is stored as the
    plan left it — text, font, and `dx`, its left edge IN LATCHED SPACE — and rides
@@ -103,11 +109,16 @@ interface LaneLayout {
   // §6 X: the pockets hanging under this band's blocks — the open one, and one
   // still folding away. `y` is below the block's row, relative to top + headH.
   pockets: LPocket[];
+  // §6 round 2: the blocks standing on a header row of their own (see _hd)
+  heads: LSpread[];
 }
 /** A pocket as the panel and the painter see it: drawn height `h`, target `hT`. */
 export interface LPocket {
   id: string; row: number; y: number; h: number; hT: number; geom: PocketGeom;
   cat: string; start: number; end: number; kind: string; about: string; name: string;
+  /** the whole object's top — its header bar's top edge — on the same axis as
+   *  `y` — and the header bar's height */
+  yHead: number; hHead: number;
 }
 interface Layout {
   lanes: LaneLayout[]; H: number; G: number; Wp: number;
@@ -652,6 +663,12 @@ const NO_LAB: LabPlan = { mode: 'none', text: '', font: '', x: 0, w: 0 };
 // bar that still carries it inside (below that it sits just past the bar's end)
 const CHEV_W = 18;
 const CHEV_MIN = 40;
+/* §6 ROUND 2 · WHERE THE EXPANSION LIVES. The owner: "I think expansion can be
+   not on the timeline itself but maybe in the window instead? not sure." So it
+   lives in the card ("Inside", inside.ts) and the canvas keeps only a hairline
+   stacked edge under a block that has contents. `true` brings back the
+   on-canvas glyph, refined: no box, faint at rest, a 20px target. */
+const POCKET_GLYPH = false;
 const TICK_W = 2.5;         // the tick's width at pitch 1
 const TICK_H = 10;          // …and its height
 const TICK_LIFT = 3;        // tick top → the tier-0 name's baseline
@@ -860,13 +877,37 @@ export const TL = {
   _pk: new Map<string, number>(),
   /** Where each pocket's block was last seen on screen: its band, and the row. */
   _pkAt: new Map<string, { lane: string; v: LSpread }>(),
-  /** The chevron's verb: open this block's pocket, or fold it if it is open. */
+  /* §6 ROUND 2 · THE BLOCK MOVES ONE ROW. The owner: "expansion could move it
+     one row and keep the title on left". An open pocket's block is lifted onto
+     a HEADER ROW of its own, inserted right under the row it packed into, so
+     nothing shares it and it heads its pocket. id → the lane and the block's
+     PERMANENT row. The entry outlives the pocket by the settle back: the row
+     closes as the block's own row reopens, and only then is it spliced out. */
+  _hd: new Map<string, { lane: string; r: number }>(),
+  _pkSynced: null as string | null,
+  /** The card's verb (and the flagged glyph's): open this block's pocket, or
+   *  fold it if it is open. */
   togglePocket(id: string) {
     const was = this.pocket;
     this.pocket = this.pocket === id ? null : id;
     if (was && was !== this.pocket) this.pocketFolded(was);
     this._pkReveal = this.pocket;
     this.ease(); this.paint();
+  },
+  /** Header rows in lane `lane`, ascending by permanent row. */
+  splitsIn(lane: string) {
+    const out: { id: string; r: number }[] = [];
+    for (const [id, h] of this._hd) if (h.lane === lane) out.push({ id, r: h.r });
+    return out.sort((a, b) => a.r - b.r);
+  },
+  /** Splice a header row into (or out of) a lane's followed heights, so every
+   *  row keeps its own drawn height across the change of index. */
+  spliceRow(lane: string, idx: number, add: boolean) {
+    const st = this._dh.get(lane); if (!st) return;
+    for (const a of [st.row, st.r0]) {
+      if (add) { if (a.length >= idx) a.splice(idx, 0, 0); }
+      else if (a.length > idx) a.splice(idx, 1);
+    }
   },
   /** A pocket folded (its chevron, another opening, its band leaving). A child
    *  that exists only in it — a curated `kid:` — has nowhere left to be drawn:
@@ -1709,6 +1750,7 @@ export const TL = {
       const gRaw = new Array<number>(nRows).fill(0);
       const spare = new Array<boolean>(nRows).fill(false);
       const vis: LSpread[] = [];
+      const wants: number[] = [];
       for (const it of corpus) {
         if (this.off.has(it.cat)) continue;
         // THE DIAL IS ABSOLUTE AND COMES FIRST. It is a statement about content
@@ -1734,6 +1776,7 @@ export const TL = {
         // make a fade and a growth fight each other.
         const want = (on || isLit) ? wA : 0.6 * wA;
         if (want > gRaw[it.row]) gRaw[it.row] = want;
+        wants.push(want);
         // …and the alpha is the ARRIVAL FADE — see lodFade. The mark joins the layout
         // at zero on the frame the rung admits it and comes up over that rung; it is
         // back at zero before the rung is given up. Alpha only: nothing here moves.
@@ -1741,6 +1784,38 @@ export const TL = {
         const x0 = this.x(it.start, G, Wp), x1 = this.x(it.end, G, Wp);   // LIVE — drawing only
         vis.push({ it, row: it.row, x0, x1, lodA, isMatch });
         if (isMatch || it.id === sel) spare[it.row] = true;
+      }
+      /* §6 ROUND 2 · THE HEADER ROW. The open pocket's block, the first time a
+         live band draws it, is lifted onto a row of its own right under the row
+         it packed into; every later row moves one index down. Its demand goes
+         to that row while the pocket is open and back to its own row once it
+         folds, so the two rows trade height at one rate and the block glides
+         — down into its header when it opens, back up as it closes. */
+      if (this.pocket && !this._hd.has(this.pocket) && !dying && !isGrp && !def.hidden) {
+        const pv = vis.find(v => v.it.id === this.pocket);
+        const taken = [...this._hd.values()].some(h => h.lane === laneId && pv && h.r === pv.it.row);
+        if (pv && !taken && !this._pkAt.has(this.pocket) && kidsOf(this.pocket)) {
+          const before = this.splitsIn(laneId).filter(x => x.r < pv.it.row).length;
+          this._hd.set(this.pocket, { lane: laneId, r: pv.it.row });
+          this.spliceRow(laneId, pv.it.row + 1 + before, true);
+        }
+      }
+      const splits = this.splitsIn(laneId);
+      if (splits.length) {
+        const nr = (q: number) => { let k = q; for (const x of splits) if (x.r < q) k++; return k; };
+        const hdOf = new Map(splits.map((x, i) => [x.id, x.r + 1 + i]));
+        const n2 = nRows + splits.length;
+        gRaw.length = 0; for (let i = 0; i < n2; i++) gRaw.push(0);
+        spare.length = 0; for (let i = 0; i < n2; i++) spare.push(false);
+        vis.forEach((v, i) => {
+          const h = hdOf.get(v.it.id);
+          const own = nr(v.it.row);
+          if (h !== undefined) { v.row = h; v.head = true; } else v.row = own;
+          // open → the header row asks; folding → its own row asks again
+          const ask = h !== undefined && v.it.id === this.pocket ? h : own;
+          if (wants[i] > gRaw[ask]) gRaw[ask] = wants[i];
+          if (v.isMatch || v.it.id === sel) spare[v.row] = true;
+        });
       }
 
       // THE ZONE-CAP FOLD (fold.ts). A founding or dissolution event that
@@ -1898,7 +1973,7 @@ export const TL = {
         isRegion: def.isRegion, era, eraRow: -1, eraOut: [],
         top: 0, h: 0, evTop: 0,
         rowY: [], rowH: [], rowG: gRaw, evY: [], evH: [], evG: evRaw,
-        headH: 0, gapH: 0, dying, pockets: [],
+        headH: 0, gapH: 0, dying, pockets: [], heads: [],
       };
       drafts.push({
         L, vis, gRaw, spare, evRaw, evSpare, gS: [], gE: [], cumS: 0, cumE: 0, hT: 0,
@@ -2234,12 +2309,35 @@ export const TL = {
         for (const h of byRow.values()) pkSum += h;
         // (a held or closing pocket may name a row its band no longer has)
         const rowEnd = (r: number) => { const q = Math.min(r, L.rowY.length - 1); return q < 0 ? 0 : L.rowY[q] + L.rowH[q]; };
+        // the object's top: a header row's block stands on the row's bottom at
+        // full height (it glides with the row); a block in a shared row sits
+        // centred in it, as the row loop draws it
+        const hHead = (v: LSpread) => {
+          const q = Math.min(v.row, L.rowY.length - 1);
+          const full = (TIER_H[v.it.lvl] || 12) * pD;
+          return v.head || q < 0 ? full : full * clamp(L.rowH[q] / SPd, 0, 1);
+        };
+        const yHead = (v: LSpread) => {
+          const q = Math.min(v.row, L.rowY.length - 1); if (q < 0) return 0;
+          const slot = L.rowH[q];
+          return v.head ? L.rowY[q] + slot - SPd / 2 - hHead(v) / 2 : L.rowY[q] + slot / 2 - hHead(v) / 2;
+        };
         L.pockets = pks.map((p, i) => ({
           id: p.id, row: p.v.row, y: rowEnd(p.v.row), h: hds[i], hT: p.hT,
           geom: p.geom, cat: p.v.it.cat, start: p.v.it.start, end: p.v.it.end,
-          kind: p.K.kind, about: p.K.about, name: p.v.it.name,
+          kind: p.K.kind, about: p.K.about, name: p.v.it.name, yHead: yHead(p.v), hHead: hHead(p.v),
         })).filter(p => p.h > 0.05);
       }
+      L.heads = L.spreads.filter(v => v.head);
+      // A HEADER ROW WHOSE POCKET HAS FOLDED AND WHOSE HEIGHT HAS GONE leaves:
+      // the block is back on its own row, at its own height, this very frame
+      const sps = this.splitsIn(L.key);
+      sps.forEach((x, i) => {
+        if (x.id === this.pocket || this._pk.has(x.id)) return;
+        const idx = x.r + 1 + i;
+        if ((st!.row[idx] || 0) > 0.05) { anim = true; return; }
+        this._hd.delete(x.id); this.spliceRow(L.key, idx - (sps.length - this.splitsIn(L.key).length - 1), false);
+      });
       L.h = L.headH + sumS + pkSum + L.gapH + sumE + GAPd * Math.min(1, nS + nE);
       L.evTop = L.headH + sumS + pkSum + L.gapH;
       L.top = top; top += L.h;
@@ -2255,6 +2353,8 @@ export const TL = {
       if (d.L.h < 0.4) { this.dying.delete(d.L.key); this._dh.delete(d.L.key); } else anim = true;
     }
     const lanes = drafts.map(d => d.L).filter(L => !(L.dying && L.h < 0.4));
+    // a header row whose band has left the board leaves with it
+    for (const [id, h] of this._hd) if (!lanes.some(L => L.key === h.lane) && id !== this.pocket) this._hd.delete(id);
     // the crossing is over when the last band has arrived. Measured, not assumed:
     // xlog carries what the settle actually cost, which is the number to argue with.
     if (this._xPend && !anim && sp >= 1) { this._xPend.ms = now - this._xPend.at; this._xPend = null; }
@@ -2990,7 +3090,7 @@ export const TL = {
     // "full height" it bought. What stays full height is the cursor crosshair, which
     // is the only accent in the plot and the only vertical the reader is steering.
     ctx.strokeStyle = T.line; ctx.lineWidth = 1;
-    ctx.font = fontMono(11); ctx.fillStyle = T.ink2; ctx.textAlign = 'center';   // years are measurements
+    ctx.font = fontUI(11); ctx.fillStyle = T.ink2; ctx.textAlign = 'center';     // one family, the UI sans (round 2)
     ctx.beginPath();
     for (const t of timeTicks(this.d0, this.d1, Wp)) {
       const x = this.x(t.y, G, Wp);
@@ -3061,8 +3161,8 @@ export const TL = {
           let x = isRest ? 20 : G + 6;
           ctx.globalAlpha = fa; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
           if (solo && !isRest) {
-            ctx.fillStyle = T.ink2; ctx.font = fontUI(9.5, 600);
-            const nm = L.label.toUpperCase();
+            ctx.fillStyle = T.ink2; ctx.font = fontUI(11, 600);
+            const nm = L.label;
             ctx.fillText(nm, 20, L.top + 16);
             x = Math.max(x, 20 + ctx.measureText(nm).width + 12);
           }
@@ -3075,8 +3175,8 @@ export const TL = {
         }
         if (solo && hs > 0.02) {
           ctx.globalAlpha = hs; ctx.fillStyle = T.ink3;
-          ctx.font = fontUI(9.5, 600); ctx.textAlign = 'left';
-          ctx.fillText(L.label.toUpperCase(), 20, L.top + 11); ctx.globalAlpha = 1;
+          ctx.font = fontUI(11, 600); ctx.textAlign = 'left';
+          ctx.fillText(L.label, 20, L.top + 12); ctx.globalAlpha = 1;
         }
         // a group is named by its panel row; here it is a rule with a little air
         ctx.strokeStyle = T.line; ctx.globalAlpha = .55; ctx.lineWidth = 1;
@@ -3111,8 +3211,8 @@ export const TL = {
         ctx.globalAlpha = hs;
         ctx.fillStyle = L.si === null ? T.ink2 : T.s[L.si];
         ctx.beginPath(); ctx.arc(10, L.top + 13 * g2, 4 * g2, 0, 7); ctx.fill();
-        ctx.fillStyle = T.ink2; ctx.font = fontUI(10.5, 600); ctx.textAlign = 'left';
-        ctx.fillText(L.label.toUpperCase(), 20, L.top + 17 * g2);
+        ctx.fillStyle = T.ink2; ctx.font = fontUI(11, 600); ctx.textAlign = 'left';
+        ctx.fillText(L.label, 20, L.top + 17 * g2);
         ctx.globalAlpha = 1;
       }
       if (L.layerId && !L.dying && !Layers.visible(L.layerId) && hs > 0.5) {
@@ -3152,7 +3252,8 @@ export const TL = {
       for (let r = 0; r < L.rowH.length; r++) {
         const slot = L.rowH[r];
         if (slot <= 0.05) continue;
-        const rowItems = (byRow[r] || []).sort((a, b) => a.x0 - b.x0);
+        // a block heading its open pocket is drawn with it, below — not here
+        const rowItems = (byRow[r] || []).filter(s => !s.head).sort((a, b) => a.x0 - b.x0);
         if (!rowItems.length) continue;
         const g = clamp(slot / SPd, 0, 1);
         // how far this row is from the height its content asked for: a row being
@@ -3172,10 +3273,10 @@ export const TL = {
            TIER_H for the ladder each mark falls down.
            IT MOVES NOTHING. Every input here is already-decided drawn geometry;
            the output is text, a font and an x. */
-        // §6: a block with children carries a chevron — inside its right end
-        // when the bar is long enough, else just past it — and the label plan
-        // keeps clear of it either way
-        const chevIn = rowItems.map(s => (kidsOf(s.it.id)
+        // §6: with POCKET_GLYPH on, a block with children carries the glyph —
+        // inside its right end when the bar is long enough, else just past it —
+        // and the label plan keeps clear of it either way
+        const chevIn = rowItems.map(s => (POCKET_GLYPH && kidsOf(s.it.id)
           ? ((Math.min(s.x1, cw) - Math.max(s.x0, G)) >= CHEV_MIN ? 1 : 2) : 0));
         const plan = this.planLabels(ctx, rowItems.map((s, i) => {
           const vx0 = Math.max(s.x0, G);
@@ -3269,25 +3370,88 @@ export const TL = {
               h: h + 4, kind: 'spread', id: it.id, it, band: L.label, isMatch: s.isMatch, row: r,
             });
           }
-          // THE CHEVRON, after the block's own box so it wins the click there
+          // THE GLYPH (flagged), after the block's own box so it wins the click
+          // there: the ink it sits on, faint at rest
           if (chevIn[i] && textGate > 0.5 && fillA > 0.2) {
             const cx = chevIn[i] === 1 ? Math.min(s.x1, cw - 16) - 10 : s.x1 + 10;   // clear of the scroll rail
             if (cx > G + 6 && cx < cw - 6) {
-              const hb = paintChevron(ctx, T, cx, yC, this.pocket === it.id, Math.min(1, fillA + 0.35) * textGate);
+              const ink = chevIn[i] === 1 ? inkFor(col, T.panel, fillA, fillA, T.ink, T.panel) : T.ink2;
+              const hb = paintGlyph(ctx, ink, cx, yC, this.pocket === it.id, 0.6 * Math.min(1, fillA + 0.35) * textGate);
               if (g >= HIT_FLOOR) this.boxes.push({ ...hb, kind: 'chev', id: it.id, it, band: L.label, isMatch: true });
+            }
+          } else if (!POCKET_GLYPH && W >= 14 && fillA > 0.2 && textGate > 0.5 && kidsOf(it.id)) {
+            // THE CUE: a hairline stacked edge under the bar — a second card
+            // just showing under the first — so a block with contents reads as
+            // one, and the card's "Inside" row says what they are
+            const ya = Math.round(yC + h / 2) + 1.5;
+            const xa = Math.max(s.x0 + 4, G), xb = Math.min(s.x0 + W - 4, cw);
+            if (xb - xa > 6) {
+              ctx.globalAlpha = 0.5 * fillA * textGate; ctx.strokeStyle = col; ctx.lineWidth = 1;
+              ctx.beginPath(); ctx.moveTo(xa, ya); ctx.lineTo(xb, ya); ctx.stroke();
+              ctx.globalAlpha = 1;
             }
           }
         }
       }
 
-      // ---- §6 THE POCKET, hanging from its block's bottom edge ----
+      // ---- §6 THE OPEN OBJECT: the block on its header row, heading its pocket ----
+      // It stands on its row's BOTTOM at full height, so it glides with the row
+      // as it opens (down into its own row) and folds (back up into its old
+      // one); the title keeps to the left, sticky at the plot's edge.
+      for (const v of L.heads) {
+        const it = v.it;
+        const p = L.pockets.find(q => q.id === it.id) || null;
+        const rowBot = top0 + L.rowY[v.row] + (L.rowH[v.row] || 0);
+        const hBar = (TIER_H[it.lvl] || 12) * pD;
+        const yC = rowBot - SPd / 2, yT = yC - hBar / 2, yBar = yC + hBar / 2;
+        const body = p ? (rowBot - yBar) + p.h : 0;
+        const k = p ? clamp(p.h / Math.max(1, p.geom.h), 0, 1) : 0;
+        const searchDim = q ? (v.isMatch ? 1 : 0.12) : 1;
+        const dimA = (isKidOf(it.id, sel) ? 1 : dimAlpha(it.id, sel, rels, DIM_FLOOR)) * searchDim;
+        const a = clamp(v.lodA * dimA, 0, 1);
+        const [col] = varyColor(catColor(it.cat, T), it.id, isLight);
+        const x0 = p ? v.x0 + (Math.min(v.x0, p.geom.x0) - v.x0) * k : v.x0;
+        const x1 = p ? v.x1 + (Math.max(v.x1, Math.min(cw + 8, p.geom.x1)) - v.x1) * k : v.x1;
+        paintPocketShell(ctx, T, col, x0, Math.max(x0 + 2, x1), yT, hBar, body, k, a, it.id === sel || v.isMatch && !!q);
+        // the title, at the left — inside the head while it has room, else just past it
+        const gl = POCKET_GLYPH ? 18 : 0;
+        const tx = Math.max(x0, G) + 8, room = Math.min(x1, cw - 4) - 8 - gl - tx;
+        ctx.font = inF;
+        let txt = '', inside = true;
+        if (room >= 36) txt = ellipsize(ctx, it.name, room, inF);
+        else { inside = false; txt = ellipsize(ctx, it.name, Math.max(0, cw - 8 - (x1 + 7)), uiF); }
+        if (txt) {
+          ctx.globalAlpha = Math.min(1, a + 0.2);
+          if (inside) { ctx.fillStyle = inkFor(col, T.panel, a, a, T.ink, T.panel); ctx.fillText(txt, tx, yC + 3.5); }
+          else { ctx.font = uiF; ctx.fillStyle = T.ink; ctx.fillText(txt, x1 + 7, yC + 4); }
+          ctx.globalAlpha = 1;
+        }
+        this.boxes.push({
+          x: x0 - 2, y: yT - 2, w: x1 - x0 + 4, h: hBar + 4,
+          kind: 'spread', id: it.id, it, band: L.label, isMatch: v.isMatch, row: v.row,
+        });
+        if (POCKET_GLYPH) {
+          const cx = Math.min(x1, cw - 16) - 10;
+          if (cx > G + 6) {
+            const hb = paintGlyph(ctx, inkFor(col, T.panel, a, a, T.ink, T.panel), cx, yC, this.pocket === it.id, 0.7 * a);
+            this.boxes.push({ ...hb, kind: 'chev', id: it.id, it, band: L.label, isMatch: true });
+          }
+        }
+        if (p) paintPocket(ctx, T, p.geom, p.cat, yBar, body, G, cw, sel, this.boxes);
+      }
+      // a pocket whose block could not take a header row of its own (another
+      // block's is folding on that very row) hangs under its row as a body only
       for (const p of L.pockets) {
+        if (L.heads.some(v => v.it.id === p.id)) continue;
         const slot = L.rowH[p.row] || 0;
         const rowTop = top0 + p.y - slot;                 // p.y is the row's bottom
         const host = L.spreads.find(s => s.it.id === p.id);
         const hBar = host ? (TIER_H[host.it.lvl] || 12) * pD * clamp(slot / SPd, 0, 1) : 0;
         const yBar = rowTop + slot / 2 + hBar / 2;
-        paintPocket(ctx, T, p.geom, p.cat, yBar, (rowTop + slot - yBar) + p.h, G, cw, sel, this.boxes);
+        const body = (rowTop + slot - yBar) + p.h;
+        paintPocketShell(ctx, T, catColor(p.cat, T), p.geom.x0, Math.min(cw + 8, p.geom.x1), yBar, 0, body,
+          clamp(p.h / Math.max(1, p.geom.h), 0, 1), 1, false);
+        paintPocket(ctx, T, p.geom, p.cat, yBar, body, G, cw, sel, this.boxes);
       }
 
       // ---- EVENT STRATUM: strictly below the spread block (decision 4) ----
@@ -3363,7 +3527,7 @@ export const TL = {
 
       // ---- the row-cap affordance: it OPENS the lane, it does not zoom ----
       if ((L.more > 0 || L.exp) && hs > 0.5) {
-        ctx.font = fontMono(10); ctx.fillStyle = T.ink3; ctx.textAlign = 'right';
+        ctx.font = fontUI(11, 500); ctx.fillStyle = T.ink3; ctx.textAlign = 'right';
         const txt = L.exp ? '− less' : `+${L.more} more`;
         const tw = ctx.measureText(txt).width;
         // IT SITS ON THE TICK BASELINE, so it steps left into the first gap between
@@ -3461,6 +3625,8 @@ export const TL = {
     // and every correction taken from it would be one frame behind.
     this.applyYAnchor(lay);
     this.revealPocket(lay);
+    // the card's row reads the pocket however it was opened or folded
+    if (this._pkSynced !== this.pocket) { this._pkSynced = this.pocket; syncInside(); }
     // …and the SELECTION'S DOCK, after the anchor and for the same reason: it is
     // held to the WINDOW, and the window is only known once the anchor has written.
     this.drawDock(ctx, T, cw, H, G, Wp);
@@ -3645,8 +3811,15 @@ export const TL = {
     // the webfonts change every name's width: drop the measured widths AND every
     // lane's event packing (keyed on the face's name, which did not change), repack
     repaintOnFonts(() => { this._evPk.clear(); clearPocketPlans(); clearTextCache(); this.render(); });
-    // §6: the curated children arrive after the corpus; chevrons appear with them
-    loadChildren(() => this.paint());
+    // §6: the curated children arrive after the corpus; the cues (and the
+    // card's "Inside" row) appear with them
+    loadChildren(() => { this.paint(); if (SelCard.open) { SelCard.paint(); SelCard.placeSoon(); } });
+    // §6 round 2: the card's "Inside" row drives the pocket (inside.ts)
+    registerInside({
+      groups: id => kidsOf(id)?.groups ?? null,
+      isOpen: id => this.pocket === id,
+      toggle: id => this.togglePocket(id),
+    });
     if (!this._storesBound) {
       this._storesBound = true;
       TimeStore.subscribe(() => this.paint());
