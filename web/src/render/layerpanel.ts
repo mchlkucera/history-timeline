@@ -80,8 +80,7 @@
    phone; one press makes the choice this device's own and keeps it.
    ============================================================================= */
 
-import { $, SelStore, clamp, fmtY } from './shared';
-import { pocketYears } from './pocket';
+import { $, SelStore, clamp, fmtRange, fmtYear } from './shared';
 import { TAP_SLOP } from './gesture';
 import {
   DETAIL_TEXT, DETAIL_WORDS, Layers, lanesOf, layerDef, planReveal, resetCatalogue, shortName,
@@ -694,7 +693,8 @@ export const LayerPanel = {
     el.style.setProperty('--hh', Math.max(14, P.hHead - (top - (L0.top + L0.headH + P.yHead))) + 'px');
     el.style.opacity = String(clamp(P.hT > 0 ? P.h / P.hT : 0, 0, 1));
     el.style.setProperty('--c', `var(--tl-cat-${P.cat})`);
-    const k = `${pocketYears(P.start, P.end, fmtY)}${P.kind ? ' · ' + P.kind : ''}`;
+    // years go through the one shared formatter (audit: one year format)
+    const k = `${P.end > P.start ? fmtRange(P.start, P.end) : fmtYear(P.start)}${P.kind ? ' · ' + P.kind : ''}`;
     if (el.dataset.k !== P.id + k) {
       el.dataset.k = P.id + k;
       el.textContent = '';
