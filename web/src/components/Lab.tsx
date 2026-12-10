@@ -915,15 +915,8 @@ let landingGen = 0;
  *  called that destination "Timeline" since it had destinations. */
 const destWord = (v: ViewId) => v === 'zoom' ? 'Timeline' : VIEWS[v].seg;
 
-/** WHAT THE REVEAL ACTUALLY TOOK, in the panel's own vocabulary. The
- *  two needs are two different events and they are spelled differently; the
- *  dial is named only when it actually moved (an `add` can carry one too). */
-function didLine(p: RevealPlan): string {
-  const at = p.detailWord ? ` at “${p.detailWord}”` : '';
-  if (p.need === 'add') return `Opened “${p.layerName}” for now${at} — Keep it or ✕ in its row`;
-  if (p.need === 'show') return `Opened “${p.layerName}” in its folded group${at} — Keep it or ✕ in its row`;
-  return `Raised “${p.layerName}” to “${p.detailWord}”`;
-}
+/* didLine() — the landing toast's sentence — is gone with the toast (round 2):
+   the temporary lane's own gutter row says "for now · Keep ✕". */
 
 /* A ROW THAT CANNOT ACT IS NOT IN THE ARROW ORDER. A content hit whose thing is
    not drawn on this timeline at all (a belief stream, a spread with no
@@ -1798,6 +1791,23 @@ export default function Lab() {
      one-member group has no seg at all), with the font, and with the viewport,
      so a media query could not know this. */
   const midRef = useRef<HTMLDivElement | null>(null);
+  /* THE SWITCHER'S THUMB (round 2 · D). One raised plate that slides under the
+     active word. Written straight to the DOM — it is geometry, not state — and
+     re-measured when the group changes, on resize and once the face lands. */
+  const switchRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const nav = switchRef.current; if (!nav) return;
+    const place = () => {
+      const on = nav.querySelector<HTMLElement>('.tl-switch__item[aria-selected="true"]');
+      nav.style.setProperty('--tl-thumb-x', on ? on.offsetLeft + 'px' : '0px');
+      nav.style.setProperty('--tl-thumb-w', on ? on.offsetWidth + 'px' : '0px');
+      nav.dataset.thumb = on ? 'on' : 'off';
+    };
+    place();
+    addEventListener('resize', place);
+    document.fonts?.ready.then(place).catch(() => {});
+    return () => removeEventListener('resize', place);
+  }, [group]);
   const [ovf, setOvf] = useState('');
   const readOvf = useCallback(() => {
     const el = midRef.current;
@@ -2195,13 +2205,11 @@ export default function Lab() {
       // A PERMANENT ADD IS NOT "FOR NOW". The library, the card's "Add new
       // lane" and a restore put a lane on the board for good; only a landing's
       // temporary lane (Layers.tempOf) is the one with Keep / ✕ in its row.
+      // ROUND 2: no toast for a landing's temporary lane — its own gutter row
+      // carries "for now · Keep ✕" (canvas builder). A permanent add still says
+      // so, in the year-rail strip (app.css §Notice), never over the board.
       const name = layerDef(id)?.name ?? id;
-      setNotice({
-        text: Layers.tempOf(id)
-          ? didLine({ need: 'add', layer: id, layerName: name, detail: null, detailWord: null, why: null })
-          : `Added “${name}”`,
-        n: ++noticeN,
-      });
+      if (!Layers.tempOf(id)) setNotice({ text: `Added “${name}”`, n: ++noticeN });
       // The panel with the row in it only exists on the horizontal timeline —
       // flashLayer's own precondition, and the reason the search's lane row has
       // always navigated before locating.
@@ -2401,8 +2409,10 @@ export default function Lab() {
       // wherever the glide did (a temporary Europe · Wars lane, 900px down,
       // never reached the window).
       flashLayer(plan.layer, to !== 'zoom');
-      setNotice({ text: didLine(plan), n: ++noticeN });
-    } else setNotice(null);                            // nothing changed, nothing to say
+    }
+    // ROUND 2 — NO LANDING TOAST. "This toast is uuugly and overlapping mozart"
+    // (Michal, 10. 12. 2026). The lane it opened says so in its own row.
+    setNotice(null);
   }, [go, flashLayer, centreMark]);
   useEffect(() => { showTlRef.current = (id: string) => goToSubject(id, 'zoom', 'point'); }, [goToSubject]);
 
@@ -2999,7 +3009,7 @@ export default function Lab() {
          back to whatever was pressed to open it, in both cases. */
       if (e.key === 'Escape') {
         if (welcome === 'in') { closeWelcome(); return; }
-        if (openGroup) { const id = openGroup; setOpenGroup(null); document.getElementById(`tab-btn-${id}`)?.focus(); }
+        if (openGroup) { setOpenGroup(null); document.getElementById('subBtn')?.focus(); }
         else if (markOpen) { setMarkOpen(false); document.getElementById('markBtn')?.focus(); }
         else if (notesOpen) { setNotesOpen(false); document.getElementById('notesBtn')?.focus(); }
         return;
@@ -3052,7 +3062,7 @@ export default function Lab() {
     if (!openGroup) return;
     const away = (ev: PointerEvent) => {
       const t = ev.target as HTMLElement | null;
-      if (!t?.closest?.('.tl-menu, .tl-switch__item')) setOpenGroup(null);
+      if (!t?.closest?.('.tl-menu, .tl-subview')) setOpenGroup(null);
     };
     addEventListener('pointerdown', away);
     return () => removeEventListener('pointerdown', away);
@@ -3067,7 +3077,7 @@ export default function Lab() {
      listener without a reader behind it" rule the dismissal effect above
      follows. */
   const placeGroupMenu = useCallback((id: string) => {
-    const btn = document.getElementById(`tab-btn-${id}`);
+    const btn = document.getElementById('subBtn') ?? document.getElementById(`tab-btn-${id}`);
     if (!btn) return;
     const r = btn.getBoundingClientRect();
     const w = 168;                                     // .tl-menu's min-width
@@ -3163,7 +3173,7 @@ export default function Lab() {
     return (
       <div className="tl-menu tl-menu--at" id={`menu-${g.id}`} role="menu"
         style={{ left: gBox.left, top: gBox.top }}
-        aria-labelledby={`tab-btn-${g.id}`}>
+        aria-labelledby="subBtn">
         {g.members.map(m => (
           <button key={m} type="button" role="menuitem" className="tl-menu__item"
             aria-current={m === view || undefined}
@@ -3320,13 +3330,14 @@ export default function Lab() {
               (see shell.css, which was at pains to demote it and stays that
               way). The chevron is the only new pixel, and it is drawn a step
               quieter than the word. */}
+          {/* ROUND 2 · D: the mark is the glyph alone — the first tab already says
+              "Timeline", and the same word twice in one bar was the old bug. */}
           <span className="tl-mark">
-            <span className="tl-mark__glyph" aria-hidden="true">{I.mark}</span>
-            <button type="button" id="markBtn" className="tl-mark__word"
+            <button type="button" id="markBtn" className="tl-iconbtn tl-mark__btn"
               aria-haspopup="menu" aria-expanded={markOpen} aria-controls="markMenu"
+              aria-label="Timeline — a visual atlas of history" title="Timeline — a visual atlas of history"
               onClick={() => { setOpenGroup(null); setMarkOpen(o => !o); }}>
-              Timeline
-              <span className="tl-mark__chev" aria-hidden="true">{I.chev}</span>
+              {I.mark}
             </button>
             <div className="tl-menu" id="markMenu" role="menu"
               aria-labelledby="markBtn" hidden={!markOpen}>
@@ -3361,66 +3372,46 @@ export default function Lab() {
           </span>
 
           <div className="tl-rail__mid" ref={midRef} data-ovf={ovf || undefined}>
-            <nav className="tl-switch" role="tablist" aria-label="View">
+            {/* ROUND 2 · D — THREE WORDS AND A THUMB. The tabs are the groups and
+                nothing else: no chevrons. A press always takes you in, to the
+                member you were on last. The active one wears a raised thumb that
+                slides in a sunken track (placed by the effect on [group]). The
+                group's members are ONE quiet dropdown after the switcher (below),
+                not a popover per tab. */}
+            <nav className="tl-switch" role="tablist" aria-label="View" ref={switchRef}>
+              <span className="tl-switch__thumb" aria-hidden="true" />
               {GROUPS.map(g => {
-                const many = g.members.length > 1;
                 const here = g.id === group;
                 return (
                   <button key={g.id} id={`tab-btn-${g.id}`} className="tl-switch__item" role="tab"
-                      aria-selected={here}
-                      aria-controls={many && openGroup === g.id ? `menu-${g.id}` : `tab-${GROUP_DEFAULT[g.id]}`}
-                      aria-haspopup={many ? 'menu' : undefined}
-                      aria-expanded={many ? openGroup === g.id : undefined}
-                      title={many
-                        ? (here ? `${g.label} — choose a view` : `${g.label} · ${g.members.map(m => VIEWS[m].seg).join(' · ')}`)
-                        : undefined}
-                      onClick={e => {
-                        /* THE WHOLE RULE, IN ONE BRANCH, ON ONE CONTROL.
-                           The chevron is a SPAN inside this button rather than a
-                           second button beside it, and the difference is not
-                           laziness: the active tab's plate and its 2px underline
-                           are drawn on .tl-switch__item, so a chevron outside it
-                           would sit outside the mark that says you are here, and
-                           a second <button> would put a second focus stop in a
-                           row that already scrolls on a phone. Which half was
-                           pressed is a question the event can answer.
-
-                             · ON THE CHEVRON — the list, from anywhere. This is
-                               the founder's "a dropdown right where the tab is":
-                               standing on Flow, Map's members are one press away.
-                             · ON THE WORD, outside the group — a tab, unchanged:
-                               it takes you in, to whichever member you were on
-                               last.
-                             · ON THE WORD, inside the group — the list. Going to
-                               the view you are already on is a no-op, so the
-                               press spends itself on the only other thing the tab
-                               has to offer, and the target is the whole tab
-                               rather than 9px of glyph, which is what makes this
-                               work under a thumb.
-
-                           A KEYBOARD gets the word's behaviour (Enter targets
-                           the button itself): Tab to MAP, Enter to enter it,
-                           Enter again for the list. Two presses instead of one,
-                           no gesture to discover, everything reachable.
-
-                           A group with one member never reaches any of it — five
-                           tabs behave exactly as they did. */
-                        const onChev = !!(e.target as HTMLElement | null)?.closest?.('.tl-switch__disc');
-                        if (many && (onChev || here)) {
-                          setMarkOpen(false);
-                          placeGroupMenu(g.id);        // measure before the list exists
-                          setOpenGroup(o => o === g.id ? null : g.id);
-                          return;
-                        }
-                        setOpenGroup(null);
-                        leaveSearch(g.members.includes(view) ? view : lastMember.current[g.id]);
+                    aria-selected={here} aria-controls={`tab-${here ? view : GROUP_DEFAULT[g.id]}`}
+                    onClick={() => {
+                      setOpenGroup(null);
+                      leaveSearch(g.members.includes(view) ? view : lastMember.current[g.id]);
                     }}>
                     {g.label}
-                    {many && <span className="tl-switch__disc" aria-hidden="true">{I.chev}</span>}
                   </button>
                 );
               })}
             </nav>
+            {(() => {
+              const g = GROUPS.find(x => x.id === group);
+              if (!g || g.members.length < 2) return null;
+              const cur = view;                  // the active group always holds the view
+              return (
+                <button type="button" id="subBtn" className="tl-subview"
+                  aria-haspopup="menu" aria-expanded={openGroup === g.id} aria-controls={`menu-${g.id}`}
+                  title={`${g.label}: choose a view`}
+                  onClick={() => {
+                    setMarkOpen(false);
+                    placeGroupMenu(g.id);        // measure before the list exists
+                    setOpenGroup(o => o === g.id ? null : g.id);
+                  }}>
+                  {VIEWS[cur].seg}
+                  <span className="tl-subview__chev" aria-hidden="true">{I.chev}</span>
+                </button>
+              );
+            })()}
 
             {/* THE SECOND LEVEL IS BACK IN HERE — BEHIND THE TABS, NOT BESIDE
                 THEM. It was a row of three or four segs sitting next to the six

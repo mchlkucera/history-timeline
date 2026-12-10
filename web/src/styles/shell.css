@@ -1941,7 +1941,7 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
 .tl-menu__theme .tl-seg__item[aria-checked="true"] {
   background: var(--tl-surface);
   color: var(--tl-ink);
-  font-weight: var(--tl-w-semi);
+  font-weight: var(--tl-w-medium);
   box-shadow: 0 0 0 var(--tl-border) var(--tl-rule), 0 1px 2px rgba(18, 24, 26, .06);
 }
 
@@ -1981,7 +1981,6 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
 .tl-switch__item[aria-selected="true"] {
   background: var(--tl-surface);
   color: var(--tl-ink);
-  font-weight: var(--tl-w-semi);
   box-shadow: 0 0 0 var(--tl-border) var(--tl-rule), 0 1px 2px rgba(18, 24, 26, .06);
 }
 .tl-switch__item[aria-selected="true"]::after { content: none; }
@@ -2020,7 +2019,7 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   border-radius: var(--tl-radius-control);
   font-size: var(--tl-text-body);
 }
-.tl-menu__item[aria-current="true"] { background: var(--tl-surface-3); font-weight: var(--tl-w-medium); }
+.tl-menu__item[aria-current="true"] { background: var(--tl-surface-3); }
 .tl-menu__item[aria-current="true"]::before { content: none; }
 .tl-menu__sep { margin: 4px 0; background: var(--tl-rule-soft); }
 .tl-menu__theme { min-height: var(--tl-ctl); gap: 12px; padding: 0 0 0 8px; }
@@ -2077,3 +2076,84 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
 .tl-panel__hd .tl-iconbtn[aria-expanded] { background: transparent; color: var(--tl-ink-3); }
 .tl-panel__hd .tl-iconbtn:hover { background: var(--tl-hover); color: var(--tl-ink); }
 .tl-panel__help { cursor: help; }
+
+
+/* =============================================================================
+   ROUND 2 · D — HIERARCHY. "This is still unmodern or not good enough visual
+   hierarchy" (Michal, 10. 12. 2026). One focal point — the selection; the
+   chrome recedes. Hierarchy from weight, size and ink, not from boxes.
+   The type ladder is the board's: group header 13/600 ink-1 (panel titles),
+   lane label 12/500 ink-3 (row labels).
+   ============================================================================= */
+
+/* ── Top bar: glyph, three words on a sliding thumb, one subtle picker ──────── */
+.tl-mark__btn { color: var(--tl-ink-2); }
+.tl-mark__btn svg { width: 20px; height: 20px; }
+.tl-mark__btn:hover { color: var(--tl-ink); }
+
+.tl-switch {
+  position: relative;
+  height: var(--tl-ctl);
+  gap: 0;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--tl-radius-control);
+  background: var(--tl-surface-2);
+  box-shadow: inset 0 1px 1px rgba(18, 24, 26, .05);
+}
+.tl-switch__thumb {
+  position: absolute;
+  top: 2px; bottom: 2px; left: 0;
+  width: var(--tl-thumb-w, 0px);
+  transform: translateX(var(--tl-thumb-x, 0px));
+  border-radius: calc(var(--tl-radius-control) - 2px);
+  background: var(--tl-surface);
+  box-shadow: 0 0 0 var(--tl-border) var(--tl-rule-soft), 0 1px 2px rgba(18, 24, 26, .10);
+  transition: transform var(--tl-dur-base) var(--tl-ease), width var(--tl-dur-base) var(--tl-ease);
+  pointer-events: none;
+}
+.tl-switch[data-thumb="off"] .tl-switch__thumb { opacity: 0; }
+.tl-switch__item,
+.tl-switch__item:hover,
+.tl-switch__item[aria-selected="true"] {
+  position: relative;
+  z-index: 1;
+  padding: 0 12px;
+  background: transparent;
+  box-shadow: none;
+}
+.tl-switch__item { color: var(--tl-ink-3); font-weight: var(--tl-w-medium); }
+.tl-switch__item:hover { color: var(--tl-ink-2); }
+.tl-switch__item[aria-selected="true"] { color: var(--tl-ink); }
+
+.tl-subview {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: var(--tl-ctl);
+  margin-left: -12px;                 /* sits with the switcher, not apart from it */
+  padding: 0 6px 0 8px;
+  border: 0;
+  border-radius: var(--tl-radius-control);
+  background: transparent;
+  color: var(--tl-ink-2);
+  font: var(--tl-w-medium) var(--tl-text-body)/1 var(--tl-font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--tl-dur-fast) var(--tl-ease), color var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-subview:hover, .tl-subview[aria-expanded="true"] { background: var(--tl-hover); color: var(--tl-ink); }
+.tl-subview__chev { display: block; width: 10px; height: 10px; color: var(--tl-ink-3); transition: transform var(--tl-dur-fast) var(--tl-ease); }
+.tl-subview__chev svg { display: block; width: 100%; height: 100%; }
+.tl-subview[aria-expanded="true"] .tl-subview__chev { transform: rotate(180deg); }
+
+/* ONE TYPE LADDER: nothing changes size, family or weight on hover or
+   selection ("i dont like the font change", Michal, 10. 12. 2026) — the
+   thumb, the fill and the ink carry the state. */
+.tl-seg__item, .tl-seg__item[aria-pressed="true"], .tl-seg__item[aria-checked="true"],
+.tl-switch__item, .tl-switch__item[aria-selected="true"],
+.chip, .chip.on, .tl-chip, .tl-chip[aria-pressed="true"],
+.tl-menu__item, .tl-menu__item[aria-current="true"] { font-weight: var(--tl-w-medium); }
+.tl-menu__item, .tl-menu__item[aria-current="true"] { font-weight: var(--tl-w-regular); }
