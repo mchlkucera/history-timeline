@@ -240,6 +240,13 @@ export const Globe = {
     } finally {
       this.loading = false;
     }
+    // THE SIZE IT HAS NOW, NOT THE ONE IT HAD WHEN THE IMPORT STARTED (audit
+    // D10, 10. 12. 2026: "the texture is blurry"). load() captured w × h
+    // before sizeRenderers ran — Globe.H was still its 600 default — and every
+    // render() during the import returned early, so a 1440 × 855 canvas kept a
+    // 1440 × 600 drawing buffer, stretched into an egg and blurred by the
+    // stretch. One render() here resizes the engine to the canvas as it stands.
+    if (this.engine) this.render();
   },
 };
 

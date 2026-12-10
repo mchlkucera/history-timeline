@@ -118,6 +118,9 @@ const OPEN_KEY = 'tl-layers-open';
 /** The width at or above which a column is the default. Same 760px seam every
  *  panel in this app turns into a sheet at — app.css and shell.css §13. */
 const WIDE = '(min-width: 760px)';
+/** Where a landing must not open the column by itself: a phone either way up,
+ *  or a small touch tablet. */
+const NARROW = '(max-width: 759px), (pointer: coarse) and (max-width: 1023px)';
 
 export const LayerPanel = {
   host: null as HTMLElement | null,
@@ -133,6 +136,7 @@ export const LayerPanel = {
   _built: false,
   _themes: null as HTMLButtonElement | null,
   _themesKey: '',
+  _on: '',                           // the lane a touch reader chose (N12)
 
   init() {
     const host = this.host = $<HTMLElement>('#layerPanel');
@@ -207,7 +211,7 @@ export const LayerPanel = {
       sw.type = 'button';
       sw.dataset.lbar = 'switch';
       sw.append(el('span', 'tl-lswitch__g', COLS), el('span', 'tl-lswitch__w', 'Layers'));
-      sw.addEventListener('click', () => this.setOpen(!this.open));
+      sw.addEventListener('click', () => this.setOpen(!this.open, true, true));
       bar.append(sw, add, grp, cnt);
       /* THE THEMES ARE BELOW THE FOLD, SO THE FOLD SAYS SO. The default board
          is the prototype's "Top level": regions, then Themes — and at 1440×900
@@ -233,7 +237,7 @@ export const LayerPanel = {
        a rotation is not a request to undo it. */
     if (typeof matchMedia !== 'undefined') {
       matchMedia(WIDE).addEventListener('change', () => {
-        if (this.stored() === null) this.setOpen(this.readOpen(), false);
+        if (this.stored() === null) this.setOpen(this.readOpen(), false, true);
       });
     }
     this.apply();
@@ -300,7 +304,13 @@ export const LayerPanel = {
    * geometry in the SAME frame the canvas is drawn at it, which is what keeps
    * the lock at 0.000px across a collapse-and-expand.
    */
-  setOpen(v: boolean, remember = true) {
+  setOpen(v: boolean, remember = true, reader = false) {
+    /* A LANDING DOES NOT OPEN THE COLUMN ON A PHONE. Lab.tsx's flashLayer
+       opens it to point at the row a search landed on; at 390px that column
+       covered half the bar the reader had just landed on. Only the reader's
+       own press (the switch, `reader`) opens it on a narrow or touch screen;
+       there the canvas names the bands itself. */
+    if (v && !this.open && !reader && typeof matchMedia !== 'undefined' && matchMedia(NARROW).matches) return;
     this.open = v;
     if (remember) {
       try { if (typeof localStorage !== 'undefined') localStorage.setItem(OPEN_KEY, v ? 'on' : 'off'); }
@@ -477,6 +487,7 @@ export const LayerPanel = {
     const d = layerDef(id); if (!d) return;
     const r = el('div', 'tl-lrow tl-lrow--layer' + (indent ? ' tl-lrow--in' : ''));
     r.dataset.lid = id;
+    if (id === this._on) r.classList.add('is-on');
     const dot = el('span', 'tl-ldot');
     dot.style.background = d.si === null ? 'var(--tl-ink-3)' : `var(--s${d.si + 1})`;
     const nm = el('div', 'tl-lname'); nm.textContent = d.name; nm.dataset.a = 'drag';
@@ -539,8 +550,21 @@ export const LayerPanel = {
       const pad = r.type !== 'layer' ? 0 : clamp(L.headH - 3, 0, Math.max(0, h - 20));
       // a group's first lane: the GROUP's name sits at the first row of marks,
       // the lane's own name on the line under it (SPEC-2 E)
-      r.el.style.paddingTop = (r.el.dataset.grp ? pad + 18 : pad) + 'px';
+      const padTop = r.el.dataset.grp ? pad + 18 : pad;
+      r.el.style.paddingTop = padTop + 'px';
       r.el.classList.toggle('is-thin', h < 26);
+      /* AUDIT D7 · A SUB-LANE WITH NOTHING IN IT SAYS NOTHING. Zoomed to a
+         century where Middle East & Africa has no Essentials, that lane is a
+         22px sliver under its group's name, and its label was drawn over the
+         heading. A lane of a group that holds no marks, or whose row has no
+         room for its line under the group's name, hides its label (by
+         visibility, so nothing reflows). Solo and temporary lanes keep theirs:
+         they are their own heading. */
+      if (r.type === 'layer') {
+        const empty = !(L.spreads?.length || L.events?.length || L.pockets?.length);
+        const grouped = r.el.classList.contains('tl-lrow--b') && !r.el.classList.contains('tl-lrow--temp');
+        r.el.classList.toggle('is-mute', grouped && (empty || h < padTop + 16));
+      }
     }
     this.placePocket(lay, byKey);
     this.placeThemes(lay);
@@ -579,7 +603,11 @@ export const LayerPanel = {
     if (!sc || !cv || !bar || bar.hidden || !sc.clientHeight) return [];
     // at the foot of the sheet nothing is below, whatever the bar is covering
     if (sc.scrollTop >= sc.scrollHeight - sc.clientHeight - 2) return [];
-    const fold = Math.min(sc.getBoundingClientRect().bottom, bar.getBoundingClientRect().top) - 6;
+    // AUDIT D7: while the signpost is up its own top is the fold — a group
+    // whose row sits behind it is as hidden as one below the bar
+    const th = this._themes;
+    const edge = th && !th.hidden && th.offsetParent ? th.getBoundingClientRect().top : bar.getBoundingClientRect().top;
+    const fold = Math.min(sc.getBoundingClientRect().bottom, edge) - 6;
     const top = cv.getBoundingClientRect().top;
     const out: { L: any; g: GNode }[] = [];
     for (const L of lay.lanes) {
@@ -688,6 +716,14 @@ export const LayerPanel = {
         Layers.remove(lid);
       } break;
       case 'detail': if (lid) openDetail(t, lid); break;
+      // AUDIT N12: on touch a tap on a lane's name chooses it, and only the
+      // chosen lane shows its controls (app.css §6); a second tap lets go
+      case 'drag': if (lid && row && typeof matchMedia !== 'undefined' && matchMedia('(hover: none)').matches) {
+        const on = !row.classList.contains('is-on');
+        this.host?.querySelectorAll('.tl-lrow.is-on').forEach(n => n.classList.remove('is-on'));
+        row.classList.toggle('is-on', on);
+        this._on = on ? lid : '';                  // survives the next build()
+      } break;
     }
   },
 

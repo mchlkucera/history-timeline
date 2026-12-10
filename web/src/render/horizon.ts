@@ -2,9 +2,17 @@
 // ================= ⑥b INFORMATION HORIZON =================
 // Ported from prototypes/partB.html. Only change: `cv` is resolved in init().
 import {
-  $, EVENTS, GEO, YEARS, catColor, fitCanvas, fmtY, fontMono, fontUI, repaintOnFonts,
+  $, EVENTS, GEO, YEARS, catColor, fitCanvas, fmtYear, fontUI, repaintOnFonts,
   TimeStore, tokens,
 } from './shared';
+import { plateFrame, stageHeight } from './frame';
+import '../styles/horizon.css';
+
+/** The two states a news row can be in: heard here already (a tick), or
+ *  still on the road (an arrow). currentColor, so the row's ink decides. */
+const ICON_HEARD = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_TRANSIT = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h9M8.5 4.5L12 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const esc = (t: string) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 
 export const Horizon = {
   cv: null as unknown as HTMLCanvasElement, H: 420, city: null as any, year: 1776,
@@ -77,14 +85,23 @@ export const Horizon = {
 
   render() {
     if (!this.cv) return;
-    const d = fitCanvas(this.cv, this.H); if (!d) return;
-    const { cw, ctx } = d; const T = tokens(); const H = this.H;
+    // THE STAGE, NOT A BAND (audit D25): the whole stage height, and the plate
+    // framed exactly as Borders frames it (frame.ts) — it used to be stretched
+    // to (width × the band Lab gives it). this.H is only a hidden view's fallback.
+    const cw0 = this.cv.clientWidth || this.cv.parentElement!.clientWidth;
+    const d = fitCanvas(this.cv, cw0 ? stageHeight(this.cv, cw0) : this.H); if (!d) return;
+    const { cw, ctx } = d; const T = tokens(); const H = d.ch;
     const c = this.city || this.CITIES[0];
     ctx.fillStyle = T.sea; ctx.fillRect(0, 0, cw, H);
-    const MW = cw, MH = H;
-    const px = (lon: number) => (lon + 180) / 360 * MW, py = (lat: number) => (85 - lat) / 145 * MH;
+    const { mw: MW, mh: MH, ox, oy } = plateFrame(cw, H);
+    const px = (lon: number) => ox + (lon + 180) / 360 * MW, py = (lat: number) => oy + (85 - lat) / 145 * MH;
     const snap = this.nearestYear(this.year);
-    ctx.globalAlpha = .30; ctx.fillStyle = T.ink2;
+    // ONE LAND, NOT A STACK OF FILMS (audit D25: "a grey wedge over northern
+    // Canada"). Each territory was filled at 30% on its own, so where two of
+    // the atlas's polygons overlap — Russian America over Alaska — the ground
+    // went twice as dark. Land is now filled solid, then the sea is laid over
+    // all of it at 70%: the same 30% grey, and an overlap is just land.
+    ctx.fillStyle = T.ink2;
     for (const f of GEO[snap]) {
       if (f.area < 3) continue;
       ctx.beginPath();
@@ -94,6 +111,7 @@ export const Horizon = {
       }
       ctx.fill();
     }
+    ctx.globalAlpha = .70; ctx.fillStyle = T.sea; ctx.fillRect(0, 0, cw, H);
     ctx.globalAlpha = 1;
     const sp = this.speed(this.year);
     const rings: [number, string][] = [[7, '1 week'], [30, '1 month'], [182, '6 months']];
@@ -110,7 +128,7 @@ export const Horizon = {
       ctx.strokeStyle = reach; ctx.globalAlpha = .5; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.2;
       ctx.beginPath(); ctx.ellipse(cxp, cyp, degLon / 360 * MW, degLat / 145 * MH, 0, 0, 7); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.globalAlpha = .85; ctx.fillStyle = reach; ctx.font = fontMono(10.5);   // "1 week" is a measurement
+      ctx.globalAlpha = .85; ctx.fillStyle = reach; ctx.font = fontUI(12);
       ctx.fillText(lab, cxp, cyp - degLat / 145 * MH - 4);
       ctx.globalAlpha = 1;
     }
@@ -141,17 +159,17 @@ export const Horizon = {
     feed.sort((a, b) => b.arrive - a.arrive);
     $('#hzFeed')!.innerHTML = feed.length ? feed.map(f => {
       const lag = f.days < 1.5 ? 'same day' : (f.days < 45 ? `${Math.round(f.days)} days` : `${(f.days / 30.4).toFixed(1)} months`);
-      return `<div class="newsitem ${f.known ? 'known' : ''}">
-        <div class="h">${f.ev[2]}</div>
-        <div class="d">${fmtY(f.ev[0])} · ${f.place} · ${Math.round(f.km).toLocaleString()} km</div>
-        <div class="lag">${f.known ? `news took ${lag} — already known here` : `STILL IN TRANSIT · ${lag} away`}</div></div>`;
+      const say = `${f.ev[2]} — ${fmtYear(f.ev[0])}, ${f.place}, ${Math.round(f.km).toLocaleString()} km. ` +
+        (f.known ? `News took ${lag}; already known here.` : `Still in transit, ${lag} away.`);
+      return `<div class="hz-row${f.known ? ' known' : ''}" title="${esc(say)}" aria-label="${esc(say)}">` +
+        `${f.known ? ICON_HEARD : ICON_TRANSIT}<span class="t">${esc(f.ev[2])}</span><span class="lag">${lag}</span></div>`;
     }).join('') : '<div class="note">No located events in the twelve years before this date.</div>';
     $('#hzSpeed')!.textContent = `news moves ~${sp >= 1e6 ? 'instantly' : Math.round(sp) + ' km/day'} · ${this.speedLabel(this.year)}`;
-    $('#hzCap')!.innerHTML = `<b>Standing in ${c[0]} in ${fmtY(this.year)}.</b> Rings show how far word had spread after a week, a month, six months. ` +
+    $('#hzCap')!.innerHTML = `<b>Standing in ${c[0]} in ${fmtYear(this.year)}.</b> Rings show how far word had spread after a week, a month, six months. ` +
       // wording has to hold in both themes: in-transit spokes are full-strength ink, which
       // is dark on the light plate and light on the dark one. "Bold" is true of both.
       `Each spoke is one event reporting back to you. A bold spoke is still on the road — it had already happened, ` +
-      `but word had not arrived; those are the ones marked <b>STILL IN TRANSIT</b> in the panel. The faded spokes had been heard here already.`;
+      `but word had not arrived; those carry an arrow in the panel. The faded spokes, ticked there, had been heard here already.`;
   },
   init() {
     this.cv = $<HTMLCanvasElement>('#hzCanvas')!;

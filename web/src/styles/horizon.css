@@ -1,0 +1,27 @@
+/* =============================================================================
+   horizon.css — the Horizon view's "In transit" list. Its own file, imported by
+   src/render/horizon.ts, which writes these rows.
+
+   ONE LINE PER ITEM, WITH AN ICON (audit D25, 10. 12. 2026): "Horizon's list
+   takes four lines per item in a 205px column ('news took 6 days — already
+   known here' repeated)". The icon says which of the two states a row is in —
+   still on the road, or already heard here — and the right-hand number says
+   how long word took. Year, place and distance are in the row's title.
+   ============================================================================= */
+#hzFeed .hz-row {
+  display: flex; align-items: center; gap: var(--tl-space-3);
+  min-height: 28px; padding: 0 var(--tl-space-1, 2px);
+  border-bottom: var(--tl-border) solid var(--tl-rule-soft);
+  font-size: var(--tl-text-body); color: var(--tl-ink);
+}
+#hzFeed .hz-row:last-child { border-bottom: none; }
+#hzFeed .hz-row svg { flex: none; width: 14px; height: 14px; }
+#hzFeed .hz-row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#hzFeed .hz-row .lag {
+  flex: none; font-size: var(--tl-text-meta); font-variant-numeric: tabular-nums;
+  font-weight: var(--tl-w-semi);
+}
+/* heard already: the quiet half of the list */
+#hzFeed .hz-row.known { color: var(--tl-ink-2); }
+#hzFeed .hz-row.known .lag { color: var(--tl-ink-3); font-weight: var(--tl-w-regular); }
+#hzFeed .hz-row.known svg { color: var(--tl-ink-3); }
