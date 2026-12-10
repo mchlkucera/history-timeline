@@ -257,6 +257,7 @@ const cache = (!args.has('--fresh') && fs.existsSync(CACHE_FILE))
 cache.wp ??= {};   // title asked → { title, qid, image, disambig, missing }
 cache.wd ??= {};   // qid → { P41: [...], P94: [...], P18: [...], born, inception }
 cache.head ??= {}; // url → HTTP status
+cache.commons ??= {}; // file → { text } (description + visible categories, for the state checks)
 const saveCache = () => {
   fs.mkdirSync(path.dirname(CACHE_FILE), { recursive: true });
   fs.writeFileSync(CACHE_FILE, JSON.stringify(cache));
@@ -391,6 +392,73 @@ function pickFile(list, s, e) {
   return scored[0]?.f.file ?? null;
 }
 
+/* ── STATES: NO MAPS, NO INVENTED FLAGS (coordinator, 2026-12-10) ────────────
+   A state's chip is its own mark or nothing. Two rules, read off the file's
+   name, its Commons description and its visible categories:
+   · a lead image that is a MAP (map, locator, location, extent, territory,
+     borders, orthographic) is dropped — at 16 px a map is an unreadable blob,
+     and no picture beats that; a lead image is kept only when it reads as an
+     emblem, seal, coin, monument, artefact or portrait;
+   · a flag or arms described as a reconstruction, conjectural, hypothetical,
+     "attributed" or a modern design is dropped, as are four named ones.
+   Nazi Germany stays pictureless (WIKI table). */
+const INVENTED_FILES = new Set([
+  'Flag of Tang Dynasty (China).svg', 'Flag of the Mongol Empire 3.svg',
+  'Flag of the Göktürks Khaganate.svg', 'Flag of Zulu.png',
+].map(f => f.replace(/ /g, '_')));
+const INVENTED = /reconstruct|conjectur|hypothetic|\battributed\b|modern design|fictitious|fantasy/i;
+const MAP_NAME = /map|locator|location|extent|territor|borders|orthographic|mapa|carte|karte/i;
+const MAP_DESC = /\bmaps?\b|locator|orthographic|\bextent\b|territor/i;
+const EMBLEM = /emblem|seal|coat of arms|\barms\b|coin|tetradrachm|drachm|statue|sculpture|relief|monument|temple|pyramid|tower|ruin|palace|portrait|mask|banner|symbol|artefact|artifact|stele|stela|\bdisc\b|spear|cliff dwelling|parthenon|enclosure|puerta|gate|manuscript|illuminat/i;
+
+async function resolveCommons(fileList) {
+  const todo = [...new Set(fileList.filter(Boolean).map(f => String(f).replace(/ /g, '_')))].filter(f => !(f in cache.commons));
+  await pool(chunk(todo, 20), CONCURRENCY, async (batch) => {
+    const text = new Map(batch.map(f => [f, '']));
+    const back = new Map(batch.map(f => [`File:${f}`.replace(/_/g, ' '), f]));
+    let cont = {};
+    for (let round = 0; round < 6 && cont; round++) {
+      const u = new URL('https://commons.wikimedia.org/w/api.php');
+      Object.entries({
+        action: 'query', format: 'json', formatversion: '2', prop: 'imageinfo|categories',
+        iiprop: 'extmetadata', iiextmetadatafilter: 'ImageDescription|ObjectName',
+        clshow: '!hidden', cllimit: 'max', titles: batch.map(f => `File:${f}`).join('|'), ...cont,
+      }).forEach(([k, v]) => u.searchParams.set(k, v));
+      const j = await (await get(u)).json();
+      for (const pg of j.query?.pages || []) {
+        const f = back.get(pg.title);
+        if (!f) continue;
+        const md = pg.imageinfo?.[0]?.extmetadata || {};
+        const desc = [md.ImageDescription?.value, md.ObjectName?.value].filter(Boolean).join(' ').replace(/<[^>]+>/g, ' ');
+        const cats = (pg.categories || []).map(c => c.title.replace(/^Category:/, '')).join(' | ');
+        text.set(f, `${text.get(f)} ${desc} | ${cats}`);
+      }
+      cont = j.continue || null;
+    }
+    for (const [f, t] of text) cache.commons[f] = { text: t.replace(/\s+/g, ' ').trim() };
+    saveCache();
+  });
+}
+
+/** Why a state's candidate picture is refused, or null when it may be used. */
+function stateReject(c) {
+  const f = String(c.file).replace(/ /g, '_');
+  const meta = cache.commons[f]?.text || '';
+  if (c.kind === 'flag' || c.kind === 'coa') {
+    if (INVENTED_FILES.has(f)) return 'invented (named)';
+    const m = INVENTED.exec(`${f} ${meta}`);
+    return m ? `invented ("${m[0]}")` : null;
+  }
+  if (c.kind === 'lead') {
+    const name = f.replace(/\.[a-z]+$/i, '');
+    const cats = meta.split(' | ').slice(1).join(' | ');
+    const m = MAP_NAME.exec(name) || MAP_NAME.exec(cats) || MAP_DESC.exec(meta);
+    if (m) return `map ("${m[0]}")`;
+    return EMBLEM.test(`${name} ${meta}`) ? null : 'not clearly an emblem';
+  }
+  return null;
+}
+
 async function headOk(url) {
   if (!(url in cache.head)) {
     try { cache.head[url] = (await get(url, { method: 'HEAD' })).status; }
@@ -427,26 +495,33 @@ for (const it of items) {
 }
 await resolveEntities([...pageOf.values()].map(p => p.qid));
 
+function picturesOf(it, p) {
+  const wd = (p.qid && cache.wd[p.qid]) || {};
+  const s = it.start, e = it.end;
+  const lead = p.image ? [{ file: p.image, kind: 'lead' }] : [];
+  return (FILE[it.id] ? [{ file: FILE[it.id][0], kind: FILE[it.id][1] }] : []).concat(
+    it.group === 'polity' ? [{ file: pickFile(wd.P41, s, e), kind: 'flag' }, { file: pickFile(wd.P94, s, e), kind: 'coa' }, ...lead]
+    : it.group === 'person' ? [{ file: pickFile(wd.P18, s, e), kind: 'portrait' }, ...lead]
+    : [...lead, { file: pickFile(wd.P18, s, e), kind: 'image' }]).filter(c => c.file);
+}
+await resolveCommons(items.filter(it => it.group === 'polity' && pageOf.has(it.id))
+  .flatMap(it => picturesOf(it, pageOf.get(it.id)).map(c => c.file)));
+
 const manifest = {};
-const misses = [], doubtful = [];
+const misses = [], doubtful = [], refused = [];
 await pool(items, CONCURRENCY, async (it) => {
   const p = pageOf.get(it.id);
   if (!p) { misses.push(`${it.id}  (${candidatesOf(it).length ? 'no article' : 'skipped by WIKI table'})`); return; }
   const wd = (p.qid && cache.wd[p.qid]) || {};
-  const s = it.start, e = it.end;
-  const lead = p.image ? [{ file: p.image, kind: 'lead' }] : [];
-  const cands = (FILE[it.id] ? [{ file: FILE[it.id][0], kind: FILE[it.id][1] }] : []).concat(
-    it.group === 'polity' ? [{ file: pickFile(wd.P41, s, e), kind: 'flag' }, { file: pickFile(wd.P94, s, e), kind: 'coa' }, ...lead]
-    : it.group === 'person' ? [{ file: pickFile(wd.P18, s, e), kind: 'portrait' }, ...lead]
-    : [...lead, { file: pickFile(wd.P18, s, e), kind: 'image' }]);
-  for (const c of cands) {
-    if (!c.file) continue;
+  for (const c of picturesOf(it, p)) {
+    const why = it.group === 'polity' ? stateReject(c) : null;
+    if (why) { refused.push(`${it.id}  ${c.kind} ${c.file}: ${why}`); continue; }
     const src = commonsThumb(c.file);
     if (!src || !(await headOk(src))) continue;
     manifest[it.id] = { src, kind: c.kind };
     break;
   }
-  if (!manifest[it.id]) misses.push(`${it.id}  (article "${p.title}" has no free image)`);
+  if (!manifest[it.id]) misses.push(`${it.id}  (article "${p.title}": no usable free image)`);
   if (it.group === 'person' && wd.born != null) {
     const slack = it.start < 0 ? 40 : 3;
     if (Math.abs(wd.born - it.start) > slack) doubtful.push(`${it.id} → "${p.title}" born ${wd.born}, bar starts ${it.start}`);
@@ -471,4 +546,5 @@ for (const g of groups) {
   console.log(`  ${g.padEnd(7)} ${got.length}/${all.length} (${Math.round(100 * got.length / all.length)}%)  ${JSON.stringify(kinds)}`);
 }
 if (misses.length) console.log(`\nno picture (${misses.length}):\n  ` + misses.sort().join('\n  '));
+if (refused.length) console.log(`\nrefused state pictures (${refused.length}):\n  ` + refused.sort().join('\n  '));
 if (doubtful.length) console.log(`\ndoubtful (${doubtful.length}):\n  ` + doubtful.sort().join('\n  '));
