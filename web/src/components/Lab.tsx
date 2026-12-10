@@ -624,7 +624,7 @@ type SRow =
    does), then "on its own row" when the thing has curated contents, then the
    other lanes on the board that hold it, then Map and Flow when they can show
    it. Five at most. */
-interface Ctx { key: string; label: string; meta?: string; short: string; act: () => void }
+interface Ctx { key: string; label: string; meta?: string; short: string; act: () => void; expand?: true }
 /** A lane's name, short enough to trail a row: the lane part when the region
  *  makes it long ("MidEast & Africa · States & empires" → "States & empires"). */
 const laneShort = (name: string) => (name.length > 22 && name.includes(' · ') ? name.split(' · ').pop()! : name);
@@ -2942,8 +2942,11 @@ export default function Lab() {
     // 2. ON ITS OWN ROW, its contents open under it (the expand-in-place pocket).
     const K = onTl ? kidsOf(id) : null;
     if (K) {
+      // IT READS AS EXPANDING, NOT AS ANOTHER LANE (the owner: "when expansion
+      // is possible … when i highlight it then i see the option to expand it"):
+      // the verb, an expand glyph and the count — the card's own Inside row.
       out.push({
-        key: 'row', label: sub.type === 'life' ? 'Life on its own row' : 'On its own row', short: 'on its own row',
+        key: 'row', label: 'Expand', short: 'expand', expand: true,
         meta: `${K.kids.length} inside`,
         // the canvas's own "land with the pocket open": the pocket opens the
         // moment the block is drawn, however long the lane takes to arrive
@@ -2980,7 +2983,7 @@ export default function Lab() {
   useEffect(() => {
     const box = document.getElementById('cmdk');
     if (!box) return;
-    const act = !sRows.length ? '' : sCtx >= 0 ? `searchCtx-${sCtx}` : `searchRow-${sSel}`;
+    const act = !sRows.length ? '' : sCtx >= 1 ? `searchCtx-${sCtx}` : `searchRow-${sSel}`;
     if (act) box.setAttribute('aria-activedescendant', act); else box.removeAttribute('aria-activedescendant');
   }, [sRows, sSel, sCtx]);
 
@@ -3017,21 +3020,23 @@ export default function Lab() {
       const k = ev.key;
       if ((k === 'k' || k === 'K') && (ev.metaKey || ev.ctrlKey)) return;   // ⌘K refocuses
       const rows = sRowsRef.current;
-      /* THE CONTEXT MENU, when it is open, has the keys first: ↑ ↓ (and Tab)
-         move through the places, Enter lands there, ← and Esc fold it back
-         into the row. Anything else — typing — falls through and re-searches,
-         which shuts it. */
+      /* THE HIGHLIGHTED ROW'S PLACES ARE ALREADY ON SCREEN (the owner: "the
+         lane selection should be possible to reach by arrows"), so ← and → walk
+         them whatever the caret is doing — this is a search box, and Home/End
+         still move the caret. The default place (chip 0, ticked) is where the
+         row stands with nothing focused, so the first → reaches the next one:
+         Expand, when there is one. Tab and ⇧Tab walk them too, and let go at
+         the ends. Enter lands on the focused chip, Esc unfocuses it first. */
       const ci = sCtxRef.current;
       const opts = rows.length ? ctxOf(rows[sSelRef.current]) : [];
-      if (ci >= 0 && opts.length > 1) {
-        const n = opts.length;
-        if (k === 'Escape' || k === 'ArrowLeft') { ev.preventDefault(); ev.stopPropagation(); setSCtx(-1); return; }
-        if (k === 'ArrowDown' || (k === 'Tab' && !ev.shiftKey)) { ev.preventDefault(); setSCtx((ci + 1) % n); return; }
-        if (k === 'ArrowUp' || (k === 'Tab' && ev.shiftKey)) { ev.preventDefault(); setSCtx((ci - 1 + n) % n); return; }
-        if (k === 'Enter') { ev.preventDefault(); const c = opts[ci]; if (c) takeCtx(c); return; }
-      } else if (opts.length > 1 && ((k === 'Tab' && !ev.shiftKey)
-        || (k === 'ArrowRight' && box.selectionStart === box.value.length && box.selectionEnd === box.value.length))) {
-        ev.preventDefault(); setSCtx(0); return;
+      if (opts.length > 1) {
+        const n = opts.length, at = Math.max(ci, 0);
+        const fwd = k === 'ArrowRight' || (k === 'Tab' && !ev.shiftKey);
+        const back = k === 'ArrowLeft' || (k === 'Tab' && ev.shiftKey);
+        if (fwd && !(k === 'Tab' && at >= n - 1)) { ev.preventDefault(); setSCtx(Math.min(at + 1, n - 1)); return; }
+        if (back && !(k === 'Tab' && ci < 1)) { ev.preventDefault(); setSCtx(at - 1 >= 1 ? at - 1 : -1); return; }
+        if (k === 'Escape' && ci >= 1) { ev.preventDefault(); ev.stopPropagation(); setSCtx(-1); return; }
+        if (k === 'Enter' && ci >= 1) { ev.preventDefault(); const c = opts[ci]; if (c) takeCtx(c); return; }
       }
       if (k === 'Escape') {
         // Escape in the field closes the LIST first and gives the field up
@@ -4741,20 +4746,20 @@ export default function Lab() {
                   // the word) and says why, but it cannot be clicked, cannot
                   // be arrowed onto and cannot frame anything.
                   const dead = r.to === null;
-                  // THE SELECTED ROW NAMES ITS PLACE AS A CONTROL ("in Music ▾")
-                  // when there is more than one place to choose; then the
-                  // second line and the lane after the years would only say it
-                  // twice, so they step aside.
+                  // THE HIGHLIGHTED ROW SHOWS ITS PLACES (the owner: "when i
+                  // highlight it then i see the option to expand it") as a
+                  // line of chips under it — only that row, so the list stays
+                  // one row per thing. The lane after the years and the second
+                  // line would say what the ticked chip says, so they step aside.
                   const ctx = sel && selCtx.length > 1 ? selCtx : null;
-                  const open = !!ctx && sCtx >= 0;
                   const note = ctx ? null : needLine(r, view);
                   const yrs = r.h.end > r.h.start ? `${fmtBig(r.h.start)}–${fmtY(r.h.end)}` : fmtBig(r.h.start);
-                  return (<>
+                  return (
+                    <div className="tl-sugg__item" data-sel={String(sel)} data-ctx={ctx ? 'true' : undefined}>
                     <button id={`searchRow-${i}`} className="tl-sugg__row" role="option" aria-selected={sel} data-sel={String(sel)}
-                      /* An option cannot carry aria-expanded, so the row SAYS it:
-                         its place, and that → opens the others. */
-                      aria-label={ctx ? `${r.h.name}, ${yrs}, ${ctx[0].label.toLowerCase()}. Right arrow for ${ctx.length - 1} more ${ctx.length > 2 ? 'places' : 'place'}.` : undefined}
-                      data-open={ctx ? String(open) : undefined}
+                      /* The row SAYS its places: where Enter lands, and what
+                         ← → reach. */
+                      aria-label={ctx ? `${r.h.name}, ${yrs}, ${ctx[0].label.toLowerCase()}. Left and right arrows: ${ctx.slice(1).map(c => c.label.toLowerCase() + (c.meta ? ', ' + c.meta : '')).join('; ')}.` : undefined}
                       /* THE STYLING FOLLOWS THE LANDING, NOT THE TIMELINE'S
                          PLAN. `p.need === 'never'` only ever meant "no layer on
                          the timeline draws this", and on the Beliefs view — the
@@ -4775,35 +4780,35 @@ export default function Lab() {
                       <span className="tl-sugg__meta">
                         {yrs}{!ctx && r.h.lane ? ` · ${r.h.lane}` : ''}
                       </span>
-                      {ctx && (
-                        /* A span, not a nested button (a button may not hold
-                           one): the pointer gets it here, the keyboard gets the
-                           same menu with → or Tab, and a screen reader hears it
-                           as the option's aria-expanded popup. */
-                        <span className="tl-sugg__ctx" data-open={String(open)} aria-hidden="true"
-                          title="Where to see it (→)"
-                          onClick={e => { e.stopPropagation(); setSCtx(open ? -1 : 0); }}>
-                          {ctx[0].short}
-                          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4l2.5 2.5L7.5 4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                        </span>
-                      )}
                       {note && <span className="tl-sugg__need">{note}</span>}
                     </button>
-                    {open && ctx && (
-                      <div className="tl-sugg__places" role="group" aria-label={`Where to see ${r.h.name}`}>
+                    {ctx && (
+                      <div className="tl-sugg__chips" role="group" aria-label={`Where to see ${r.h.name}`}
+                        onMouseLeave={() => setSCtx(-1)}>
                         {ctx.map((c, j) => (
                           <button key={c.key} id={`searchCtx-${j}`} type="button" tabIndex={-1}
-                            className="tl-sugg__place" role="option" aria-selected={j === sCtx} data-sel={String(j === sCtx)}
+                            className="tl-sugg__chip" role="option"
+                            aria-selected={j === Math.max(sCtx, 0)} data-sel={String(j === sCtx)}
+                            data-default={j === 0 ? 'true' : undefined}
+                            aria-label={c.label + (c.meta ? `, ${c.meta}` : '') + (j === 0 ? ', default' : '')}
+                            title={c.expand ? 'Land it with its contents open under it, on its own row' : undefined}
                             onMouseDown={e => e.preventDefault()}
-                            onMouseEnter={() => setSCtx(j)}
+                            onMouseEnter={() => setSCtx(j === 0 ? -1 : j)}
                             onClick={() => takeCtx(c)}>
-                            <span className="tl-sugg__name">{c.label}</span>
-                            <span className="tl-sugg__meta">{j === 0 ? 'default' : c.meta || ''}</span>
+                            {j === 0 && (
+                              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2l2 2 4-4.4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                            )}
+                            {c.expand && (
+                              <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 3h7M3.5 6.5l2.5 2.5 2.5-2.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                            )}
+                            <span>{c.label}</span>
+                            {c.meta && <span className="tl-sugg__chip-n">{c.meta}</span>}
                           </button>
                         ))}
                       </div>
                     )}
-                  </>);
+                    </div>
+                  );
                 })() : r.k === 'l' ? (
                   <button id={`searchRow-${i}`} className="tl-sugg__row tl-sugg__row--lane" role="option" aria-selected={sel} data-sel={String(sel)}
                     title={r.l.on
