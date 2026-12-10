@@ -8,7 +8,7 @@
 // old spreadsheets, live. One piecewise C1 scale (shared.ts tv/ty) runs the wheel from
 // a decade to the Big Bang with no mode switch; the old log toggle is dead.
 import {
-  $, EVENTS, POLITIES, CATBY, catColor, clamp, fitCanvas, fmtBig, fmtSpan, fmtY, fontUI,
+  $, EVENTS, POLITIES, CATBY, catColor, clamp, fitCanvas, fmtBig, fmtSpan, fmtY, fontMono, fontUI,
   hideTip, reduceMotion, repaintOnFonts, showTip, tokens, yearPill,
   tv, ty, VFULL, timeTicks, withA, hexHsl, varyColor, inkFor, clampV, clampDomain,
   TimeStore, SelStore, evId, LANES, sharpnessOf,
@@ -581,10 +581,19 @@ const TIER_H: Record<number, number> = { 1: 20, 2: 17, 3: 14, 4: 12, 5: 10 };
    never-drop mark still ends with nothing, everything blocking it outranks it —
    which is the one arrangement the reader is not misled by. */
 const ND_LVL = 2;
-// One step down the type ladder, and the floor it may not go under: 9.5px is the
-// smallest face anywhere in this app (the axis's own mono is 11), so it is the
-// smallest thing this file is willing to ask anyone to read.
-const LAB_SMALL = 0.84, LAB_SMALL_MIN = 9.5;
+// One step down the type ladder is now a fixed 12 (fonts(), below): the label
+// sizes are constants, so there is no ratio and no floor left to keep.
+/** A bar under this drawn height names itself at 12/600 rather than 13/600. */
+const BAR_TALL = 15;
+/** THE THUMBNAIL SLOT (next round: a flag, an emblem or a portrait at the bar's
+ *  left, before its name). An 18px square, radius 3, then 6px of air — only on
+ *  a bar at least THUMB_MIN_H tall, and only when the mark HAS a thumbnail, so
+ *  today (no thumbnails yet) it costs nothing. The inside label's start and
+ *  room already go through it. */
+const THUMB = 18, THUMB_GAP = 6, THUMB_MIN_H = 20;
+const hasThumb = (id: string) => THUMBS_ON && !!id;   // thumbs.ts answers here next round
+const THUMBS_ON = false;
+const thumbRoom = (h: number, id: string) => (h >= THUMB_MIN_H && hasThumb(id) ? THUMB + THUMB_GAP : 0);
 
 /** A mark as the label planner sees it: a footprint, three anchors, a rank. */
 interface LabMark {
@@ -592,6 +601,7 @@ interface LabMark {
   rx: number; lx: number;      // where a label to the RIGHT starts / one to the LEFT ends
   ix: number; iw: number;      // where an INSIDE label starts, and its room (≤0 ⇒ no inside)
   lvl: number; name: string;
+  fi?: string; fo?: string;    // this mark's own fonts (a SHORT bar's 12), else the row's
 }
 /** …and what the planner decided. `x` is the left of the text, `w` its width. */
 interface LabPlan { mode: 'in' | 'right' | 'left' | 'none'; text: string; font: string; x: number; w: number }
@@ -1432,35 +1442,25 @@ export const TL = {
     return this.showsAt(lvl, detail, isCur) ? 1 : 0;
   },
 
-  /* ── THE LABEL FONTS ARE A PROPERTY OF THE RUNG ──────────────────────────
-     Rectangles enlarge with the rung, so their names have to as well, or a
-     decade's fat bars carry deep time's small type. Deriving the two font
-     strings from the rung rather than from the eased drawn pitch is what keeps
-     ellipsize()'s cache useful: the truncation of a name is re-derived once per
-     rung and then re-used for every frame spent on it, instead of being
-     re-measured against a width that moves every frame. */
-  _fStep: -1, _fIn: '', _fUi: '', _fInS: '', _fUiS: '',
+  /* ── ONE LABEL SIZE, EVERYWHERE (SPEC-2, the owner 10. 12. 2026: "i dont
+     like the font change") ─────────────────────────────────────────────────
+     The label fonts used to grow with the rung, so a decade's fat bar drew its
+     name at ~15–20px while the docked chip above it said the same name at 11.
+     Now a bar's name is the system's 13/600 on any bar, at any zoom, selected
+     or not — 12/600 on a SHORT bar (under BAR_TALL px, where 13 would crowd the
+     fill) and on the crowded rung of the never-drop ladder. A name beside its
+     mark keeps the size at 500. Event names are 12. Selection is a ring, never
+     type. Constant strings also keep ellipsize()'s cache warm for good. */
+  _fStep: -1, _fIn: '', _fUi: '', _fInS: '', _fUiS: '', _fOut: '', _fOutS: '',
   fonts() {
-    if (this._fStep === this.step) return;
-    const p = STEPS[Math.max(0, this.step)].pitch;
-    const q = (px: number) => Math.round(px * 2) / 2;
-    // THE CEILINGS MOVED WITH THE LADDER. They were 1.34/1.24 against a top
-    // pitch of 1.62, i.e. type stopped growing four rungs before the marks did —
-    // which is half of what "it looks squashed" was describing, because a 32px
-    // rectangle carrying 14px type reads as a bar with a caption rather than as a
-    // labelled object. The top pitch is 2.27 now; 1.45/1.34 keeps the inner label
-    // at 15px inside a 43px level-1 bar and still fits a level-5 bar's 21px.
-    const inPx = q(10.5 * clamp(p, 0.94, 1.45)), uiPx = q(11.5 * clamp(p, 0.94, 1.34));
-    this._fIn = fontUI(inPx, 600);
-    this._fUi = fontUI(uiPx);
-    // ONE STEP DOWN, and it is a property of the rung for the same reason the
-    // other two are: rung 3 of the degradation order (see the never-drop note)
-    // re-measures a name at this size, and re-measuring against a size that moved
-    // every frame would throw away ellipsize()'s cache exactly where it is needed
-    // most — on the crowded rows that are the only ones ever to reach rung 3.
-    this._fInS = fontUI(q(Math.max(LAB_SMALL_MIN, inPx * LAB_SMALL)), 600);
-    this._fUiS = fontUI(q(Math.max(LAB_SMALL_MIN, uiPx * LAB_SMALL)));
-    this._fStep = this.step;
+    if (this._fStep === 0) return;
+    this._fIn = fontUI(13, 600);
+    this._fInS = fontUI(12, 600);
+    this._fOut = fontUI(13, 500);
+    this._fOutS = fontUI(12, 500);
+    this._fUi = fontUI(12);                 // event names
+    this._fUiS = fontUI(11);
+    this._fStep = 0;
   },
 
   /**
@@ -1582,13 +1582,14 @@ export const TL = {
     };
     for (const i of order) {
       const nd = marks[i].lvl <= ND_LVL;
-      const got = inside(i, inF, 3);                         // 1
+      const fi = marks[i].fi || inF, fo = marks[i].fo || uiF;
+      const got = inside(i, fi, 3);                          // 1
       if (got && !(nd && stub(i))) continue;
-      if (outside(i, uiF, 0)) continue;                      // 2
+      if (outside(i, fo, 0)) continue;                       // 2
       if (nd && outside(i, uiS, 0)) continue;                // 3
       if (got) continue;                                     // …the stub stands
       if (nd && inside(i, inS, 2, 4)) continue;              // 4
-      if (outside(i, uiF, 3)) continue;                      // 5
+      if (outside(i, fo, 3)) continue;                       // 5
       if (nd) outside(i, uiS, 2);                            // 6
     }
     return plan;
@@ -2983,8 +2984,13 @@ export const TL = {
     const yTop = topEdge + PAD + 2, yBot = vb - BOT_PAD - PAD - 2 - bh;
     if (!this._flying && by + bh > topEdge && by < vb - BOT_PAD) D.seen = true;
     const armed = D.seen && this._userAt > D.at && (!this._flying || !!D.side);
+    // ONLY WHEN THE MARK IS (MOSTLY) OUT OF VIEW. It used to dock as soon as the
+    // bar's top edge crossed the margin, so a bar sitting whole just under the
+    // axis got a second copy of its name stacked on top of it. Now more than
+    // half of it has to be gone past the window's edge.
+    const mid = by + bh / 2;
     const side: '' | 'top' | 'bot' = !armed || yBot <= yTop ? ''
-      : by < yTop ? 'top' : by > yBot ? 'bot' : '';
+      : mid < topEdge ? 'top' : mid > vb - BOT_PAD ? 'bot' : '';
     D.side = side;
     if (!side) return;
     const y = side === 'top' ? yTop : yBot;
@@ -3004,7 +3010,9 @@ export const TL = {
     const mx0 = isEv ? x0 - 5 : x0, mx1 = isEv ? x0 + 5 : x0 + W;   // the mark's extent
     // ITS OWN NAME, the way its row prints it: inside the bar when it fits,
     // else beside it — and both sit on the same cut-out, so no halo of its own.
-    const f = fontUI(11, 600);
+    // the SAME type as the mark it stands for: a bar's 13/600, an event's 12
+    this.fonts();
+    const f = isEv ? fontUI(12, 600) : this._fIn;
     ctx.save();
     ctx.font = f;
     const vx0 = Math.max(x0, G), vx1 = Math.min(x0 + W, cw);
@@ -3288,11 +3296,14 @@ export const TL = {
         const plan = this.planLabels(ctx, rowItems.map((s, i) => {
           const vx0 = Math.max(s.x0, G);
           const ci = chevIn[i];
+          const bh = (TIER_H[s.it.lvl] || 12) * pD;      // the settled height, so the size never flickers
           return {
             a: s.x0, b: s.x1 + (ci === 2 ? CHEV_W : 0), rx: s.x1 + 7 + (ci === 2 ? CHEV_W : 0), lx: s.x0 - 9,
-            ix: vx0 + 6, iw: (s.x1 - vx0) - 12 - (ci === 1 ? CHEV_W : 0), lvl: s.it.lvl, name: s.it.name,
+            ix: vx0 + 6 + thumbRoom(bh, s.it.id), iw: (s.x1 - vx0) - 12 - thumbRoom(bh, s.it.id) - (ci === 1 ? CHEV_W : 0),
+            lvl: s.it.lvl, name: s.it.name,
+            ...(bh < BAR_TALL ? { fi: this._fInS, fo: this._fOutS } : {}),
           };
-        }), G, cw - 4, inF, uiF, this._fInS, this._fUiS);
+        }), G, cw - 4, inF, this._fOut, this._fInS, this._fOutS);
         for (let i = 0; i < rowItems.length; i++) {
           const s = rowItems[i], it = s.it;
           const searchDim = q ? (s.isMatch ? 1 : 0.12) : 1;
@@ -3353,10 +3364,10 @@ export const TL = {
               ctx.fillStyle = inkFor(col, T.panel,
                 this.spreadAlphaAt(P.x, s.x0, W, it.sharpness, fillA),
                 this.spreadAlphaAt(P.x + P.w, s.x0, W, it.sharpness, fillA), T.ink, T.panel);
-              ctx.fillText(P.text, P.x, yC + 3.5);
+              ctx.fillText(P.text, P.x, yC + (P.font === inF ? 4.5 : 4));
             } else {
               ctx.globalAlpha = textA; ctx.fillStyle = T.ink;
-              ctx.fillText(P.text, P.x, yC + 4);
+              ctx.fillText(P.text, P.x, yC + (P.font === this._fOut ? 4.5 : 4));
             }
           }
           ctx.globalAlpha = 1;
@@ -3457,8 +3468,8 @@ export const TL = {
             }
           } else {
             // too narrow for a header: the name runs on just past the object
-            const t2 = ellipsize(ctx, it.name, Math.max(0, cw - 8 - (x1 + 7)), uiF);
-            ctx.font = uiF; ctx.fillStyle = T.ink; if (t2) ctx.fillText(t2, x1 + 7, yC + 4);
+            const t2 = ellipsize(ctx, it.name, Math.max(0, cw - 8 - (x1 + 7)), this._fOut);
+            ctx.font = this._fOut; ctx.fillStyle = T.ink; if (t2) ctx.fillText(t2, x1 + 7, yC + 4.5);
           }
         }
         ctx.globalAlpha = 1;
@@ -3647,7 +3658,22 @@ export const TL = {
       ctx.globalAlpha = .9; ctx.strokeStyle = T.accent; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(hx, AXIS_TOP); ctx.lineTo(hx, H - 30); ctx.stroke();
       ctx.globalAlpha = 1;
-      yearPill(ctx, T, this.hoverX, pillY, fmtBig(yr));
+      // THE PILL NEVER SITS ON THE SELECTION'S NAME: when its 20px would cover
+      // the selected mark, it steps above the mark (or below, if above is the
+      // axis), and if neither fits it says nothing this frame
+      let py: number | null = pillY;
+      const sb = SelStore.id ? this.markBox(SelStore.id) : null;
+      if (sb) {
+        ctx.font = fontMono(12, 600);
+        const pw = ctx.measureText(fmtBig(yr)).width + 14;
+        const hit = (y: number) => this.hoverX! + pw / 2 > sb.x && this.hoverX! - pw / 2 < sb.x + sb.w
+          && y + 20 > sb.y && y < sb.y + sb.h;
+        if (hit(pillY)) {
+          const up = sb.y - 24, dn = sb.y + sb.h + 4;
+          py = up >= AXIS_TOP + 8 && !hit(up) ? up : dn + 20 <= H - 4 && !hit(dn) ? dn : null;
+        }
+      }
+      if (py !== null) yearPill(ctx, T, this.hoverX, py, fmtBig(yr));
     }
     // THE GEOMETRY LOCK. The canvas layout is the ONLY source of lane geometry,
     // and the panel is positioned from the very same numbers, in the same frame,
