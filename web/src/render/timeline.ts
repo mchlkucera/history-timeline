@@ -8,7 +8,7 @@
 // old spreadsheets, live. One piecewise C1 scale (shared.ts tv/ty) runs the wheel from
 // a decade to the Big Bang with no mode switch; the old log toggle is dead.
 import {
-  $, BELIEFS, EVENTS, POLITIES, CATBY, catColor, clamp, fitCanvas, fmtBig, fmtSpan, fmtY, fontUI,
+  $, BELIEFS, EVENTS, POLITIES, catColor, clamp, fitCanvas, fmtBig, fmtSpan, fmtY, fontUI,
   hideTip, reduceMotion, repaintOnFonts, showTip, tokens,
   tv, ty, VFULL, timeTicks, withA, hexHsl, varyColor, inkFor, clampV, clampDomain,
   TimeStore, SelStore, evId, LANES, sharpnessOf,
@@ -20,7 +20,7 @@ import {
 import {
   bindPinch, slopFor, TAP_PAD, armSafariGestureGuard, refuseSafariGestures, coarsePointer,
 } from './gesture';
-import { FOLD, roleWord } from './fold';
+import { FOLD } from './fold';
 /* ONE MATCHER FOR THE WHOLE SEARCH. The canvas used to run its own raw
    substring test — name/tags/note for a spread, name/tags for a dot — while the
    dropdown ranked through search.ts. Two implementations of "does this word
@@ -607,6 +607,7 @@ const ND_LVL = 2;
 // sizes are constants, so there is no ratio and no floor left to keep.
 /** A bar under this drawn height names itself at 12/600 rather than 13/600. */
 const EXP_MIN_H = 13;
+const STUB_MIN = 5;                   // a cut name keeps at least this many letters
 const THREAD_MAX = 12;                // related threads drawn at most (the nearest)                 // a bar this tall holds "⌄ 22" inside it
 const BAR_TALL = 15;
 const INSIDE_MIN_H = 11;
@@ -618,7 +619,10 @@ const INSIDE_MIN_H = 11;
  *  for the square and some air gets no slot. */
 const THUMB_X = 4, THUMB_GAP = 5;
 const RFOLD_KEY = 'tl.regionFold.v1';
-const thumbSize = (h: number) => (h >= 20 ? 16 : h >= 16 ? 14 : 0);
+const CUE_KEY = 'tl.moreCue.v1';      // "More below" has been shown once
+// a glyph only where it can be read (audit D33): 16px on a bar 20px or taller,
+// none below — the 14px tier on 16–19px bars made flags unreadable blocks
+const thumbSize = (h: number) => (h >= 20 ? 16 : 0);
 /** The inside label's extra indent for a bar's thumbnail, 0 when it has none. */
 const thumbRoom = (h: number, id: string, vw: number) => {
   const z = thumbSize(h);
@@ -1882,17 +1886,20 @@ export const TL = {
       const t = plan[i].text;
       return t !== marks[i].name && (t.length - 1) * 2 < marks[i].name.length;
     };
+    // NO STUBS (audit N13): "Th…", "Byza…", "Rom…" told nobody anything. A
+    // cut name keeps at least STUB_MIN letters, and a stub of any level tries
+    // the gap beside its bar before it is accepted.
     for (const i of order) {
       const nd = marks[i].lvl <= ND_LVL;
       const fi = marks[i].fi || inF, fo = marks[i].fo || uiF;
-      const got = inside(i, fi, 3);                          // 1
-      if (got && !(nd && stub(i))) continue;
+      const got = inside(i, fi, STUB_MIN);                   // 1
+      if (got && !stub(i)) continue;
       if (outside(i, fo, 0)) continue;                       // 2
       if (nd && outside(i, uiS, 0)) continue;                // 3
       if (got) continue;                                     // …the stub stands
-      if (nd && inside(i, inS, 2, 4)) continue;              // 4
-      if (outside(i, fo, 3)) continue;                       // 5
-      if (nd) outside(i, uiS, 2);                            // 6
+      if (nd && inside(i, inS, STUB_MIN, 4)) continue;       // 4
+      if (outside(i, fo, STUB_MIN)) continue;                // 5
+      if (nd) outside(i, uiS, STUB_MIN);                     // 6
     }
     return plan;
   },
@@ -3152,8 +3159,15 @@ export const TL = {
     // ROUND 2 · D: the hint may never cover content, so it says itself ONCE —
     // shown for a few seconds the first time there is more below, then gone
     // for the rest of the visit (the rail on the right stays the affordance).
-    const cueOn = st.top < 8 && !this._cueDone;
-    if (cueOn && !this._cueT) this._cueT = window.setTimeout(() => { this._cueDone = true; if (this._cue) this._cue.style.opacity = '0'; }, 3500);
+    // ONCE PER READER, NOT PER VISIT (audit N24): the first scroll or the end
+    // of its few seconds stores the flag, and it never returns. It also stands
+    // down while a popover is over the board.
+    if (!this._cueDone) { try { this._cueDone = localStorage.getItem(CUE_KEY) === '1'; } catch { /* private mode */ } }
+    const done = () => { this._cueDone = true; try { localStorage.setItem(CUE_KEY, '1'); } catch { /* private mode */ } };
+    if (st.top >= 8 && !this._cueDone && this._cueT) done();
+    const over = !!document.querySelector('#fieldNotes:not([hidden]), .tl-menu--at:not([hidden]), #searchSugg:not([hidden])');
+    const cueOn = st.top < 8 && !this._cueDone && !over;
+    if (cueOn && !this._cueT) this._cueT = window.setTimeout(() => { done(); if (this._cue) this._cue.style.opacity = '0'; }, 3500);
     this._cue!.style.opacity = cueOn ? '1' : '0';
     // CLEAR OF CONTROLS. The panel shares this bottom-right corner, and the cue
     // sat half under it. It now stands just above the panel's top edge when the
@@ -3709,7 +3723,7 @@ export const TL = {
             const K = kidsOf(s.it.id);
             if (K) {
               const cut = Math.min(iw, Math.min(s.x1, cw - 6) - vx0 - 12 - tr - this.expandW(ctx, K.kids.length) - 14);
-              if (cut >= 36) iw = cut;
+              if (cut >= 56) iw = cut;              // room for a STUB_MIN-letter name
             }
           }
           return {
@@ -4033,15 +4047,24 @@ export const TL = {
         // ticks: over a tick it struck the mark through and, its box being pushed
         // last, it stole the tick's click (Berlin Wall, 1989, at the right edge).
         let xr = cw - 12;
+        const py = L.top + L.h - 22;
+        // …and clear of every name and bar at its height (audit D29)
+        const obst = this.boxes.filter((b: any) => (b.kind === 'ev' || b.kind === 'spread') && b.w > 8.5 && b.y < py + 20 && b.y + b.h > py);
         for (let moved = true, n = 0; moved && n < 64 && xr - tw > G + 8; n++) {
           moved = false;
           for (const E of L.events) {
             if (E.x0 > xr - tw - 7 && E.x0 < xr + 11) { xr = E.x0 - 11; moved = true; }
           }
+          for (const b of obst) {
+            if (b.x < xr + 10 && b.x + b.w > xr - tw - 10) { xr = b.x - 12; moved = true; }
+          }
         }
-        ctx.fillText(txt, xr, L.top + L.h - 6);
+        // A REAL CONTROL, NOT GREY SMALL PRINT (audit D29): a 20px pill, radius 6
+        ctx.fillStyle = T.panel2; ctx.globalAlpha = 0.95;
+        ctx.beginPath(); ctx.roundRect(xr - tw - 8, py, tw + 16, 20, 6); ctx.fill(); ctx.globalAlpha = 1;
+        ctx.fillStyle = T.ink2; ctx.fillText(txt, xr, py + 14);
         this.boxes.push({
-          x: xr - 2 - tw, y: L.top + L.h - 17, w: tw + 8, h: 15,
+          x: xr - tw - 8, y: py, w: tw + 16, h: 20,
           kind: 'more', lane: L.key, band: L.label, exp: L.exp, more: L.more,
         });
         ctx.textAlign = 'left';
@@ -4546,8 +4569,7 @@ export const TL = {
       }
       if (b && b.kind === 'kid') {
         const k: Kid = b.kid;
-        showTip(e.clientX, e.clientY, `<div class=t>${k.name}</div><div class=m>${fmtBig(k.start)}${k.end !== null ? ' – ' + fmtY(k.end) : ''}</div>` +
-          `<div class=m>${CATBY[k.cat] ? CATBY[k.cat].name : ''} · click to select</div>`);
+        showTip(e.clientX, e.clientY, `<div class=t>${k.name}</div><div class=m>${fmtBig(k.start)}${k.end !== null ? ' – ' + fmtY(k.end) : ''}</div>`);
         cv.style.cursor = 'pointer'; return;
       }
       if (b && b.kind === 'more') {
@@ -4557,18 +4579,14 @@ export const TL = {
         cv.style.cursor = 'pointer'; return;
       }
       if (b && b.kind === 'spread') {
-        const it = b.it; const cat = CATBY[it.cat];
-        showTip(e.clientX, e.clientY, `<div class=t>${it.name}</div><div class=m>${fmtBig(it.start)} – ${fmtY(it.end)} · ${b.band}</div>` +
-          `<div class=m>${cat ? cat.name : ''} · ${it.type}</div>` +
-          (it.note ? `<div class=m>${it.note}</div>` : '') +
-          foldLines(it.id) +
-          `<div class=m>importance ${'●'.repeat(6 - it.lvl)}${'○'.repeat(it.lvl - 1)} (${it.lvl}) · click to select</div>`);
+        // A TOOLTIP, NOT A SECOND CARD (audit D22): name, dates, one line
+        const it = b.it;
+        showTip(e.clientX, e.clientY, `<div class=t>${it.name}</div><div class=m>${fmtBig(it.start)} – ${fmtY(it.end)}</div>` +
+          (it.note ? `<div class=m>${it.note.length > 64 ? it.note.slice(0, 62).replace(/\s+\S*$/, '') + '…' : it.note}</div>` : ''));
         cv.style.cursor = 'pointer';
       } else if (b) {
-        const [y0, y1, t, , lvl] = b.ev; const cat = CATBY[b.ev[6]], typ = b.ev[7], pl = b.ev[8];
-        showTip(e.clientX, e.clientY, `<div class=t>${t}</div><div class=m>${fmtBig(y0)}${y1 ? ' – ' + fmtY(y1) : ''} · ${b.band}</div>` +
-          `<div class=m>${cat ? cat.name : ''} · ${typ}${pl ? ' · ' + pl[2] : ''}</div>` +
-          `<div class=m>importance ${'●'.repeat(6 - lvl)}${'○'.repeat(lvl - 1)} (${lvl}) · click to select</div>`);
+        const [y0, y1, t] = b.ev; const pl = b.ev[8];
+        showTip(e.clientX, e.clientY, `<div class=t>${t}</div><div class=m>${fmtBig(y0)}${y1 ? ' – ' + fmtY(y1) : ''}${pl ? ' · ' + pl[2] : ''}</div>`);
         cv.style.cursor = 'pointer';
       } else { hideTip(); cv.style.cursor = 'crosshair'; }
     });
@@ -4647,17 +4665,6 @@ function groupShowsNothing(g: GNode): boolean {
   return g.kids.length > 0 && Layers.foldedKids(g).length === g.kids.length;
 }
 
-/** The founding/dissolution events a spread has swallowed, as tooltip lines. */
-function foldLines(id: string): string {
-  let out = '';
-  for (const t in FOLD) {
-    if (FOLD[t].spread !== id) continue;
-    const ev = EVENTS.find(e => !e[1] && e[2] === t);
-    if (!ev) continue;
-    out += `<div class=m><b>${roleWord(FOLD[t].role)}</b> — ${t}, ${fmtY(ev[0])}</div>`;
-  }
-  return out;
-}
 
 // ONE container, shared by both projections (#grammarRowV, in the disclosure at the
 // foot of the Timeline panel). Two visual categories now: spreads (rectangles, sharp
