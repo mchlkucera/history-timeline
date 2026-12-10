@@ -1793,7 +1793,9 @@ export const TL = {
         // THE DIAL IS ABSOLUTE AND COMES FIRST. It is a statement about content
         // ("only the turning points", "everything we hold"), so it is decided
         // before anything looks at the viewport or the zoom.
-        if (!passesDetail(detail, def.kind as any, it.lvl, it.type, it.start, it.end)) continue;
+        // …except for the mark the reader was just BROUGHT to (Layers.landed): a
+        // quiet polity lands without turning the dial up (layers.ts planReveal).
+        if (!passesDetail(detail, def.kind as any, it.lvl, it.type, it.start, it.end) && !Layers.landed.has(it.id)) continue;
         const isMatch = !!q && queryMatch(it, this.q) > 0;      // a SpreadItem is a Haystack
         // SOFT WINDOW first, against the LATCH: the only cull is the pad, 30% of
         // the window away, so nothing can leave the layout in a single pan frame

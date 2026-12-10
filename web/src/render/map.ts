@@ -548,10 +548,11 @@ export const WorldMap = {
     if (sel && (sel.polity || sel.minimal)) {
       const when = TimeStore.year === y ? fmtY(y) : `${fmtY(TimeStore.year)} (nearest snapshot ${fmtY(y)})`;
       const n = nSel;
-      const span = `${fmtY(sel.start)} – ${fmtY(sel.end)}`;
+      const span = sel.onMaps ?? `${fmtY(sel.start)} – ${fmtY(sel.end)}`;
+      const name = SelCard.titleFor(sel);           // the name the reader clicked (selcard owns it)
       lede = n
-        ? `<b>${sel.name}</b> · ${span} · ${n} ${n === 1 ? 'territory' : 'territories'} highlighted in ${when}.<br>`
-        : `<b>${sel.name}</b> · ${span} · <b>not on the map in ${when}</b>.<br>`;
+        ? `<b>${name}</b> · ${span} · ${n} ${n === 1 ? 'territory' : 'territories'} highlighted in ${when}.<br>`
+        : `<b>${name}</b> · ${span} · <b>not on the map in ${when}</b>.<br>`;
     }
     // WHAT THE READER IS LOOKING AT WHEN THERE ARE NO BORDERS ON IT. The atlas
     // is a separate download now, so an empty world means one of two things and
