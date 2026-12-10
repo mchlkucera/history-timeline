@@ -4402,6 +4402,7 @@ export const TL = {
     } catch { /* a hand-edited value: nothing folded */ }
     registerInside({
       groups: id => kidsOf(id)?.groups ?? null,
+      names: id => kidsOf(id)?.kids.map(k => k.name) ?? null,
       isOpen: id => this.pocket === id,
       toggle: id => this.togglePocket(id),
     });
