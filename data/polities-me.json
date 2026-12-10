@@ -76,7 +76,7 @@
 
   {"id":"umayyad-caliphate","name":"Umayyad Caliphate","start":661,"end":750,"region":"ME",
    "weight":[[661,8],[720,9],[740,8],[750,5]],
-   "from":["rashidun-caliphate","visigothic-kingdom"],"to":["abbasid-caliphate","caliphate-of-cordoba"],
+   "from":["rashidun-caliphate","visigothic-kingdom"],"to":["abbasid-caliphate","emirate-of-cordoba"],
    "note":"stretched from Spain to the Indus, the largest empire on Earth in its day"},
 
   {"id":"abbasid-caliphate","name":"Abbasid Caliphate","start":750,"end":1258,"region":"ME",

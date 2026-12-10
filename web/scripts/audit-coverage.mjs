@@ -30,18 +30,29 @@ const asJson = args.includes('--json');
 
 const WORLDS = JSON.parse(fs.readFileSync(path.join(PUB, 'worlds.json'), 'utf8'));
 const POL = JSON.parse(fs.readFileSync(path.join(PUB, 'polities.json'), 'utf8')).polities;
+// the map's own names (build-polities "derived"), joined exactly as subject.ts setDerivedPolities does
+const DERIVED_PATH = path.join(PUB, 'map-polities.json');
+const noDerived = args.includes('--curated-only');
+if (!noDerived && fs.existsSync(DERIVED_PATH)) {
+  for (const [id, name, , , start, end, seen, strs] of JSON.parse(fs.readFileSync(DERIVED_PATH, 'utf8')).rows) {
+    POL.push({ id, name, start, end, derived: true, match: Object.fromEntries(seen.map(y => [String(y), strs || [name]])) });
+  }
+}
+const nDerived = POL.filter(p => p.derived).length;
+// deliberately not territories (keep in step with build-polities NOT_A_TERRITORY)
+const EXCLUDED = new Set(['Antarctica']);
 
 // ── the resolver, as subject.ts has it ───────────────────────────────────────
 function polityForFeature(sov, name, y) {
   const key = String(y);
-  let best = null, bestScore = -1, bestSpan = Infinity;
+  let best = null, bestScore = -Infinity, bestSpan = Infinity;
   for (const a of POL) {
     const list = a.match[key];
     if (!list || !list.length) continue;
     let hit = '';
     for (const s of list) if (s === sov || s === name) { hit = s; break; }
     if (!hit) continue;
-    const score = (a.wins && y >= a.wins[0] && y <= a.wins[1] ? 8 : 0)
+    const score = (a.derived ? -16 : 0) + (a.wins && y >= a.wins[0] && y <= a.wins[1] ? 8 : 0)
       + (hit.toLowerCase() === a.name.toLowerCase() ? 4 : 0) + (y >= a.start && y <= a.end ? 2 : 0);
     const span = Math.max(1, a.end - a.start);
     if (score > bestScore || (score === bestScore && span < bestSpan)) { best = a; bestScore = score; bestSpan = span; }
@@ -65,7 +76,7 @@ function areaOf(rings) {
 
 const years = Object.keys(WORLDS).map(Number).sort((a, b) => a - b);
 const gaps = new Map();        // sov -> { area, years:Set, names:Set }
-let feats = 0, named = 0, resolved = 0, nameless = 0, aNamed = 0, aResolved = 0;
+let feats = 0, named = 0, resolved = 0, nameless = 0, aNamed = 0, aResolved = 0, excluded = 0, viaDerived = 0;
 const perYear = [];
 for (const y of years) {
   let yn = 0, yr = 0;
@@ -74,9 +85,10 @@ for (const y of years) {
     const name = known(f[0]), sov = known(f[1] === 0 ? f[0] : f[1]);
     const a = areaOf(f[2]);
     if (!name && !sov) { nameless++; continue; }
+    if (EXCLUDED.has(sov || name)) { excluded++; continue; }
     named++; yn++; aNamed += a;
     const p = polityForFeature(f[1] === 0 ? f[0] : f[1], f[0], y);
-    if (p) { resolved++; yr++; aResolved += a; continue; }
+    if (p) { resolved++; yr++; aResolved += a; if (p.derived) viaDerived++; continue; }
     const k = sov || name;
     const g = gaps.get(k) ?? gaps.set(k, { area: 0, years: new Set(), names: new Set() }).get(k);
     g.area += a; g.years.add(y); if (name && name !== k) g.names.add(name);
@@ -96,8 +108,10 @@ const pct = (a, b) => (100 * a / b).toFixed(1) + '%';
 console.log('── audit-coverage ─────────────────────────────');
 console.log(`  snapshots          ${years.length}`);
 console.log(`  drawn features     ${feats}  (${nameless} nameless, not counted)`);
-console.log(`  named features     ${named}`);
+console.log(`  named features     ${named}  (+${excluded} deliberately excluded: ${[...EXCLUDED].join(', ')})`);
 console.log(`  resolve to polity  ${resolved}  (${pct(resolved, named)} of features, ${pct(aResolved, aNamed)} of drawn area)`);
+console.log(`    curated          ${resolved - viaDerived}`);
+console.log(`    map-derived      ${viaDerived}  (${nDerived} derived records${noDerived ? ', ignored: --curated-only' : ''})`);
 console.log(`  GAP features       ${named - resolved}  in ${ranked.length} distinct sovereign names`);
 console.log(`  per snapshot       ` + perYear.map(p => `${p.y}:${p.named - p.resolved}`).join(' '));
 console.log(`\n  top ${Math.min(TOP, ranked.length)} gaps by area × snapshots (sq deg summed over snapshots)`);

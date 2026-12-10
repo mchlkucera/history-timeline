@@ -35,7 +35,7 @@ import { REL, SPREADCAT, lvlOfWeight, peakOf, regionOf } from './relations';
 // does not carry: where the tradition actually ENDS once its schisms are
 // followed. Same import relations.ts already makes; no cycle — subject.ts does
 // not import this file.
-import { beliefLifeEnd } from './subject';
+import { beliefLifeEnd, derivedPolity } from './subject';
 
 // ── detail: three named steps, and each word means something concrete ────────
 // The founder's semantics, verbatim: LOW answers "when", NORMAL answers "what
@@ -639,6 +639,49 @@ export function layerIdFor(band: string, cat: string, type: string): string | nu
 export const polityLvl = (p: any) => lvlOfWeight(peakOf(p.weight));
 
 /* ═══════════════════════════════════════════════════════════════════════════
+   RELEVANCE DECIDES THE BOARD, NOT EXISTENCE.
+
+   The owner (10. 12. 2026): "I'm not sure if all polities need to exist on map
+   on some zoom - maybe some are not relevant enough to be only shown if we go to
+   them from map. But when I click from map - all should be avialable on
+   timeline - they exist on map already anyways!"
+
+   So a polity is QUIET when it is not relevant enough to draw unasked:
+     · its weight curve never reaches 3 — polityLvl 5, the level the `normal`
+       dial already leaves out of every States & empires lane; or
+     · it is DERIVED from the map's own names (subject.ts DERIVED) — nothing is
+       known about it but that the map draws it.
+   A quiet polity is never packed onto the board by the dial. It is drawn when
+   the reader ARRIVES at it — Map → card → Timeline, a search row, a relation —
+   through the same landing every other subject uses (goToSubject → reveal →
+   Layers.landed), and planReveal never turns a dial up for one: landing on
+   Kenya must not pour every minor state of Africa into the lane.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/** A derived record, in the shape POLITIES rows have (the corpus reads these). */
+function derivedRow(pid: string): any | null {
+  const d = derivedPolity(pid);
+  if (!d) return null;
+  return {
+    id: d.id, name: d.name, start: d.start, end: d.end, region: d.region,
+    weight: [[d.start, 1], [d.end, 1]], from: [], to: [], note: '', derived: true,
+  };
+}
+
+/** ARRIVAL. A derived record joins POLITIES the first time the reader lands on
+ *  it, so the timeline's corpus — which is built from POLITIES — can draw it.
+ *  At level 5 it stays out of every dial; Layers.landed is what draws it. */
+export function admitPolity(id: string): boolean {
+  if (!id.startsWith('polity:')) return false;
+  const pid = id.slice(7);
+  if (POLITIES.some((p: any) => p.id === pid)) return false;
+  const row = derivedRow(pid);
+  if (!row) return false;
+  POLITIES.push(row);
+  return true;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
    CAN THIS THING ACTUALLY BE DRAWN? — the phantom-zoom guard.
 
    The founder: "if I search for something thats not shown its going to zoom on
@@ -715,7 +758,7 @@ function rankLanes(own: string | null, adopted: string[]): string[] {
 function factsOf(id: string): MarkFacts | null {
   layerDefs();
   if (id.startsWith('polity:')) {
-    const p = POLITIES.find((x: any) => x.id === id.slice(7));
+    const p = POLITIES.find((x: any) => x.id === id.slice(7)) || derivedRow(id.slice(7));
     if (!p) return null;
     const band = p.region === 'AF' ? 'ME' : p.region;
     const own = layerIdFor(band, 'power', 'polity');
@@ -818,6 +861,8 @@ export interface RevealPlan {
   detail: Detail | null;         // the dial reveal() will set, when it has to raise one
   detailWord: string | null;     // that dial, spelled the way the panel spells it
   why: string | null;            // set only for `never`: what kind of thing this is
+  /** the subject planned for — set on polity plans, so reveal() can admit a derived record */
+  id?: string;
 }
 
 /**
@@ -856,6 +901,19 @@ export function planReveal(id: string): RevealPlan {
   };
   const f = factsOf(id);
   if (!f || !f.lanes.length) return none;
+
+  // A QUIET POLITY (see "RELEVANCE DECIDES THE BOARD") is drawn by landing on
+  // it, never by a dial: only its lane has to be on the board and open.
+  if (f.type === 'polity' && f.lvl >= 5) {
+    const lane = f.lanes[0];
+    const def = layerDef(lane);
+    if (!def) return none;
+    const on = Layers.has(lane);
+    return {
+      need: on && Layers.visible(lane) ? 'ready' : on ? 'show' : 'add',
+      layer: lane, layerName: def.name, detail: null, detailWord: null, why: null, id,
+    };
+  }
 
   const pick = LANE_PICK.get(id);
   if (pick && f.lanes.includes(pick) && Layers.has(pick)) {
@@ -928,6 +986,7 @@ export function planReveal(id: string): RevealPlan {
  */
 export function reveal(plan: RevealPlan): boolean {
   if (plan.need === 'never' || !plan.layer) return false;
+  if (plan.id) admitPolity(plan.id);           // a derived record joins the corpus on arrival
   const id = plan.layer;
   let touched = false;
   // "No new lanes for things that have a home on the board. If the home lane is

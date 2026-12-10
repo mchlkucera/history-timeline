@@ -254,29 +254,34 @@
    "from":["golden-horde"],"to":[],
    "note":"nomadic confederation between the Volga and the Ural river, one of the Golden Horde's successor hordes"},
 
+  {"id":"emirate-of-cordoba","name":"Emirate of Córdoba","start":756,"end":929,"region":"EU",
+   "weight":[[756,2],[850,3],[929,2]],
+   "from":["umayyad-caliphate"],"to":["caliphate-of-cordoba"],
+   "note":"founded by Abd al-Rahman I, an Umayyad prince who escaped the Abbasids, as an independent emirate in al-Andalus"},
+
   {"id":"caliphate-of-cordoba","name":"Caliphate of Córdoba","start":929,"end":1031,"region":"EU",
    "weight":[[929,2],[980,4],[1031,3]],
-   "from":["umayyad-caliphate"],"to":[],
+   "from":["emirate-of-cordoba"],"to":[],
    "note":"the Umayyad remnant in al-Andalus, whose capital was one of Europe's largest cities until it split into taifas in 1031"},
 
-  {"id":"kingdom-of-poland","name":"Kingdom of Poland","start":966,"end":1569,"region":"EU",
-   "weight":[[966,2],[1450,4],[1569,3]],
+  {"id":"kingdom-of-poland","name":"Kingdom of Poland","start":1025,"end":1569,"region":"EU",
+   "weight":[[1025,2],[1450,4],[1569,3]],
    "from":[],"to":["polish-lithuanian-commonwealth"],
-   "note":"Mieszko I's realm, baptised in 966 and a kingdom from 1025; in union with Lithuania from 1386 until Lublin, 1569"},
+   "note":"crowned a kingdom under Boleslaw I in 1025; in union with Lithuania from 1386 until the Union of Lublin, 1569"},
 
   {"id":"poland","name":"Poland","start":1918,"end":2026,"region":"EU",
    "weight":[[1918,1],[2000,3],[2026,2]],
    "from":[],"to":[],
    "note":"reborn in 1918 after 123 years of partition; a Soviet satellite from 1945, a democracy again since 1989"},
 
-  {"id":"kingdom-of-hungary","name":"Kingdom of Hungary","start":1000,"end":1526,"region":"EU",
-   "weight":[[1000,2],[1470,4],[1526,3]],
-   "from":[],"to":["habsburg-monarchy"],
-   "note":"Saint Stephen's Christian kingdom in the Carpathian Basin, a regional power until the Ottoman victory at Mohacs in 1526"},
+  {"id":"kingdom-of-hungary","name":"Kingdom of Hungary","start":1000,"end":1918,"region":"EU",
+   "weight":[[1000,2],[1470,4],[1918,3]],
+   "from":[],"to":["habsburg-monarchy","hungary"],
+   "note":"Saint Stephen's kingdom of 1000; Habsburg-ruled after Mohacs in 1526, a partner in Austria-Hungary 1867-1918"},
 
   {"id":"hungary","name":"Hungary","start":1918,"end":2026,"region":"EU",
    "weight":[[1918,1],[2000,2],[2026,1]],
-   "from":["austria-hungary"],"to":[],
+   "from":["austria-hungary","kingdom-of-hungary"],"to":[],
    "note":"independent at Austria-Hungary's collapse, cut to a third of its size at Trianon in 1920; communist 1949-1989"},
 
   {"id":"finland","name":"Finland","start":1917,"end":2026,"region":"EU",

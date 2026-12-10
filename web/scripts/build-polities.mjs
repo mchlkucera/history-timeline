@@ -12,7 +12,8 @@
  * script is the join: polity id -> {snapshot year -> [sovereign strings]}.
  *
  * Reads public/data/world-block.json, so build-cube-data.mjs must run first.
- * Emits public/data/polities.json.
+ * Emits public/data/polities.json, and public/data/map-polities.json for the
+ * map names no curated polity claims (see "the map's own names" below).
  *
  * MATCHING LAYER (three rules, in order, all time-gated)
  *   1. exact  — normalised strings identical
@@ -66,15 +67,15 @@ const ALIAS = {
   'norse-vikings': ['Northmen', 'Danes', 'Swedes and Goths', 'Swedes'],
   'kievan-rus': ['Kyivan Rus', "Rus' Khaganate", 'Kievan Rus'],
   'england': ['England', 'England and Ireland'],
-  'british-empire': ['United Kingdom', 'United Kingdom of Great Britain and Ireland', 'Great Britain', 'UK'],
-  'kingdom-of-france': [['France', -3000, 1783]],
+  'british-empire': [['Sudan', 1899, 1956], 'United Kingdom', 'United Kingdom of Great Britain and Ireland', 'Great Britain', 'UK'],
+  'kingdom-of-france': [['France', 987, 1783]],
   'french-empire': [['France', 1815, 1994], ['Algeria', 1830, 1962]],
   'spanish-empire': ['Spain', 'Castille', 'Castile', 'Castilla', ['Philippines', 1565, 1898]],
   'portuguese-empire': ['Portugal', ['Angola', 1576, 1975], ['Mozambique', 1505, 1975]],
   'dutch-empire': ['Netherlands', 'Habsburg Netherlands', 'United Provinces', ['Dutch East Indies', 1602, 1799]],
   'polish-lithuanian-commonwealth': ['Poland-Lithuania', 'Poland-Llituania', 'Polish–Lithuanian Commonwealth', ['Poland', 1569, 1795]],
-  'kingdom-of-poland': [['Poland', 966, 1569], ['Poland-Lithuania', 1386, 1569]],
-  'kingdom-of-hungary': [['Hungary', 1000, 1526]],
+  'kingdom-of-poland': [['Poland', 1025, 1569], ['Poland-Lithuania', 1386, 1569]],
+  'kingdom-of-hungary': [['Hungary', 1000, 1918]],
   'avar-khaganate': ['Avars'],
   'khazar-khaganate': [['Khazars', 650, 969]],
   'swedish-empire': [['Sweden', 1600, 1783]],
@@ -98,7 +99,7 @@ const ALIAS = {
   'nazi-germany': [['Germany', 1933, 1945]],
   'germany': [['Germany', 1949, 2026], ['West Germany', 1949, 2026], ['East Germany', 1949, 1990]],
   'muscovy': ['Tsardom of Muscovy', 'Grand Duchy of Moscow', 'Muscovy'],
-  'russian-empire': [['Russia', 1721, 1917], 'Russian Empire'],
+  'russian-empire': [['Russia', 1721, 1917], 'Russian Empire', ['Finland', 1809, 1917]],
   'soviet-union': ['USSR'],
   'russian-federation': [['Russia', 1991, 2026]],
   'italy': ['Italy', ['Libya', 1912, 1943]],
@@ -114,7 +115,7 @@ const ALIAS = {
   'iran': [['Persia', 1796, 2026], 'Iran'],
   'seleucid-empire': ['Seleucid Empire', 'Seleucids'],
   'rashidun-caliphate': ['Rashidun Caliphate'],
-  'umayyad-caliphate': ['Umayyad Caliphate', 'Caliphate of Córdoba', 'Emirate of Córdoba'],
+  'umayyad-caliphate': ['Umayyad Caliphate'],
   'abbasid-caliphate': ['Abbasid Caliphate'],
   'fatimid-caliphate': ['Fatimid Caliphate'],
   'seljuk-empire': ['Seljuk Empire', 'Seljuks', 'Sultanate of Rum'],
@@ -238,12 +239,21 @@ const ALIAS = {
 // [first, last] snapshot year; the older strings go to the right polity by an
 // explicit ALIAS window above, or stay honestly unclaimed.
 const WINDOW = {
-  'tibet': [1642, 1959], 'egypt': [1805, 2026], 'sudan': [1956, 2026], 'libya': [1951, 2026],
+  'tibet': [1642, 1951], 'egypt': [1805, 2026], 'sudan': [1956, 2026], 'libya': [1951, 2026],
   'algeria': [1962, 2026], 'mali': [1960, 2026], 'angola': [1975, 2026], 'mozambique': [1975, 2026],
   'namibia': [1990, 2026], 'somalia': [1960, 2026], 'nepal': [1768, 2026], 'oman': [1650, 2026],
   'morocco': [1666, 2026], 'philippines': [1946, 2026], 'malaysia': [1957, 2026], 'vietnam': [1945, 2026],
   'cambodia': [1431, 2026], 'poland': [1918, 2026], 'hungary': [1918, 2026], 'finland': [1917, 2026],
   'nogai-horde': [1440, 1634], 'dutch-east-indies': [1800, 1949],
+  // the medieval kingdoms must not take the modern states' labels (Benin 1960 is
+  // the republic, Poland 1000 the Piast duchy), and the modern states must not
+  // take their predecessors' (Germany 1880 is the German Empire, Japan 1815 the
+  // Tokugawa shogunate) — code review, 10. 12. 2026
+  'kingdom-of-benin': [1180, 1897], 'kingdom-of-poland': [1025, 1569], 'kingdom-of-hungary': [1000, 1918],
+  'germany': [1949, 2026], 'japan': [1947, 2026],
+  // …and the explicit alias windows these names used to override (the build warns now)
+  'kingdom-of-france': [987, 1783], 'mali-empire': [1235, 1670], 'israel': [1948, 2026],
+  'mongol-empire': [1206, 1300], 'brazil': [1822, 2026],
 };
 
 // ── precedence: who wins a shared string, by date ────────────────────────────
@@ -320,8 +330,18 @@ for (const p of polities) {
   for (const s of byNorm.get(norm(p.name)) ?? []) { add(s, RULE.exact, w0, w1); nExact++; }
   for (const s of byCore.get(coreKey(p.name)) ?? []) { add(s, RULE.core, w0, w1); nCore++; }
   for (const a of ALIAS[p.id] ?? []) {
-    const [name, y0, y1] = Array.isArray(a) ? a : [a, p.start - ALIAS_SLACK, p.end + ALIAS_SLACK];
-    for (const s of byNorm.get(norm(name)) ?? []) { add(s, RULE.alias, y0, y1); nAlias++; }
+    const explicit = Array.isArray(a);
+    const [name, y0, y1] = explicit ? a : [a, p.start - ALIAS_SLACK, p.end + ALIAS_SLACK];
+    for (const s of byNorm.get(norm(name)) ?? []) {
+      // add() keeps the LOWEST rule, so an alias window on a string the polity
+      // already claims by its own name is silently ignored. Say so: the fix is
+      // a WINDOW entry, which bounds the name match itself.
+      const prev = claims.get(s);
+      if (explicit && prev && prev.rule < RULE.alias && (prev.y0 !== y0 || prev.y1 !== y1)) {
+        console.warn(`  !! ${p.id}: alias window "${s}" ${y0}..${y1} never applies — its name claims ${prev.y0}..${prev.y1}; add a WINDOW`);
+      }
+      add(s, RULE.alias, y0, y1); nAlias++;
+    }
   }
 
   // resolve against the snapshots
@@ -362,6 +382,106 @@ for (const id of chain) {
   console.log(`    ${id.padEnd(22)} ${String(p.span).padStart(2)} snaps  ${Object.keys(p.match).join(',') || '—'}`);
 }
 
+// ── the map's own names, for everything the table does not cover ────────────
+// The owner (10. 12. 2026): "when I click from map - all should be available on
+// timeline - they exist on map already anyways!" So every NAMED territory the
+// Map draws that no curated polity claims (the same ranking subject.ts
+// polityForFeature applies) gets a DERIVED record, built here from the atlas
+// and nothing else:
+//   name    the string the map draws (its sovereign, else its own name)
+//   span    one record per run of CONSECUTIVE snapshots it appears in; a name
+//           that returns after a gap is a second record, because the atlas
+//           says nothing about the years between
+//   start   the first snapshot of the run; end the snapshot after the last
+//           (a snapshot stands for the years until the next one, as map.ts
+//           already counts for a bare feature), or 2026
+//   seen    the snapshot years themselves — the card prints these, never the
+//           bar's ends: "On our maps 1 BCE – 1000", not a founding date
+//   region  relations.ts regionOf() at the area-weighted centre of its patches
+//   kind    'peoples' for culture zones (hunter-gatherers, farmers, cultures…),
+//           else 'state' — a heuristic on the name, used only for the card's
+//           category word
+// No note is written: nothing is known about these but that the map draws them.
+// Excluded on purpose: nameless ground ('?') and the names in NOT_A_TERRITORY.
+const WORLDS_PATH = path.resolve(ROOT, 'public/data/worlds.json');
+const NOT_A_TERRITORY = new Set(['Antarctica']);   // unclaimed by treaty since 1959; a continent, not a polity
+// …plus the ethnonyms the atlas uses for peoples rather than states
+const ETHNONYMS = new Set(['Khoisan', 'Khoiasan', 'Bantu', 'Bantou', 'Thule', 'Dorset', 'Inuit', 'Inupiaq', 'Inupiat',
+  'Saami', 'Sámi', 'Samis', 'Ainu', 'Tungus', 'Chukchi', 'Koryaks', 'Nganasan', 'Siberians', 'Tibetans', 'Semites',
+  'Arabs', 'Berbers', 'Touareg', 'Austronesians', 'Dravidians', 'Papou', 'Papous', 'Papu', 'Malagasy', 'Finns',
+  'Karelians', 'Permians', 'Bashkirs', 'Tupis', 'Athabaskan', 'Athabascan', 'Cimerians', 'Arameans', 'Celtiberians',
+  'Magyars', 'Vedic Aryans', 'Burmese', 'Malay', 'Celts', 'Germans', 'Slavs', 'Huns', 'Ouighurs']);
+const PEOPLES = /hunter|gatherer|forag|fisher|ficher|farmer|pastoral|nomad|herder|peoples|tribes|culture|cultures|complex|tradition|chiefdoms|cereal|manioc|maize|neolithic|horticultur|aboriginal|shellfish|marine mammal|\bbison\b|settlers/i;
+// "Tanzania, United Republic of" is an index entry, not a name: "United Republic of Tanzania"
+const readable = (s) => { const m = /^(.+?),\s*(.+\bof)$/.exec(s); return m ? `${m[2]} ${m[1]}` : s; };
+const known = (s) => { const t = typeof s === 'string' ? s.trim() : ''; return t && t !== '?' ? t : ''; };
+function regionOf(lat, lon) {                       // relations.ts regionOf, verbatim
+  if (lon >= -25 && lon <= 45 && lat >= 34 && lat <= 72) return 'EU';
+  if (lon < -25) return 'AM';
+  if (lon <= 62 && lat < 34) return 'ME';
+  return 'AS';
+}
+const curatedWins = (sov, name, y) => {             // subject.ts polityForFeature, curated rows only
+  for (const p of polities) {
+    const l = p.match[y]; if (!l) continue;
+    if (l.includes(sov) || l.includes(name)) return true;
+  }
+  return false;
+};
+const slug = (s) => norm(s).replace(/ /g, '-').slice(0, 48) || 'x';
+const WORLDS = JSON.parse(fs.readFileSync(WORLDS_PATH, 'utf8'));
+const seenBy = new Map();     // key -> { idx:Set<number>, cx, cy, w }
+let nNamed = 0, nCurated = 0, nExcluded = 0;
+YEARS.forEach((y, i) => {
+  for (const f of WORLDS[String(y)] || []) {
+    const name = known(f[0]), sov = known(f[1] === 0 ? f[0] : f[1]);
+    if (!name && !sov) continue;
+    nNamed++;
+    const rawSov = f[1] === 0 ? f[0] : f[1];
+    if (curatedWins(rawSov, f[0], y)) { nCurated++; continue; }
+    const key = sov || name;
+    if (NOT_A_TERRITORY.has(key)) { nExcluded++; continue; }
+    // the RAW string is what the map compares (map.ts passes f.sov / f.name
+    // untrimmed — "Pomeranian culture " carries a trailing space)
+    const raw = sov ? rawSov : f[0];
+    // the bbox centre of each ring, weighted by bbox area — decodeSnapshot's own measure
+    let cx = 0, cy = 0, w = 0;
+    for (const d of f[2]) {
+      let x = d[0], yy = d[1], x0 = x, x1 = x, y0 = yy, y1 = yy;
+      for (let k = 2; k < d.length; k += 2) { x += d[k]; yy += d[k + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (yy < y0) y0 = yy; if (yy > y1) y1 = yy; }
+      const a = Math.max(1e-6, (x1 - x0) * (y1 - y0));
+      cx += a * (x0 + x1) / 20; cy += a * (y0 + y1) / 20; w += a;
+    }
+    const g = seenBy.get(key) ?? seenBy.set(key, { idx: new Set(), raws: new Set(), cx: 0, cy: 0, w: 0 }).get(key);
+    g.raws.add(raw);
+    g.idx.add(i); g.cx += cx; g.cy += cy; g.w += w;
+  }
+});
+const derived = [];
+const usedIds = new Set(polities.map(p => p.id));
+for (const [key, g] of seenBy) {
+  const idx = [...g.idx].sort((a, b) => a - b);
+  const runs = [];
+  for (const i of idx) { const r = runs[runs.length - 1]; if (r && i === r[r.length - 1] + 1) r.push(i); else runs.push([i]); }
+  const region = regionOf(g.cy / g.w, g.cx / g.w);
+  const kind = PEOPLES.test(key) || ETHNONYMS.has(key) ? 'peoples' : 'state';
+  for (const r of runs) {
+    const start = YEARS[r[0]], last = r[r.length - 1];
+    const end = last + 1 < YEARS.length ? YEARS[last + 1] : 2026;
+    let id = 'map-' + slug(key) + '-' + (start < 0 ? 'b' + -start : String(start));
+    while (usedIds.has(id)) id += 'x';
+    usedIds.add(id);
+    // 8th slot only when the map spells it differently (whitespace): the strings to match on
+    const shown = readable(key), strs = [...g.raws];
+    derived.push(strs.some(x => x !== shown) ? [id, shown, region, kind, start, end, r.map(i => YEARS[i]), strs]
+      : [id, shown, region, kind, start, end, r.map(i => YEARS[i])]);
+  }
+}
+console.log(`  derived      ${derived.length} records from ${seenBy.size} map names `
+  + `(${derived.filter(d => d[3] === 'peoples').length} peoples/culture zones)`);
+console.log(`  map coverage ${nNamed} named features: ${nCurated} curated, ${nNamed - nCurated - nExcluded} derived, `
+  + `${nExcluded} excluded (${[...NOT_A_TERRITORY].join(', ')})`);
+
 const payload = {
   years: YEARS,
   polities: polities.map(p => ({
@@ -372,10 +492,19 @@ const payload = {
     ...(PRECEDENCE[p.id] ? { wins: PRECEDENCE[p.id] } : {})
   })),
   stats: {
+    derived: derived.length,
     total: polities.length, resolved2: good.length, resolved1: one.length,
     zeroStructural: zeroStructural.length, zeroMiss: zeroMiss.length,
     misses: zeroMiss.map(p => p.id)
   }
 };
 fs.writeFileSync(OUT, JSON.stringify(payload));
+// OFF THE CRITICAL PATH: polities.json is awaited before first paint; these
+// 1,700-odd rows are only needed once someone clicks the map or searches, so
+// they ship as their own file and subject.ts fetches it after boot. Rows are
+// tuples [id, name, region, kind, start, end, seen[], match?] to keep it small;
+// `match` (the strings the map draws, when they differ from the name) is optional.
+const OUT_DERIVED = path.resolve(ROOT, 'public/data/map-polities.json');
+fs.writeFileSync(OUT_DERIVED, JSON.stringify({ years: YEARS, rows: derived }));
+console.log(`  wrote        ${OUT_DERIVED}  ${(fs.statSync(OUT_DERIVED).size / 1024).toFixed(0)} KB`);
 console.log(`  wrote        ${OUT}  ${(fs.statSync(OUT).size / 1024).toFixed(0)} KB`);

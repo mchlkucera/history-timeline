@@ -732,7 +732,9 @@ export const SelCard = {
     const title = shownAs ? shownAs.label : s.name;
     el.setAttribute('aria-label', title);
 
-    const dates = s.end > s.start ? `${fmtBig(s.start)} – ${fmtY(s.end)}` : fmtBig(s.start);
+    // A record derived from the map's names knows only which maps draw it — so
+    // that is what it says, instead of a founding date it does not have.
+    const dates = s.onMaps ?? (s.end > s.start ? `${fmtBig(s.start)} – ${fmtY(s.end)}` : fmtBig(s.start));
     const band = bandLabel(s);
     const folded = foldedInto(s.id);
     const rels = topRelations(s.id, 4);
@@ -752,7 +754,7 @@ export const SelCard = {
     // laid over it if one arrives (mountThumb) — so the late image changes
     // nothing's position.
     const dot = CATBY[s.cat] ? ` style="--tl-dot: var(--tl-cat-${s.cat})"` : '';
-    const len = lengthOf(s.start, s.end);
+    const len = s.onMaps ? '' : lengthOf(s.start, s.end);
     const path = this.placePath(s) ?? band ?? null;
     let html =
       `<div class="tl-selcard__grip" aria-hidden="true" title="Drag to move"></div>` +
@@ -1167,11 +1169,14 @@ export const SelCard = {
    * or the selection did not come from a map label.
    */
   shownAs(s: Subject): { label: string; line: string } | null {
-    const label = this.point?.label;
-    if (!label || s.type !== 'polity' || s.minimal) return null;
+    const raw = this.point?.label?.trim();
+    if (!raw || s.type !== 'polity' || s.minimal) return null;
+    // an index-style atlas name ("Tanzania, United Republic of") is never a title
+    const m = /^(.+?),\s*(.+\bof)$/.exec(raw);
+    const label = m ? `${m[2]} ${m[1]}` : raw;
     const k = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     if (!k(label) || k(label) === k(s.name)) return null;
-    const the = /\b(empire|kingdom|republic|dynasty|caliphate|sultanate|khanate|khaganate|commonwealth|union|confederacy|horde|emirate|shogunate|states|civilization|culture|peoples|nations|regency|viceroyalty|monarchy)\b/i.test(s.name)
+    const the = /\b(empire|kingdom|republic|dynasty|caliphate|sultanate|khanate|khaganate|commonwealth|union|confederacy|confederation|horde|emirate|shogunate|states|civilization|culture|peoples|nations|regency|viceroyalty|monarchy|raj|principality|duchy|order|league|protectorate|colony|mandate|federation|company|crown|indies)\b/i.test(s.name)
       && !/^the\b/i.test(s.name) ? 'the ' : '';
     const when = s.end > s.start ? `${fmtY(s.start)}–${fmtY(s.end)}` : fmtY(s.start);
     return { label, line: `as ${the}${s.name}, ${when}` };
@@ -1385,7 +1390,10 @@ export const SelCard = {
       if (hh > yMax - yMin) { hh = Math.max(this.keepH(), yMax - yMin); el.style.maxHeight = hh + 'px'; }
       const hx = clampN(hold.x, minX, maxX);
       const hy = clampN(hold.y, yMin, Math.max(yMin, yMax - hh));
-      if (!this.anchor || !overlaps(hx, hy, w, hh, this.anchor)) {
+      // …or on the new view's panels (Controls, Reading) — those are why the
+      // parked rules below exist at all (code review C1)
+      if ((!this.anchor || !overlaps(hx, hy, w, hh, this.anchor))
+        && !this.panelRects().some(p => overlaps(hx, hy, w, hh, p))) {
         el.style.left = Math.round(hx) + 'px';
         el.style.top = Math.round(hy) + 'px';
         this.last = { x: hx, y: hy, id: hold.id };
