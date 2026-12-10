@@ -33,6 +33,7 @@ import { FOLD, roleWord } from './fold';
 import { queryMatch } from './search';
 import { SelCard } from './selcard';
 import { registerInside, syncInside } from './inside';
+import { drawThumb, onThumbsReady, thumbImage, thumbInfo } from './thumbs';
 import {
   Layers, layerDef, layerDefs, layerIdFor, layerIdOfEvent, passesDetail, polityLvl, shortName,
   type Detail, type GNode,
@@ -606,15 +607,22 @@ const ND_LVL = 2;
 /** A bar under this drawn height names itself at 12/600 rather than 13/600. */
 const BAR_TALL = 15;
 const INSIDE_MIN_H = 11;
-/** THE THUMBNAIL SLOT (next round: a flag, an emblem or a portrait at the bar's
- *  left, before its name). An 18px square, radius 3, then 6px of air — only on
- *  a bar at least THUMB_MIN_H tall, and only when the mark HAS a thumbnail, so
- *  today (no thumbnails yet) it costs nothing. The inside label's start and
- *  room already go through it. */
-const THUMB = 18, THUMB_GAP = 6, THUMB_MIN_H = 20;
-const hasThumb = (id: string) => THUMBS_ON && !!id;   // thumbs.ts answers here next round
-const THUMBS_ON = false;
-const thumbRoom = (h: number, id: string) => (h >= THUMB_MIN_H && hasThumb(id) ? THUMB + THUMB_GAP : 0);
+/** THE THUMBNAILS (thumbs.ts) — "some tiny images for each" (the owner,
+ *  10. 12. 2026): a flag or arms for a state, a portrait for a person, at the
+ *  bar's left before its name. 16px (radius 3) on a bar 20px or taller, 14px on
+ *  16–19px, none below. The SLOT is reserved from the manifest (thumbInfo), not
+ *  from the picture, so nothing moves when a picture arrives; a bar too narrow
+ *  for the square and some air gets no slot. */
+const THUMB_X = 4, THUMB_GAP = 5;
+const thumbSize = (h: number) => (h >= 20 ? 16 : h >= 16 ? 14 : 0);
+/** The inside label's extra indent for a bar's thumbnail, 0 when it has none. */
+const thumbRoom = (h: number, id: string, vw: number) => {
+  const z = thumbSize(h);
+  if (!z || vw < z + THUMB_X * 2) return 0;
+  const inf = thumbInfo(id);
+  if (inf === undefined) { thumbImage(id); return 0; }        // manifest on its way: ask, so it repaints
+  return inf ? THUMB_X + z + THUMB_GAP - 6 : 0;               // the name starts 6px in without one
+};
 
 /** A mark as the label planner sees it: a footprint, three anchors, a rank. */
 interface LabMark {
@@ -931,6 +939,10 @@ export const TL = {
    *  lane may still be arriving; it waits up to 4 s). Returns false, and lands
    *  plainly, when the thing has no contents. */
   _pkWant: null as null | { id: string; at: number },
+  _thumbsOff: null as null | (() => void),
+  /** Teardown for the thumbnail subscription (the page has no unmount path
+   *  today; this is the one place to call if it ever gets one). */
+  stopThumbs() { this._thumbsOff?.(); this._thumbsOff = null; },
   landWithPocket(id: string): boolean {
     const w = SelCard.wiring;
     if (!kidsOf(id)) { if (w) w.showOnTimeline(id); return false; }
@@ -3149,6 +3161,9 @@ export const TL = {
     // three synchronous layouts for one answer. (updateRail keeps its own read:
     // it runs after the panel has been placed, which invalidates this one.)
     const sst = this.scrollState();
+    // the window onto the sheet, for what may ask for a picture (thumbnails)
+    const vTop = sst.view ? sst.top : 0, vBot = sst.view ? sst.top + sst.view : H;
+    const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
     ctx.fillStyle = T.panel; ctx.fillRect(0, 0, cw, H);
     const { G, Wp, lanes, sel, rels, q } = lay;
     this.boxes = [];
@@ -3365,15 +3380,20 @@ export const TL = {
         // and the label plan keeps clear of it either way
         const chevIn = rowItems.map(s => (POCKET_GLYPH && kidsOf(s.it.id)
           ? ((Math.min(s.x1, cw) - Math.max(s.x0, G)) >= CHEV_MIN ? 1 : 2) : 0));
+        const thumbRm: number[] = new Array(rowItems.length).fill(0);
         const plan = this.planLabels(ctx, rowItems.map((s, i) => {
           const vx0 = Math.max(s.x0, G);
           const ci = chevIn[i];
           const bh = (TIER_H[s.it.lvl] || 12) * pD;      // the settled height, so the size never flickers
+          // a thumbnail only for a bar that is on screen (rows off the window are
+          // painted too — the sheet scrolls — but ask for no picture)
+          const onScr = yC + bh / 2 > vTop && yC - bh / 2 < vBot && s.x1 > G && s.x0 < cw;
+          const tr = thumbRm[i] = onScr ? thumbRoom(bh, s.it.id, Math.min(s.x1, cw) - vx0) : 0;
           return {
             a: s.x0, b: s.x1 + (ci === 2 ? CHEV_W : 0), rx: s.x1 + 7 + (ci === 2 ? CHEV_W : 0), lx: s.x0 - 9,
-            ix: vx0 + 6 + thumbRoom(bh, s.it.id),
+            ix: vx0 + 6 + tr,
             // a bar under INSIDE_MIN_H cannot hold 12px type: its name goes beside it
-            iw: bh < INSIDE_MIN_H ? 0 : (s.x1 - vx0) - 12 - thumbRoom(bh, s.it.id) - (ci === 1 ? CHEV_W : 0),
+            iw: bh < INSIDE_MIN_H ? 0 : (s.x1 - vx0) - 12 - tr - (ci === 1 ? CHEV_W : 0),
             lvl: s.it.lvl, name: s.it.name,
             ...(bh < BAR_TALL ? { fi: this._fInS, fo: this._fOutS } : {}),
           };
@@ -3423,6 +3443,17 @@ export const TL = {
           // text fades in with the row (60%→85% grown) and with its own alpha,
           // continuously — the old hard cutoff at 0.25 popped every label
           const textA = clamp((s.lodA * dimA * fade - 0.10) / 0.15, 0, 1) * textGate;
+          // ---- THE THUMBNAIL, in the slot the plan left for it -----------------
+          if (thumbRm[i] && textA > 0.02) {
+            const z = thumbSize((TIER_H[it.lvl] || 12) * pD);
+            // on the device-pixel grid, so a 16px square is 32 crisp pixels on retina
+            const tx = Math.round((Math.max(s.x0, G) + THUMB_X) * dpr) / dpr;
+            const ty = Math.round((yC - z / 2) * dpr) / dpr;
+            ctx.globalAlpha = textA * Math.min(1, fillA + 0.3);
+            ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+            drawThumb(ctx, it.id, tx, ty, z, 3);
+            ctx.globalAlpha = 1;
+          }
           if (textA > 0.02 && P.mode !== 'none') {
             ctx.font = P.font;
             if (P.mode === 'in') {
@@ -3961,6 +3992,10 @@ export const TL = {
     // card's "Inside" row) appear with them
     loadChildren(() => { this.paint(); if (SelCard.open) { SelCard.paint(); SelCard.placeSoon(); } });
     // §6 round 2: the card's "Inside" row drives the pocket (inside.ts)
+    // a picture that arrives repaints the board (at most once a frame); boot is
+    // once per page, but a second init must not double the subscription
+    this._thumbsOff?.();
+    this._thumbsOff = onThumbsReady(() => this.paint());
     registerInside({
       groups: id => kidsOf(id)?.groups ?? null,
       isOpen: id => this.pocket === id,
