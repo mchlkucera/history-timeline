@@ -2106,7 +2106,12 @@ body.tl-dragging { cursor: grabbing; }
 /* opened: the same panel, rising out of the rail as a sheet */
 .tl-timerail__read > .tl-panel:not([data-collapsed="true"]) {
   position: absolute;
-  right: var(--tl-space-4);
+  /* PINNED 12px FROM THE EDGE (audit D5). .tl-panel--bl also sets left, and
+     with left + right + width over-constrained the left won: the open panel
+     ran 1113–1453 at 1440, its chevron half off-screen. */
+  left: auto;
+  max-width: calc(100vw - 2 * var(--tl-space-5));
+  right: var(--tl-space-5);
   bottom: calc(100% + var(--tl-space-4));
   width: 340px;
   max-height: min(50vh, 440px);
