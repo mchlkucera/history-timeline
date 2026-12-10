@@ -46,7 +46,7 @@ import { searchCorpus, searchLayers, queryMatch, setSearchAliases, yearOf, type 
 import { Layers, layerDef, lanesOf, pickLane, planReveal, reveal, type RevealPlan } from '@/render/layers';
 import { kidsOf } from '@/render/pocket';
 import { describe, perspectiveSpan, setPolityAliases, type Subject } from '@/render/subject';
-import { railPos, railYear, ceOf, SNAPSHOTS } from './rail';
+import { railPos, railYear, SNAPSHOTS } from './rail';
 import { ViewNotes, VIEW_NOTES, Welcome, type WelcomeState } from './Onboarding';
 import { AnchoredMenu } from './TopMenu';
 
@@ -401,15 +401,10 @@ const stageHeight = () => {
 // the same state is viewport-driven instead, because down the page is the time axis
 // there.)
 //
-// Horizon and the cartogram are the exception: both project 360° × 145° of the
-// globe onto (width × H), so giving them the full stage height stretches the
-// world vertically. They get the map's own 1000:403 aspect instead, capped by
-// the stage, and app.css centres the short canvas.
+// The flat maps (Borders, Habitation, Horizon) are not sized here: each measures
+// the stage itself and frames the plate through render/frame.ts (audit D25).
 function sizeRenderers() {
   const H = stageHeight();
-  const s = document.getElementById('stage');
-  const W = s ? s.clientWidth : 0;
-  const geoH = Math.max(300, Math.min(H, Math.round(W * 403 / 1000)));
   Flow.H = H; Cube.H = H; Globe.H = H;
   for (const id of BRAID_IDS) Braids[id].H = H;
   TL.HMAX = H;                     // the lane-trim budget, not a fixed height
@@ -435,7 +430,6 @@ function sizeRenderers() {
   }
   document.getElementById('app')?.style.setProperty('--tl-sheet-h', sheetH + 'px');
   VT.H = vH;
-  Horizon.H = geoH; Pop.H = geoH;
 }
 
 /**
@@ -1853,10 +1847,11 @@ export default function Lab() {
         const shot = WorldMap.year();
         // BEFORE HISTORY the numeral is millions of years and the caption says
         // so: "300" over "million years ago". The snapshot only earns a mention
-        // when it is not the moment — fmtY/fmtMapYear, not the bare numeral, because
-        // the era decides the meaning there ("1 BCE" is not "1").
+        // when it is not the moment — fmtMapYear, not the bare numeral, because
+        // the era decides the meaning there ("1 BCE" is not "1"). In history
+        // #yearLabel already reads "500 CE" (fmtYear), so there is no caption.
         const dp = deepParts(year);
-        const eraWord = dp ? dp[1] : ceOf(year);
+        const eraWord = dp ? dp[1] : '';
         // by STEP before history: the moment and its snapshot are never the
         // same number to the year there, and "million years ago · map of 250
         // million years ago" repeats itself
@@ -1864,7 +1859,7 @@ export default function Lab() {
         era = same ? eraWord : [eraWord, `map of ${fmtMapYear(shot)}`].filter(Boolean).join(' · ');
       } else if (v === 'pop') {
         year = Pop.year();
-        era = ceOf(year);
+        era = '';                      // #popYear reads "500 CE" itself (fmtYear)
       } else {
         year = Horizon.year;
         era = 'standing still';

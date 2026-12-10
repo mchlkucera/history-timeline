@@ -25,7 +25,7 @@
 // legacy carto* ids accepted as a fallback so this survives the shell rewrite either way.
 
 import {
-  $, GEO, POPS, TimeStore, clamp, fitCanvas, fmtY, fontMono, fontUI, hideTip, reduceMotion, repaintOnFonts, showTip,
+  $, GEO, POPS, TimeStore, clamp, fitCanvas, fmtYear, fontUI, hideTip, reduceMotion, repaintOnFonts, showTip,
   tokens, type Tokens,
 } from './shared';
 import { plateFrame, stageHeight } from './frame';
@@ -827,7 +827,9 @@ export const Pop = {
     if (this.names && named) {
       // A small cartouche, not bare text — these labels sit on top of the darkest
       // squares on the plate, where plain ink would be invisible.
-      ctx.font = fontUI(10, 600);                  // a place name is language, even in caps
+      // Sentence case at 12px (audit D14): "RHINE & LOW COUNTRIES" read as a
+      // shout and sat off the type scale. The names are proper nouns as written.
+      ctx.font = fontUI(12, 600);
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
       const placed: number[][] = [];
       let shown = 0;
@@ -836,12 +838,12 @@ export const Pop = {
         if (shown >= 7 || CMASS[CORDER[q]] <= 0) break;
         const midLo = (c.lo + (c.lo2 ?? c.lo)) / 2, midLa = (c.la + (c.la2 ?? c.la)) / 2;
         const ax = (midLo + 180) / 360 * mw, ay = (85 - midLa) / 145 * mh;
-        const label = c.n.toUpperCase();
+        const label = c.n;
         const tw = ctx.measureText(label).width;
         const x = clamp(ax - tw / 2 - 4, Math.max(2, -ox + 2), Math.min(mw, cw - ox) - tw - 10);
-        let y = ay - 16;
+        let y = ay - 20;
         if (y < Math.max(4, -oy + 4)) y = ay + 8;
-        const box = [x, y, tw + 8, 13];
+        const box = [x, y, tw + 10, 17];
         if (placed.some(p => box[0] < p[0] + p[2] + 4 && p[0] < box[0] + box[2] + 4 && box[1] < p[1] + p[3] + 3 && p[1] < box[1] + box[3] + 3)) continue;
         placed.push(box); shown++;
         ctx.fillStyle = T.panel; ctx.globalAlpha = .9;
@@ -850,10 +852,10 @@ export const Pop = {
         ctx.strokeStyle = T.line; ctx.lineWidth = 1;
         ctx.strokeRect(box[0] + .5, box[1] + .5, box[2] - 1, box[3] - 1);
         ctx.fillStyle = T.ink;
-        ctx.fillText(label, box[0] + 4, box[1] + 10);
+        ctx.fillText(label, box[0] + 5, box[1] + 13);
         // leader from the cartouche to the actual ground it names
         ctx.strokeStyle = T.ink3; ctx.globalAlpha = .7;
-        ctx.beginPath(); ctx.moveTo(ax, y > ay ? y : y + 13); ctx.lineTo(ax, ay); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(ax, y > ay ? y : y + 17); ctx.lineTo(ax, ay); ctx.stroke();
         ctx.fillStyle = T.ink3; ctx.fillRect(ax - 1, ay - 1, 2, 2);
         ctx.globalAlpha = 1;
       }
@@ -863,10 +865,10 @@ export const Pop = {
     this.legend(ctx, Math.min(ox + mw, cw), Math.min(oy + mh, H), T, lowC, hiC, sc);
 
     // ---- rail / readout / caption
-    const yEl = this.el('#popYear', '#cartoYear'); if (yEl) yEl.textContent = fmtY(yr);
+    const yEl = this.el('#popYear', '#cartoYear'); if (yEl) yEl.textContent = fmtYear(yr);
     const sl = this.el('#popSlider', '#cartoSlider') as HTMLInputElement | null;
     if (sl && Math.abs(+sl.value - this.ix) > 1e-6) sl.value = String(this.ix);
-    if (sl) sl.setAttribute('aria-valuetext', fmtY(yr));
+    if (sl) sl.setAttribute('aria-valuetext', fmtYear(yr));
 
     // The caption is a paragraph of prose in a floating panel. Rewriting its innerHTML
     // every animation frame costs a full parse plus a layout pass for text nobody can
@@ -889,7 +891,7 @@ export const Pop = {
       }
       const shown = total >= 1000 ? (total / 1000).toFixed(2) + ' billion'
         : (total >= 10 ? Math.round(total) : total.toFixed(1)) + ' million';
-      live.textContent = `World population ≈ ${shown} in ${capYear(yr)}.`;
+      live.textContent = `World population ≈ ${shown} in ${fmtYear(yr)}.`;
 
       // The throttle must not be allowed to straddle the pre-agrarian boundary, or the
       // canvas shows named centres for a moment while the caption still says there are none.
@@ -914,21 +916,23 @@ export const Pop = {
 
   // anchored to the bottom-right corner of the map plate, which is not the canvas corner
   legend(ctx: CanvasRenderingContext2D, cw: number, H: number, T: Tokens, lowC: RGB, hiC: RGB, sc: number) {
-    const n = 7, sw = 15, sh = 9, w = n * sw + 22, h = 44;
+    // SENTENCE CASE, ON THE TYPE SCALE (audit D14, 10. 12. 2026): the header
+    // was "PEOPLE PER 2° CELL" in 9px caps. One sans, 12px, like every meta line.
+    const n = 7, sw = 17, sh = 9, w = n * sw + 22, h = 50;
     const x = cw - w - 12, y = H - h - 12;
     ctx.fillStyle = T.panel; ctx.globalAlpha = .93; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1;
     ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.strokeRect(x + .5, y + .5, w - 1, h - 1);
-    ctx.fillStyle = T.ink3; ctx.font = fontMono(9, 600);           // a scale header is a measurement
-    ctx.fillText(`PEOPLE PER ${this.step}° CELL`, x + 11, y + 14);
+    ctx.fillStyle = T.ink2; ctx.font = fontUI(12, 600);
+    ctx.fillText(`People per ${this.step}° cell`, x + 11, y + 16);
     for (let i = 0; i < n; i++) {
       const t = i / (n - 1), c = mix(lowC, hiC, t);
       ctx.fillStyle = `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${(0.3 + 0.7 * t).toFixed(3)})`;
-      ctx.fillRect(x + 11 + i * sw, y + 20, sw - 2, sh);
+      ctx.fillRect(x + 11 + i * sw, y + 23, sw - 2, sh);
     }
-    ctx.fillStyle = T.ink3; ctx.font = fontMono(9);
-    ctx.fillText(fmtPeople(1000 * sc), x + 11, y + 39);
+    ctx.fillStyle = T.ink3; ctx.font = fontUI(12);
+    ctx.fillText(fmtPeople(1000 * sc), x + 11, y + 45);
     ctx.textAlign = 'right';
-    ctx.fillText(fmtPeople(1000 * sc * 10 ** 4.5), x + 11 + n * sw - 2, y + 39);
+    ctx.fillText(fmtPeople(1000 * sc * 10 ** 4.5), x + 11 + n * sw - 2, y + 45);
     ctx.textAlign = 'left';
   },
 
@@ -999,8 +1003,6 @@ function regionAt(lo: number, la: number) {
   }
   return br;
 }
-
-const capYear = (y: number) => { const r = Math.round(y); return r > 0 && r < 1000 ? r + ' CE' : fmtY(r); };
 
 function fmtPeople(p: number) {
   if (p >= 1e6) return (p / 1e6 >= 10 ? Math.round(p / 1e6) : (p / 1e6).toFixed(1)) + 'M';

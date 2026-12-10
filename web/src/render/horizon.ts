@@ -2,7 +2,7 @@
 // ================= ⑥b INFORMATION HORIZON =================
 // Ported from prototypes/partB.html. Only change: `cv` is resolved in init().
 import {
-  $, EVENTS, GEO, YEARS, catColor, fitCanvas, fmtYear, fontMono, fontUI, repaintOnFonts,
+  $, EVENTS, GEO, YEARS, catColor, fitCanvas, fmtYear, fontUI, repaintOnFonts,
   TimeStore, tokens,
 } from './shared';
 import { plateFrame, stageHeight } from './frame';
@@ -128,7 +128,7 @@ export const Horizon = {
       ctx.strokeStyle = reach; ctx.globalAlpha = .5; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.2;
       ctx.beginPath(); ctx.ellipse(cxp, cyp, degLon / 360 * MW, degLat / 145 * MH, 0, 0, 7); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.globalAlpha = .85; ctx.fillStyle = reach; ctx.font = fontMono(10.5);   // "1 week" is a measurement
+      ctx.globalAlpha = .85; ctx.fillStyle = reach; ctx.font = fontUI(12);
       ctx.fillText(lab, cxp, cyp - degLat / 145 * MH - 4);
       ctx.globalAlpha = 1;
     }
