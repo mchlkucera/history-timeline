@@ -157,7 +157,7 @@ const PALEO_NOTE: Record<number, string> = {
   20: 'Africa and Arabia are closing on Eurasia, squeezing shut the last of the Tethys Ocean.',
   35: 'Australia and South America are pulling away from Antarctica. With an ocean opening all around it, Antarctica begins to freeze over.',
   50: 'India is meeting Asia — the collision that will raise the Himalaya. The world is far warmer than today, with no ice at the poles.',
-  66: 'The end of the age of dinosaurs: an asteroid strikes off Yucatán. India is an island, drifting north across the Tethys.',
+  66: 'The end of the age of dinosaurs: an asteroid strikes the Yucatán coast. India is an island, drifting north across the Tethys.',
   80: 'The Atlantic keeps widening, and a shallow sea splits North America in two. India has broken away from Madagascar.',
   100: 'Africa and South America have parted: the South Atlantic is open. High seas flood the low ground of every continent.',
   120: 'Gondwana is breaking up. The South Atlantic is unzipping between Africa and South America, and India is leaving Antarctica and Australia behind.',
@@ -172,13 +172,13 @@ const PALEO_NOTE: Record<number, string> = {
   380: 'Laurussia — North America, Greenland and northern Europe — lies on the equator, Gondwana over the South Pole. The first forests are spreading on land.',
   420: 'Laurentia and Baltica have collided into Laurussia, raising the Caledonian mountains. Small plants are starting to colonise the land.',
   460: 'Gondwana, the great southern continent, sits over the South Pole. Laurentia, Baltica and Siberia lie apart, and life is still almost all in the sea.',
-  500: 'Gondwana fills much of the southern hemisphere, with Laurentia, Baltica and Siberia scattered to the north. The seas teem with the first animals with shells and eyes.',
+  500: 'Gondwana spans the southern hemisphere and Baltica lies far to the south, while Laurentia and Siberia straddle the equator. Trilobites, among the first animals with eyes and hard shells, fill the seas.',
   540: 'Gondwana has come together in the south. The Cambrian explosion, when most animal body plans appear, is about to begin.',
   600: 'Rodinia’s fragments are regrouping into Gondwana. Life is still microscopic or soft-bodied.',
   650: 'Ice sheets may reach the equator — a “Snowball Earth” — while Rodinia’s fragments drift apart.',
   700: 'Rodinia is breaking up, during a glaciation that may have frozen the planet almost to the equator.',
   750: 'Rodinia, the supercontinent before Pangaea, is beginning to rift apart along its edges.',
-  800: 'Rodinia, with North America near its heart, is whole. There is no life on land; the seas hold single cells and simple algae.',
+  800: 'Rodinia, with North America near its heart, is whole. There are no plants or animals on land; the seas hold single cells and simple algae.',
   900: 'Rodinia, assembled by about this time from a long run of continental collisions.',
   1000: 'Rodinia is assembling as continents collide around North America. The reconstruction ends here.',
 };
@@ -187,7 +187,11 @@ const PALEO_NOTE: Record<number, string> = {
  *  (1000 × 500, 90°N to 90°S), and the requests in flight. */
 const _paleoPath = new Map<number, Path2D>();
 const _paleoReq = new Map<number, Promise<void>>();
-const _paleoFail = new Set<number>();
+/** Ages whose last fetch failed, and when — retried after PALEO_RETRY_MS on the
+ *  next paint or visit, never in a loop and never poisoned for the session. */
+const _paleoFail = new Map<number, number>();
+const PALEO_RETRY_MS = 10000;
+const failedRecently = (ma: number) => { const t = _paleoFail.get(ma); return t !== undefined && performance.now() - t < PALEO_RETRY_MS; };
 const PALEO_W = 1000, PALEO_H = 500;
 
 /**
@@ -236,13 +240,14 @@ function paleoLand(light: boolean): string {
   return _land[k] || (_land[k] = light ? oklchHex(0.835, 0.017, 80) : oklchHex(0.415, 0.015, 80));
 }
 
-/** Fetch one age once; `done` repaints when it lands (or fails). */
+/** Fetch one age once; `done` repaints when it lands (or fails). A failure
+ *  drops the request so a later visit can try again (see failedRecently). */
 function loadPaleo(ma: number, done: () => void): Promise<void> {
   const had = _paleoReq.get(ma); if (had) return had;
   const req = fetch(`/data/paleo/${ma}.json`)
     .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
-    .then((s: { polys: number[][] }) => { _paleoPath.set(ma, paleoPath(s.polys || [])); })
-    .catch(() => { _paleoFail.add(ma); })              // no retry loop: the Reading says so
+    .then((s: { polys: number[][] }) => { _paleoPath.set(ma, paleoPath(s.polys || [])); _paleoFail.delete(ma); })
+    .catch(() => { _paleoFail.set(ma, performance.now()); _paleoReq.delete(ma); })
     .finally(done);
   _paleoReq.set(ma, req);
   return req;
@@ -376,6 +381,7 @@ export const WorldMap = {
     const d0 = cross ? this.size() : null;
     if (d0) c = this.screenToLonLat(d0.cw / 2, d0.ch / 2);
     this.ix = ix;
+    if (cross && this.deep()) this.dropMapSelection();
     if (c) {
       const d = this.size();
       if (d) {
@@ -390,12 +396,29 @@ export const WorldMap = {
   /** Ask for the reconstructions within two steps of here (no-op in history
    *  more than two steps from 3000 BCE). */
   prefetch() {
+    // A HIDDEN MAP FETCHES NOTHING. setIx runs on every TimeStore change, so
+    // the timeline panning through deep time would otherwise pull the
+    // reconstructions for a view nobody is looking at.
+    if (!this.cv || !this.cv.clientWidth) return;
     for (let j = this.ix - 2; j <= this.ix + 2; j++) {
       const st = MAP_STEPS[j];
-      if (st && st.ma !== null && !_paleoPath.has(st.ma) && !_paleoFail.has(st.ma)) void loadPaleo(st.ma, () => this.onPaleo(st.ma!));
+      if (st && st.ma !== null && !_paleoPath.has(st.ma) && !failedRecently(st.ma)) void loadPaleo(st.ma, () => this.onPaleo(st.ma!));
     }
   },
   onPaleo(ma: number) { if (this.ma() === ma) this.render(); },
+  /**
+   * NOTHING WITH BORDERS EXISTS BEFORE HISTORY. A polity or territory still
+   * selected when the visible map steps into deep time would have its card
+   * report "not on the map at 299997974 BCE"; the selection is closed instead,
+   * as a click on open ocean would. Only while the map is on screen: the
+   * timeline panning into deep time moves this index too, and must not take
+   * the reader's selection with it.
+   */
+  dropMapSelection() {
+    if (!this.cv || !this.cv.clientWidth || !SelStore.id) return;
+    const s = describe(SelStore.id);
+    if (s && (s.polity || s.minimal)) SelCard.select(null, null);
+  },
   /**
    * THE ONE WAY THE MAP MOVES ITSELF THROUGH TIME — wheel, arrows, Play, the
    * slider, the rail. STORE FIRST, THEN PAINT: render() writes the readout and
@@ -568,7 +591,9 @@ export const WorldMap = {
     const ma = this.ma()!; const y = this.year();
     const have = _paleoPath.get(ma);
     if (!have) this.prefetch();
-    const path = have || this._lastDeep;
+    // a failed age draws NO land: the last age's continents under "could not
+    // be loaded" would be a map of the wrong time
+    const path = have || (_paleoFail.has(ma) ? null : this._lastDeep);
     if (have) this._lastDeep = have;
     if (path) {
       const land = paleoLand(lightGround);
@@ -733,19 +758,22 @@ export const WorldMap = {
      *     pixel delta that is a whole notch) steps once per event, whatever
      *     size the browser makes the notch.
      *   · A TRACKPAD ACCUMULATES. Its small deltas add up and every STEP_PX of
-     *     travel is one step, so a flick and its momentum move several. The
+     *     travel is one step, so a flick and its momentum move a few (PAD_CAP
+     *     at most, then the next gesture carries on). The
      *     backlog is capped at one step and the steps are spaced STEP_MS
      *     apart, so the momentum tail plays out as a readable walk, never a
      *     jump; a pause of IDLE_MS or a change of direction starts fresh, so
      *     noise left over from the last gesture never fires a step later.
+     *   · ONE GESTURE, ONE SIDE OF THE SEAM. History and deep time are joined
+     *     at 3000 BCE / 10 Ma; a gesture stops on the first step across it.
      *   · PINCH ZOOMS. A trackpad pinch arrives as a ctrlKey wheel in Chrome
      *     and Firefox (and ctrl+wheel is the Windows zoom chord); Safari sends
      *     gesture events instead, handled just below. +/−, double-click and
      *     two fingers on a touch screen zoom too.
      *   · A SIDEWAYS SWIPE PANS, so a trackpad still moves around the world.
      */
-    const STEP_PX = 70, STEP_MS = 55, IDLE_MS = 220;
-    let acc = 0, lastWheel = 0, lastStep = 0;
+    const STEP_PX = 110, STEP_MS = 70, IDLE_MS = 220, PAD_CAP = 3;
+    let acc = 0, lastWheel = 0, lastStep = 0, seamLock = false, padSteps = 0;
     cv.addEventListener('wheel', e => {
       e.preventDefault();
       const r = cv.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
@@ -762,30 +790,55 @@ export const WorldMap = {
       }
       if (!dy) return;
       const now = performance.now();
-      const legacy = (e as any).wheelDeltaY as number | undefined;
-      // a notch: line/page mode, or the legacy wheelDelta in whole 120ths that
-      // is not the trackpad's −3×deltaY signature, or one big lone pixel jump
-      const notch = e.deltaMode !== 0
-        || (!!legacy && legacy % 120 === 0 && legacy !== -3 * e.deltaY)
-        || (Math.abs(dy) >= 50 && now - lastWheel > IDLE_MS);
       const idle = now - lastWheel > IDLE_MS;
       lastWheel = now;
-      if (notch) { acc = 0; this.stop(); this.go(this.ix + Math.sign(dy)); lastStep = now; return; }
-      if (idle || Math.sign(acc) !== Math.sign(dy)) acc = 0;
-      acc = clamp(acc + dy, -STEP_PX * 2, STEP_PX * 2);
-      if (Math.abs(acc) >= STEP_PX && now - lastStep >= STEP_MS) {
-        const dir = Math.sign(acc);
-        acc -= dir * STEP_PX;
+      if (idle) { acc = 0; seamLock = false; padSteps = 0; }   // a new gesture
+      const legacy = (e as any).wheelDeltaY as number | undefined;
+      // the trackpad's signature: legacy wheelDelta ≈ −3 × deltaY (rounded
+      // separately, so compared with a tolerance)
+      const pad = !!legacy && Math.abs(legacy + 3 * e.deltaY) <= 3;
+      // A NOTCH: a whole line or page; or the legacy wheelDelta in 120ths that
+      // is not the trackpad's signature; or, where the browser cannot tell
+      // (no legacy delta), the first event of a gesture — how a macOS mouse
+      // notch of ~4px is told from a stream. An identified trackpad never
+      // steps on its first event: it accumulates from the start. Fractional
+      // line deltas (Firefox, Windows) are pixels by another name and
+      // accumulate the same way.
+      const notch = (e.deltaMode === 1 && Math.abs(e.deltaY) >= 1) || e.deltaMode === 2
+        || (!!legacy && legacy % 120 === 0 && !pad)
+        || (idle && !pad && e.deltaMode === 0 && Math.abs(dy) >= 3);
+      const stepBy = (dir: number) => {
+        // ONE GESTURE NEVER CROSSES THE SEAM between history and deep time:
+        // it may land on the first step past it, then it stops — the next
+        // gesture carries on. A flick cannot throw 1994 into the Jurassic.
+        if (seamLock) return;
+        const was = this.deep();
         lastStep = now;
         this.stop(); this.go(this.ix + dir);
+        if (this.deep() !== was) seamLock = true;
+      };
+      if (notch) { acc = 0; stepBy(Math.sign(dy)); return; }
+      if (Math.sign(acc) !== Math.sign(dy)) acc = 0;
+      acc = clamp(acc + dy, -STEP_PX * 2, STEP_PX * 2);
+      // A TRACKPAD GESTURE, momentum included, moves at most PAD_CAP steps:
+      // a flick is "a few snapshots", never a fling across five millennia.
+      if (Math.abs(acc) >= STEP_PX && now - lastStep >= STEP_MS && padSteps < PAD_CAP) {
+        const dir = Math.sign(acc);
+        acc -= dir * STEP_PX;
+        padSteps++;
+        stepBy(dir);
       }
     }, { passive: false });
     // SAFARI'S PINCH. WebKit sends gesture events, not ctrl-wheels; the guard
     // above already stops them zooming the page, and this turns them into the
     // map's own zoom about the fingers.
     let gs = 1;
-    cv.addEventListener('gesturestart', (e: any) => { e.preventDefault(); gs = 1; }, { passive: false } as any);
+    // ON iOS/iPadOS the same two fingers ALSO arrive as pointers, which
+    // bindPinch already turns into a zoom — so a gesture with two pointers down
+    // is the pinch's, and only a trackpad's (no pointers) is handled here.
+    cv.addEventListener('gesturestart', (e: any) => { if (P.multi) return; e.preventDefault(); gs = 1; }, { passive: false } as any);
     cv.addEventListener('gesturechange', (e: any) => {
+      if (P.multi) return;
       e.preventDefault();
       const r = cv.getBoundingClientRect(), f = (e.scale || 1) / gs; gs = e.scale || 1;
       this.zoomAt((e.clientX ?? r.left + r.width / 2) - r.left, (e.clientY ?? r.top + r.height / 2) - r.top, f);
@@ -869,9 +922,30 @@ export const WorldMap = {
      * other half of "Once I click see on map theres no way to un-click the
      * highlight."
      */
+    /* A DOUBLE-CLICK ZOOMS AND SELECTS NOTHING. A click's selection waits
+       DBL_MS for a second click at the same spot; if one comes it is a
+       double-click, the pending selection is dropped, and the dblclick
+       handler above zooms. A single click selects DBL_MS later — the price
+       of the gesture, and under the threshold where a card feels late. */
+    const DBL_MS = 240;
+    let pend: { t: number; x: number; y: number; timer: number } | null = null;
     cv.addEventListener('pointerup', e => {
       const wasDrag = drag && drag.moved; drag = null;
       if (wasDrag || P.tapBlocked) return;               // a pinch's last lift is not a click
+      const now = performance.now();
+      if (pend && now - pend.t < DBL_MS && Math.hypot(e.clientX - pend.x, e.clientY - pend.y) < 10) {
+        clearTimeout(pend.timer); pend = null; return;   // the second click of a double-click
+      }
+      if (pend) clearTimeout(pend.timer);
+      const ev = { clientX: e.clientX, clientY: e.clientY };
+      pend = { t: now, x: e.clientX, y: e.clientY, timer: window.setTimeout(() => { pend = null; this.clickAt(ev); }, DBL_MS) };
+    });
+    cv.addEventListener('pointerleave', hideTip);
+  },
+  /** What a single click on the map selects — see the pointerup above. */
+  clickAt(e: { clientX: number; clientY: number }) {
+    const cv = this.cv;
+    {
       // BEFORE HISTORY THERE IS NOTHING TO SELECT, so a click is open ocean:
       // it clears, by the same rule.
       if (this.deep()) { SelCard.select(null, null); return; }
@@ -912,8 +986,7 @@ export const WorldMap = {
         place: pt, sovs: nm.sovs, minimal: true, feat: f, fyear: y,
       });
       SelCard.select(id, rect, pt);
-    });
-    cv.addEventListener('pointerleave', hideTip);
+    }
   },
   /**
    * NO VOID BEYOND THE WORLD. The drawn world is MW×MH at k·s0, which under

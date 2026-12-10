@@ -400,32 +400,34 @@ function sizeRenderers() {
  *   · deep (a million years or more ago): centred on it — panned when the
  *     window is already the right order of size, otherwise the moment ±60% of
  *     its age, so 300 Ma frames 480–120 Ma, Pangaea's whole life;
- *   · history outside a deep window, coming back from deep time: ±2,500
- *     years, narrowed near the present so the future margin never shifts it.
- * Centred in YEARS, because the centre-year observer reads the window's linear
- * middle back into TimeStore — so the timeline and the map agree on the moment,
- * and returning to the map lands on the same snapshot. Anything else is
- * ensureYearVisible's, unchanged.
+ *   · history outside the window: centred on it at the reader's span (±2,500
+ *     years when that span is a deep one), narrowed near the present so the
+ *     future margin never shifts it off the moment.
+ * Centred in YEARS, because once the reader pans, the centre-year observer
+ * reads the window's linear middle back into TimeStore — so the timeline and
+ * the map agree on the moment, and returning to the map lands on the same
+ * snapshot. A moment already inside a window of its own order stays put: the
+ * observer no longer publishes the centre on arrival (see its seed below).
  */
 function arriveAcrossAges(): boolean {
   if (TL._holdYear) return false;                 // a deliberate framing outranks it
   const y = TimeStore.year, a = YREF - y;
-  if (!Number.isFinite(y)) return false;
+  if (!Number.isFinite(y) || !(a > 0)) return false;
   const span = TL.d1 - TL.d0, inside = y >= TL.d0 && y <= TL.d1;
+  // h never exceeds a / 0.72: the domain clamp keeps the present within 15%
+  // of the right edge, i.e. it SHIFTS any window reaching past y + 0.3·(2h)…
+  // and a shifted window has a different centre. Narrowed instead, the centre
+  // stays exactly on the moment — 1994 comes back as 1994, not 1991.
   let h = 0;
   if (a >= 1e6) {
-    // DEEP: the map's snapshots are tens of millions of years apart, so a
-    // moment merely INSIDE the window is not enough — the observer would
-    // publish the window's centre and 300 Ma would come back to the map as
-    // 250. A window of the right order is panned to centre the moment; any
-    // other is sized to it.
-    const fits = inside && span >= a * 0.2 && span <= a * 4;
-    if (fits && Math.abs((TL.d0 + TL.d1) / 2 - y) <= span * 0.02) return false;
-    h = Math.min(fits ? span / 2 : a * 0.6, a * 0.9);
-  } else if (!inside && span > 1e5 && a > 0) {
-    h = Math.max(50, Math.min(2500, a / 0.72));
+    if (inside && span >= a * 0.2 && span <= a * 4) return false;   // the reader's deep framing
+    h = a * 0.6;
+  } else if (!inside) {
+    h = Math.min(span > 1e5 ? 2500 : span / 2, a / 0.72);
+  } else if (span > 1e5) {
+    h = Math.min(2500, a / 0.72);                 // a deep window with history as a hairline in it
   }
-  if (!h) return false;
+  if (!(h > 0)) return false;
   TL.frameTo(y - h, y + h);
   return true;
 }
@@ -1435,14 +1437,19 @@ export default function Lab() {
           // CLAMPED, like every other path that writes the window: a Map link
           // at 1994 carrying a 5,000-year span would otherwise centre the
           // timeline on 1994 and hand the reader 2,500 years of empty future.
-          if (u0.s !== null) { const [a, b] = clampDomain(u0.y - u0.s / 2, u0.y + u0.s / 2); TL.d0 = a; TL.d1 = b; }
-          // A MAP LINK INTO DEEP TIME carries the timeline's span of the
-          // session that wrote it, typically a few thousand years — centred on
-          // 300 Ma that is an empty sliver. Off the timeline the span was never
-          // the reader's choice, so it is sized to the moment (as on arrival).
-          const ago = YREF - u0.y;
-          if (ago >= 1e6 && u0.v !== 'zoom' && u0.v !== 'vertical') {
-            const [a, b] = clampDomain(u0.y - ago * 0.6, u0.y + ago * 0.6); TL.d0 = a; TL.d1 = b;
+          //
+          // A LINK FROM ANY OTHER VIEW KEEPS ITS MOMENT AT THE CENTRE. The
+          // clamp SHIFTS a window, so `?v=map&y=1783&s=5026` became
+          // −2246…2780, whose centre is 267 — and the timeline then handed the
+          // map back 400 CE. Off the timeline the span was never the reader's
+          // choice, so it is narrowed near the present (h ≤ ago/0.72, the
+          // arrival rule) and, in deep time, sized to the moment: a few
+          // thousand years centred on 300 Ma is an empty sliver. A timeline
+          // link's window IS the reader's framing, and is only clamped.
+          if (u0.s !== null) {
+            const ago = YREF - u0.y, onTl = u0.v === 'zoom' || u0.v === 'vertical';
+            const h = onTl || !(ago > 0) ? u0.s / 2 : ago >= 1e6 ? ago * 0.6 : Math.min(u0.s / 2, ago / 0.72);
+            const [a, b] = clampDomain(u0.y - h, u0.y + h); TL.d0 = a; TL.d1 = b;
           }
           WorldMap.syncToYear(u0.y);
           TimeStore.set(u0.y, 'ui');
@@ -1795,7 +1802,9 @@ export default function Lab() {
     // would tween against a stale window. The two timeline projections are not
     // in it: TL.ensureYearVisible() inside renderTab is their version of this,
     // with its own _holdYear, and calling both would be two courtesies arguing.
-    if (ready) { renderTab(view); arriveAtMoment(view, spanHome.current[view]); syncRail(); SelCard.setView(view); }
+    // Arriving on a map that stands in deep time closes a polity's card the
+    // same way stepping into it does (WorldMap.dropMapSelection).
+    if (ready) { renderTab(view); arriveAtMoment(view, spanHome.current[view]); syncRail(); if (view === 'map' && WorldMap.deep()) WorldMap.dropMapSelection(); SelCard.setView(view); }
   }, [view, ready, syncRail, writeUrl]);
 
   // Selecting something else closes the full list again — the dock is a place
@@ -1943,7 +1952,13 @@ export default function Lab() {
         const c = Math.round((TL.d0 + TL.d1) / 2);
         const st = centreRef.current;
         const now = performance.now();
-        if (c !== st.y && now - st.t >= CENTRE_MS && Number.isFinite(c)) {
+        // ARRIVAL SEEDS, IT DOES NOT PUBLISH. The first frame on the timeline
+        // records the centre as already known; only a centre that then MOVES
+        // (the reader pans or zooms, or an arrival framing slides onto the
+        // moment) becomes the moment. Publishing it on arrival turned a map
+        // at 1783 into 267 — or 323 BCE — on a round trip nobody panned.
+        if (!Number.isFinite(st.y)) { if (Number.isFinite(c)) { st.y = c; st.t = now; } }
+        else if (c !== st.y && now - st.t >= CENTRE_MS && Number.isFinite(c)) {
           st.t = now; st.y = c;
           TimeStore.set(c, 'tl');
         }
