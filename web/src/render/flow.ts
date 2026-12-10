@@ -4,7 +4,7 @@
 // the original. Only change: `cv` is resolved in init().
 import {
   $, POLITIES, SelStore, clamp, fitCanvas, fmtY, fontMono, fontUI, hideTip, mix, reduceMotion, repaintOnFonts,
-  showTip, tokens, yearPill, type Tokens,
+  showTip, TimeStore, tokens, yearPill, type Tokens,
 } from './shared';
 import { SelCard } from './selcard';
 import {
@@ -745,6 +745,8 @@ export function Ribbons(cfg: RibbonCfg) {
         const span = this.d1 - this.d0, mid = (p.start + p.end) / 2;
         const s = clamp(Math.max(span, (p.end - p.start) * 1.3), 60, 16000);
         this.animTo(mid - s / 2, mid + s / 2);
+        // a landing moves the needle to what it landed on (audit N15)
+        TimeStore.set(clamp(p.start, mid - s / 2, mid + s / 2), 'ui');
         SelCard.select(this.selIdOf(id), null);
         return;
       }
@@ -942,6 +944,33 @@ export function Ribbons(cfg: RibbonCfg) {
       if (!this.q) return 0;
       const ql = this.q.toLowerCase();
       return this.items.filter((p: any) => String(p.name).toLowerCase().includes(ql)).length;
+    },
+    /** THE WINDOW IT IS HANDED, HONOURED (audit N15). "Timeline at 1734–1814 → Flow
+     *  resets to 1200 BCE–2026": a view switch used to keep this plate's own window and
+     *  only nudge it until the moment was somewhere on it, so the same moment arrived as a
+     *  different picture. Release 25's rule is that a view switch moves nothing, and here
+     *  that means the reader's span arrives as it was: the window of the view being left
+     *  becomes this one, at once and without a tween, because nothing moved.
+     *
+     *  Two corrections, both stated. A window that lost the moment (the map stepped the
+     *  year while the timeline was hidden) is slid, same span, until the moment is at its
+     *  centre. And a window reaching past what this plate holds is clipped to it, so the
+     *  whole of deep time arrives as the corpus rather than as a sliver at the right edge.
+     *  The span keeps the wheel's limits. Returns false when this plate holds nothing in
+     *  that window, so the caller can fall back to its own framing. */
+    receive(a: number, b: number, year?: number): boolean {
+      if (!(b > a) || !this.items.length) return false;
+      if (year !== undefined && Number.isFinite(year) && (year < a || year > b)) {
+        const s = b - a; a = year - s / 2; b = year + s / 2;
+      }
+      let lo = Infinity, hi = -Infinity;
+      for (const p of this.items) { if (p.start < lo) lo = p.start; if (p.end > hi) hi = p.end; }
+      a = Math.max(a, lo); b = Math.min(b, hi);
+      if (!(b - a >= 1)) return false;
+      const s = clamp(b - a, 60, 16000), c = (a + b) / 2;
+      this.d0 = c - s / 2; this.d1 = c + s / 2;
+      this.render();
+      return true;
     },
     animTo(a: number, b: number) {
       if (reduceMotion()) { this.d0 = a; this.d1 = b; this.render(); return; }
