@@ -34,7 +34,8 @@ const POL = JSON.parse(fs.readFileSync(path.join(PUB, 'polities.json'), 'utf8'))
 const DERIVED_PATH = path.join(PUB, 'map-polities.json');
 const noDerived = args.includes('--curated-only');
 if (!noDerived && fs.existsSync(DERIVED_PATH)) {
-  for (const [id, name, , , start, end, seen, strs] of JSON.parse(fs.readFileSync(DERIVED_PATH, 'utf8')).rows) {
+  for (const [id, name, , , start, end, seen, x] of JSON.parse(fs.readFileSync(DERIVED_PATH, 'utf8')).rows) {
+    const strs = x && (Array.isArray(x) ? x : x.m);
     POL.push({ id, name, start, end, derived: true, match: Object.fromEntries(seen.map(y => [String(y), strs || [name]])) });
   }
 }
@@ -43,14 +44,19 @@ const nDerived = POL.filter(p => p.derived).length;
 const EXCLUDED = new Set(['Antarctica']);
 
 // ── the resolver, as subject.ts has it ───────────────────────────────────────
+// subject.ts polityForFeature: a name drawn under another sovereign resolves first
 function polityForFeature(sov, name, y) {
+  const sub = !!(name && sov && name !== sov && name.trim() !== '?');
+  return (sub ? bestClaim([name], y) : null) ?? bestClaim([sov, name], y);
+}
+function bestClaim(strs, y) {
   const key = String(y);
   let best = null, bestScore = -Infinity, bestSpan = Infinity;
   for (const a of POL) {
     const list = a.match[key];
     if (!list || !list.length) continue;
     let hit = '';
-    for (const s of list) if (s === sov || s === name) { hit = s; break; }
+    for (const s of list) if (s && strs.includes(s)) { hit = s; break; }
     if (!hit) continue;
     const score = (a.derived ? -16 : 0) + (a.wins && y >= a.wins[0] && y <= a.wins[1] ? 8 : 0)
       + (hit.toLowerCase() === a.name.toLowerCase() ? 4 : 0) + (y >= a.start && y <= a.end ? 2 : 0);

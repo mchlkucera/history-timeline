@@ -195,47 +195,47 @@
    "note":"lifted hundreds of millions out of poverty to become the second superpower of the 21st century"},
 
   {"id":"rouran-khaganate","name":"Rouran Khaganate","start":330,"end":555,"region":"AS",
-   "weight":[[330,1],[450,3],[555,2]],
+   "weight":[[330,1],[450,2],[555,1]],
    "from":[],"to":["gokturk-khaganate"],
    "note":"steppe confederation north of China, overthrown in 552 by its Turkic vassals, the founders of the Gokturk khaganate"},
 
   {"id":"sixteen-kingdoms","name":"Sixteen Kingdoms","start":304,"end":439,"region":"AS",
-   "weight":[[304,1],[380,3],[439,2]],
+   "weight":[[304,1],[380,2],[439,1]],
    "from":["jin-dynasty"],"to":[],
    "note":"short-lived states founded mostly by non-Han peoples across northern China after the Jin lost the north"},
 
   {"id":"tibetan-empire","name":"Tibetan Empire","start":618,"end":842,"region":"AS",
-   "weight":[[618,2],[780,4],[842,3]],
+   "weight":[[618,1],[780,2],[842,2]],
    "from":[],"to":[],
    "note":"Songtsen Gampo's empire on the plateau, a rival to Tang China that briefly took Chang'an in 763"},
 
   {"id":"uyghur-khaganate","name":"Uyghur Khaganate","start":744,"end":840,"region":"AS",
-   "weight":[[744,1],[790,3],[840,2]],
+   "weight":[[744,1],[790,2],[840,1]],
    "from":["gokturk-khaganate"],"to":[],
    "note":"Turkic khaganate of the Mongolian steppe that rescued the Tang from the An Lushan rebellion; fell to the Kyrgyz in 840"},
 
   {"id":"liao-dynasty","name":"Liao dynasty","start":916,"end":1125,"region":"AS",
-   "weight":[[916,2],[1020,4],[1125,3]],
+   "weight":[[916,1],[1020,2],[1125,2]],
    "from":[],"to":[],
    "note":"Khitan empire across Manchuria, Mongolia and northern China, overthrown by the Jurchen Jin in 1125"},
 
   {"id":"western-xia","name":"Western Xia","start":1038,"end":1227,"region":"AS",
-   "weight":[[1038,1],[1100,3],[1227,2]],
+   "weight":[[1038,1],[1100,2],[1227,1]],
    "from":[],"to":[],
    "note":"Tangut empire on the Silk Road corridor, destroyed by Genghis Khan's Mongols in 1227"},
 
   {"id":"ghaznavid-empire","name":"Ghaznavid Empire","start":977,"end":1186,"region":"AS",
-   "weight":[[977,2],[1030,4],[1186,3]],
+   "weight":[[977,1],[1030,2],[1186,2]],
    "from":[],"to":[],
    "note":"Turkic dynasty of Ghazni whose sultan Mahmud raided deep into India; ended by the Ghurids in 1186"},
 
   {"id":"chagatai-khanate","name":"Chagatai Khanate","start":1226,"end":1680,"region":"AS",
-   "weight":[[1226,2],[1320,4],[1680,3]],
+   "weight":[[1226,1],[1320,2],[1680,2]],
    "from":["mongol-empire"],"to":[],
    "note":"the Mongol khanate of Chagatai's heirs in Central Asia; split in the 1340s, its eastern half lasted into the 1680s"},
 
   {"id":"vijayanagara-empire","name":"Vijayanagara Empire","start":1336,"end":1646,"region":"AS",
-   "weight":[[1336,2],[1520,4],[1646,3]],
+   "weight":[[1336,1],[1520,2],[1646,2]],
    "from":[],"to":[],
    "note":"the great Hindu empire of the south, whose capital Hampi was sacked after the battle of Talikota in 1565"},
 
@@ -245,7 +245,7 @@
    "note":"Tatar khanate on the Irtysh whose fall to Yermak's Cossacks opened Siberia to Russia"},
 
   {"id":"kazakh-khanate","name":"Kazakh Khanate","start":1465,"end":1847,"region":"AS",
-   "weight":[[1465,1],[1600,3],[1847,2]],
+   "weight":[[1465,1],[1600,2],[1847,1]],
    "from":[],"to":[],
    "note":"nomadic khanate of the Kazakh steppe, split into three hordes and absorbed by Russia by the 1840s"},
 
@@ -255,17 +255,17 @@
    "note":"Uzbek khanate in Khwarazm on the lower Amu Darya, a Russian protectorate from 1873"},
 
   {"id":"ayutthaya-kingdom","name":"Ayutthaya Kingdom","start":1351,"end":1767,"region":"AS",
-   "weight":[[1351,2],[1650,4],[1767,3]],
+   "weight":[[1351,1],[1650,2],[1767,2]],
    "from":[],"to":["rattanakosin-kingdom"],
    "note":"Siamese kingdom on the Chao Phraya, a great trading power until Burmese armies sacked its capital in 1767"},
 
   {"id":"rattanakosin-kingdom","name":"Rattanakosin Kingdom","start":1782,"end":1932,"region":"AS",
-   "weight":[[1782,1],[1880,3],[1932,2]],
+   "weight":[[1782,1],[1880,2],[1932,1]],
    "from":["ayutthaya-kingdom"],"to":["thailand"],
    "note":"Siam under the Chakri kings at Bangkok, the one Southeast Asian state never colonised"},
 
   {"id":"thailand","name":"Thailand","start":1932,"end":2026,"region":"AS",
-   "weight":[[1932,3],[2026,2]],
+   "weight":[[1932,2],[2026,1]],
    "from":["rattanakosin-kingdom"],"to":[],
    "note":"Siam became a constitutional monarchy in 1932 and was renamed Thailand in 1939"},
 
@@ -275,7 +275,7 @@
    "note":"the Khmer kingdom after Angkor fell in 1431, a French protectorate 1863-1953, independent since"},
 
   {"id":"konbaung-dynasty","name":"Konbaung dynasty","start":1752,"end":1885,"region":"AS",
-   "weight":[[1752,2],[1800,4],[1885,3]],
+   "weight":[[1752,1],[1800,2],[1885,2]],
    "from":[],"to":["british-raj"],
    "note":"Burma's last royal dynasty, which sacked Ayutthaya in 1767 and lost to Britain in three wars ending in 1885"},
 
@@ -285,12 +285,12 @@
    "note":"independent from Britain in 1948 as Burma; under military rule for most of the time since 1962"},
 
   {"id":"maratha-confederacy","name":"Maratha Confederacy","start":1674,"end":1818,"region":"AS",
-   "weight":[[1674,3],[1760,5],[1818,4]],
+   "weight":[[1674,1],[1760,2],[1818,2]],
    "from":[],"to":[],
    "note":"Shivaji's kingdom of 1674 grew into the confederacy that broke Mughal power, defeated by the British in 1818"},
 
   {"id":"afghanistan","name":"Afghanistan","start":1747,"end":2026,"region":"AS",
-   "weight":[[1747,1],[1760,3],[2026,2]],
+   "weight":[[1747,1],[1760,2],[2026,1]],
    "from":[],"to":[],
    "note":"founded as Ahmad Shah Durrani's empire in 1747; a buffer between British India and Russia in the Great Game"},
 
@@ -300,22 +300,22 @@
    "note":"unified by the Gorkha king Prithvi Narayan Shah in 1768; a monarchy until it became a republic in 2008"},
 
   {"id":"tibet","name":"Tibet","start":1642,"end":1951,"region":"AS",
-   "weight":[[1642,1],[1700,3],[1951,2]],
+   "weight":[[1642,1],[1700,2],[1951,1]],
    "from":[],"to":["peoples-republic-of-china"],
    "note":"the Dalai Lamas' Ganden Phodrang government from 1642, under Qing overlordship, until the Chinese takeover of 1950-51"},
 
   {"id":"dutch-east-indies","name":"Dutch East Indies","start":1800,"end":1949,"region":"AS",
-   "weight":[[1800,2],[1920,4],[1949,3]],
+   "weight":[[1800,1],[1920,2],[1949,2]],
    "from":["dutch-empire"],"to":["indonesia"],
    "note":"the Dutch colony built on the VOC's holdings after 1800, from Sumatra to New Guinea"},
 
   {"id":"indonesia","name":"Indonesia","start":1945,"end":2026,"region":"AS",
-   "weight":[[1945,4],[2026,3]],
+   "weight":[[1945,2],[2026,2]],
    "from":["dutch-east-indies"],"to":[],
    "note":"proclaimed in 1945 and recognised by the Netherlands in 1949; the world's largest archipelagic state"},
 
   {"id":"philippines","name":"Philippines","start":1946,"end":2026,"region":"AS",
-   "weight":[[1946,3],[2026,2]],
+   "weight":[[1946,2],[2026,1]],
    "from":["united-states"],"to":[],
    "note":"Spanish for three centuries, American from 1898, independent in 1946"},
 
@@ -325,7 +325,7 @@
    "note":"Malaya, independent in 1957, joined by Sabah, Sarawak and briefly Singapore as Malaysia in 1963"},
 
   {"id":"vietnam","name":"Vietnam","start":1945,"end":2026,"region":"AS",
-   "weight":[[1945,3],[2026,2]],
+   "weight":[[1945,2],[2026,1]],
    "from":["french-empire"],"to":[],
    "note":"declared independent in 1945, divided at the 17th parallel in 1954 and reunified under the North in 1976"},
 

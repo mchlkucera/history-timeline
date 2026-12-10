@@ -66,6 +66,8 @@ export const aliasCount = () => ALIAS.size;
 export interface DerivedPolity {
   id: string; name: string; region: string; kind: 'state' | 'peoples';
   start: number; end: number; seen: number[];
+  /** who held it on those maps — a colony's or province's ruler (build-polities PART_OF / the atlas's sovereign) */
+  partOf?: string; partName?: string; partRel?: string;
 }
 const DERIVED = new Map<string, DerivedPolity>();
 let derivedLoad: Promise<void> | null = null;
@@ -73,8 +75,13 @@ export const derivedPolity = (pid: string): DerivedPolity | null => DERIVED.get(
 export function setDerivedPolities(json: any) {
   for (const r of ((json && json.rows) || [])) {
     if (!Array.isArray(r) || r.length < 7) continue;
-    const [id, name, region, kind, start, end, seen, strs] = r;
-    const d: DerivedPolity = { id, name, region, kind: kind === 'peoples' ? 'peoples' : 'state', start, end, seen };
+    const [id, name, region, kind, start, end, seen, x0] = r;
+    const x = x0 && typeof x0 === 'object' && !Array.isArray(x0) ? x0 : { m: x0 };
+    const strs = x.m;
+    const d: DerivedPolity = {
+      id, name, region, kind: kind === 'peoples' ? 'peoples' : 'state', start, end, seen,
+      partOf: x.p || undefined, partName: x.pn || undefined, partRel: x.r || undefined,
+    };
     DERIVED.set(id, d);
     const match: Record<string, string[]> = {};
     for (const y of seen) match[String(y)] = Array.isArray(strs) && strs.length ? strs : [name];
@@ -131,13 +138,23 @@ export function territoryAt(polityId: string | null, snapshotYear: number): Set<
  * should never meet — the penalty makes sure a later alias wins if they do.
  */
 export function polityForFeature(sov: string, name: string, snapshotYear: number): string | null {
+  // A NAME DRAWN UNDER ANOTHER SOVEREIGN IS ITS OWN THING. "Angola" under
+  // Portugal in 1715, "Khanate of the Golden Horde" under the Mongol Empire in
+  // 1279: the record for the NAME wins, curated or derived from the map, and
+  // the ruler becomes its card's "Part of" line. Only a name nothing claims
+  // falls back to its sovereign. (Visual review, 10. 12. 2026: "never the
+  // ruler's dates or description under the colony's name".)
+  const sub = !!(name && sov && name !== sov && name.trim() !== '?');
+  return (sub ? bestClaim([name], snapshotYear) : null) ?? bestClaim([sov, name], snapshotYear);
+}
+function bestClaim(strs: string[], snapshotYear: number): string | null {
   const key = String(snapshotYear);
   let best: PolityAlias | null = null, bestScore = -Infinity, bestSpan = Infinity;
   for (const a of ALIAS.values()) {
     const list = a.match[key];
     if (!list || !list.length) continue;
     let hit = '';
-    for (const s of list) if (s === sov || s === name) { hit = s; break; }
+    for (const s of list) if (s && strs.includes(s)) { hit = s; break; }
     if (!hit) continue;
     const score = (a.derived ? -16 : 0)
       + (a.wins && snapshotYear >= a.wins[0] && snapshotYear <= a.wins[1] ? 8 : 0)
@@ -184,12 +201,30 @@ const known = (s: unknown): string => {
   const t = typeof s === 'string' ? s.trim() : '';
   return t && t !== '?' ? t : '';
 };
+/**
+ * THE ATLAS'S NAME, AS A READER SHOULD SEE IT — keep in step with
+ * build-polities readable(). Its typos ("Anglo-Egyption Sudan", "Neterlands"),
+ * its index-style entries ("Tanzania, United Republic of"), and one
+ * anachronism: the atlas calls the Habsburg lands "Austrian Empire" from 1715,
+ * a name they took only in 1804.
+ */
+const TYPOS: [RegExp, string][] = [[/\bEgyption\b/g, 'Egyptian'], [/\bNeterlands\b/g, 'Netherlands']];
+export function atlasName(s0: string, snapshotYear?: number): string {
+  let s = s0.trim();
+  for (const [re, to] of TYPOS) s = s.replace(re, to);
+  const m = /^(.+?),\s*(.+\bof)$/.exec(s);
+  if (m) s = `${m[2]} ${m[1]}`;
+  if (s === 'Austrian Empire' && snapshotYear != null && snapshotYear < 1804) s = 'Habsburg Monarchy';
+  return s;
+}
 export function featureLabel(f: any, snapshotYear: number): FeatureNaming {
-  const name = known(f && f.name), sov = known(f && f.sov);
-  if (name) return { title: name, where: name, sovs: [...new Set([sov, name].filter(Boolean))], named: true };
+  const n0 = known(f && f.name), s0 = known(f && f.sov);
+  const name = n0 && atlasName(n0, snapshotYear), sov = s0 && atlasName(s0, snapshotYear);
+  // (the join strings stay the atlas's own — `sovs` is compared, not read)
+  if (name) return { title: name, where: name, sovs: [...new Set([s0, n0].filter(Boolean))], named: true };
   // No name, but somebody's ground: lead with whose. It is the more useful of
   // the two facts anyway, and it is joinable, so the highlight still works.
-  if (sov) return { title: sov, where: sov, sovs: [sov], named: true };
+  if (sov) return { title: sov, where: sov, sovs: [s0], named: true };
   return { title: `Unnamed in the ${fmtY(snapshotYear)} atlas`, where: 'this point', sovs: [], named: false };
 }
 
@@ -214,6 +249,9 @@ export interface Subject {
   place?: Place | null;        // the exact point that was clicked
   sovs?: string[];             // the sovereign strings the map draws it under
   minimal?: boolean;           // a border feature with no curated record
+  /** a colony's / province's ruler on the maps that draw it: the card's quiet
+   *  "Part of the Portuguese Empire" line; id null when the ruler is only a name */
+  partOf?: { id: string | null; name: string; rel: string };
   /** set on a record derived from the map's names: "On our maps 1 BCE – 1000",
    *  printed INSTEAD of dates the atlas cannot vouch for */
   onMaps?: string;
@@ -341,6 +379,11 @@ export function describe(id: string | null): Subject | null {
         type: d.kind === 'peoples' ? 'zone' : 'polity', note: '', lvl: 5,
         peakYear: a, hasCurve: false, polity: pid, band: d.region,
         onMaps: a === b ? `On our maps in ${fmtY(a)}` : `On our maps ${fmtY(a)} – ${fmtY(b)}`,
+        partOf: d.partOf || d.partName ? {
+          id: d.partOf ? 'polity:' + d.partOf : null,
+          name: (d.partOf && (DERIVED.get(d.partOf)?.name || ALIAS.get(d.partOf)?.name)) || d.partName || '',
+          rel: d.partRel || 'Part of',
+        } : undefined,
       };
     }
     const p = POLITIES.find((x: any) => x.id === pid);

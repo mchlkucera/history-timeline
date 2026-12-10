@@ -341,6 +341,11 @@ interface Dest {
  *  fine between tags and wrong inside title="…". Every attribute value on this
  *  card is composed from corpus strings, so they go through this instead. */
 const attr = (s: string) => esc(s).replace(/"/g, '&quot;');
+/** "the " before a name that reads as a title (the Swedish Empire, the British
+ *  Raj, the Golden Horde), nothing before a country's own name (Belgium). */
+const theFor = (name: string) =>
+  /\b(empire|kingdom|republic|dynasty|caliphate|sultanate|khanate|khaganate|commonwealth|union|confederacy|confederation|horde|emirate|shogunate|states|civilization|culture|peoples|nations|regency|viceroyalty|monarchy|raj|principality|duchy|order|league|protectorate|colony|mandate|federation|company|crown|indies|knights)\b/i.test(name)
+    && !/^the\b/i.test(name) ? 'the ' : '';
 
 /** The field notes and the wordmark's menu own Escape while open. (The ⌘K
  *  palette used to as well; it is gone — the one search is an <input>, and the
@@ -362,6 +367,10 @@ export const SelCard = {
   dismissed: false,        // × — sticky until the selection changes
   /** the exact spot the user pointed at, when the selection came from the map */
   point: null as Place | null,
+  /** THE NAME THE READER CLICKED, kept for the life of the selection: a view
+   *  switch or a landing re-selects without a point, and "Darfur" must not turn
+   *  into "Sultanate of Darfur" on the way to the Timeline (visual review). */
+  clicked: null as { id: string; label: string } | null,
   /** this selection came from the search box, so the card parks instead of
    *  anchoring — and keeps parking until the selection changes */
   parked: false,
@@ -459,6 +468,7 @@ export const SelCard = {
       const p = this._pt; this._pt = null;
       const src = this._src; this._src = 'point';
       this.point = p;                             // …and a new selection re-points
+      this.clicked = p?.label && SelStore.id ? { id: SelStore.id, label: p.label } : null;
       this.parked = src === 'search';             // …and re-decides where it goes
       if (!SelStore.id) { this.hide(); return; }
       this.show(SelStore.id, r ?? this.resolveAnchor(SelStore.id));
@@ -507,6 +517,7 @@ export const SelCard = {
     if (id === SelStore.id) {                     // re-click: the store will not fire
       this.dismissed = false;
       this.point = pt;
+      if (pt?.label && id) this.clicked = { id, label: pt.label };
       // RE-SELECTING DECIDES AGAIN. Searching up the thing you already have
       // selected has to park it, or the one case where the founder is most
       // likely to look — search, glance, search the same name again — is the
@@ -779,6 +790,10 @@ export const SelCard = {
       (path ? `<span class="tl-selcard__path">${esc(path)}</span>` : '') +
       `</div>` +
       (shownAs ? `<div class="tl-selcard__present" data-as="">${esc(shownAs.line)}</div>` : '') +
+      // A COLONY'S RULER, never its dates: "Part of the Portuguese Empire", the
+      // ruler's name a link that selects it.
+      (s.partOf && s.partOf.name ? `<div class="tl-selcard__present" data-part="">${esc(s.partOf.rel)} ${theFor(s.partOf.name)}` +
+        (s.partOf.id ? `<a href="#" data-goid="${attr(s.partOf.id)}">${esc(s.partOf.name)}</a>` : esc(s.partOf.name)) + `</div>` : '') +
       (present ? `<div class="tl-selcard__present">${esc(present)}</div>` : '');
 
     // some notes are written to follow a name ("went deaf in the middle of it…"); on the card they stand alone
@@ -1168,16 +1183,20 @@ export const SelCard = {
    * Swedish Empire. Null when the names agree (case, accents and dashes aside)
    * or the selection did not come from a map label.
    */
+  /** The title this selection wears on every surface (card, map's Reading line). */
+  titleFor(s: Subject): string {
+    return this.shownAs(s)?.label ?? s.name;
+  },
+
   shownAs(s: Subject): { label: string; line: string } | null {
-    const raw = this.point?.label?.trim();
+    const raw = (this.point?.label ?? (this.clicked?.id === s.id ? this.clicked.label : ''))?.trim();
     if (!raw || s.type !== 'polity' || s.minimal) return null;
     // an index-style atlas name ("Tanzania, United Republic of") is never a title
     const m = /^(.+?),\s*(.+\bof)$/.exec(raw);
     const label = m ? `${m[2]} ${m[1]}` : raw;
     const k = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     if (!k(label) || k(label) === k(s.name)) return null;
-    const the = /\b(empire|kingdom|republic|dynasty|caliphate|sultanate|khanate|khaganate|commonwealth|union|confederacy|confederation|horde|emirate|shogunate|states|civilization|culture|peoples|nations|regency|viceroyalty|monarchy|raj|principality|duchy|order|league|protectorate|colony|mandate|federation|company|crown|indies)\b/i.test(s.name)
-      && !/^the\b/i.test(s.name) ? 'the ' : '';
+    const the = theFor(s.name);
     const when = s.end > s.start ? `${fmtY(s.start)}–${fmtY(s.end)}` : fmtY(s.start);
     return { label, line: `as ${the}${s.name}, ${when}` };
   },

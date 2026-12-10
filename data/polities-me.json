@@ -180,12 +180,12 @@
    "note":"founded in former Ottoman and British Mandate territory, at the centre of the modern Middle East"},
 
   {"id":"buyid-dynasty","name":"Buyid dynasty","start":934,"end":1062,"region":"ME",
-   "weight":[[934,1],[980,3],[1062,2]],
+   "weight":[[934,1],[980,2],[1062,1]],
    "from":[],"to":[],
    "note":"Daylamite Shia emirs who ruled western Iran and Iraq and held the Abbasid caliphs in Baghdad from 945"},
 
   {"id":"aq-qoyunlu","name":"Aq Qoyunlu","start":1378,"end":1503,"region":"ME",
-   "weight":[[1378,1],[1470,3],[1503,2]],
+   "weight":[[1378,1],[1470,2],[1503,1]],
    "from":[],"to":["safavid-persia"],
    "note":"the White Sheep Turkoman confederation ruling Iran, Iraq and eastern Anatolia until the Safavids overthrew it"},
 
@@ -195,42 +195,42 @@
    "note":"Karim Khan Zand's rule over most of Iran from Shiraz, between the Afsharids and the Qajars"},
 
   {"id":"emirate-of-diriyah","name":"Emirate of Diriyah","start":1727,"end":1818,"region":"ME",
-   "weight":[[1727,1],[1805,3],[1818,2]],
+   "weight":[[1727,1],[1805,2],[1818,1]],
    "from":[],"to":["saudi-arabia"],
    "note":"the first Saudi state, the House of Saud allied with Wahhabi reform, destroyed by Egypt's Ottoman army in 1818"},
 
   {"id":"oman","name":"Oman","start":1650,"end":2026,"region":"ME",
-   "weight":[[1650,1],[1820,3],[2026,2]],
+   "weight":[[1650,1],[1820,2],[2026,1]],
    "from":[],"to":[],
    "note":"took Muscat from the Portuguese in 1650 and built an Indian Ocean realm reaching Zanzibar; Al Said rule since the 1740s"},
 
   {"id":"iraq","name":"Iraq","start":1932,"end":2026,"region":"ME",
-   "weight":[[1932,1],[1980,3],[2026,2]],
+   "weight":[[1932,1],[1980,2],[2026,1]],
    "from":["british-empire"],"to":[],
    "note":"a British mandate carved from three Ottoman provinces, a kingdom from 1932 and a republic since the 1958 revolution"},
 
   {"id":"egypt","name":"Egypt","start":1805,"end":2026,"region":"AF",
-   "weight":[[1805,2],[1960,4],[2026,3]],
+   "weight":[[1805,1],[1960,2],[2026,2]],
    "from":["ottoman-empire"],"to":[],
    "note":"Muhammad Ali's autonomous Ottoman province from 1805, under British control 1882-1922, a republic since 1953"},
 
   {"id":"regency-of-algiers","name":"Regency of Algiers","start":1516,"end":1830,"region":"AF",
-   "weight":[[1516,1],[1600,3],[1830,2]],
+   "weight":[[1516,1],[1600,2],[1830,1]],
    "from":[],"to":[],
    "note":"Ottoman-sponsored corsair state ruled by deys, a Mediterranean naval power until the French conquest of 1830"},
 
   {"id":"hafsid-sultanate","name":"Hafsid Sultanate","start":1229,"end":1574,"region":"AF",
-   "weight":[[1229,1],[1300,3],[1574,2]],
+   "weight":[[1229,1],[1300,2],[1574,1]],
    "from":[],"to":[],
    "note":"Berber dynasty ruling Ifriqiya from Tunis for three centuries until the Ottoman conquest of 1574"},
 
   {"id":"morocco","name":"Morocco","start":1666,"end":2026,"region":"AF",
-   "weight":[[1666,1],[1700,3],[2026,2]],
+   "weight":[[1666,1],[1700,2],[2026,1]],
    "from":[],"to":[],
    "note":"ruled by the Alaouite dynasty since 1666; a French and Spanish protectorate 1912-1956, never taken by the Ottomans"},
 
   {"id":"algeria","name":"Algeria","start":1962,"end":2026,"region":"AF",
-   "weight":[[1962,3],[2026,2]],
+   "weight":[[1962,2],[2026,1]],
    "from":["french-empire"],"to":[],
    "note":"French from 1830 until a war of independence ended in 1962; Africa's largest country by area"},
 
@@ -250,42 +250,42 @@
    "note":"Fur sultanate of the western Sudan, conquered by Egypt in 1874 and briefly restored 1898-1916"},
 
   {"id":"kanem-bornu-empire","name":"Kanem–Bornu Empire","start":700,"end":1893,"region":"AF",
-   "weight":[[700,2],[1580,4],[1893,3]],
+   "weight":[[700,1],[1580,2],[1893,2]],
    "from":[],"to":[],
    "note":"Saharan trade empire around Lake Chad, among Africa's longest-lived states, until Rabih az-Zubayr's conquest in 1893"},
 
   {"id":"sokoto-caliphate","name":"Sokoto Caliphate","start":1804,"end":1903,"region":"AF",
-   "weight":[[1804,2],[1850,4],[1903,3]],
+   "weight":[[1804,1],[1850,2],[1903,2]],
    "from":[],"to":["colonial-africa"],
    "note":"Usman dan Fodio's jihad state over the Hausa kingdoms, West Africa's largest until British conquest in 1903"},
 
   {"id":"asante-empire","name":"Asante Empire","start":1701,"end":1901,"region":"AF",
-   "weight":[[1701,1],[1820,3],[1901,2]],
+   "weight":[[1701,1],[1820,2],[1901,1]],
    "from":[],"to":["colonial-africa"],
    "note":"Akan gold-trading empire centred on Kumasi, which fought Britain in four wars before annexation in 1901"},
 
   {"id":"kingdom-of-benin","name":"Kingdom of Benin","start":1180,"end":1897,"region":"AF",
-   "weight":[[1180,1],[1550,3],[1897,2]],
+   "weight":[[1180,1],[1550,2],[1897,1]],
    "from":[],"to":["colonial-africa"],
    "note":"Edo kingdom of the obas in today's Nigeria, famed for its bronzes, sacked by a British expedition in 1897"},
 
   {"id":"luba-empire","name":"Luba Empire","start":1585,"end":1889,"region":"AF",
-   "weight":[[1585,1],[1800,3],[1889,2]],
+   "weight":[[1585,1],[1800,2],[1889,1]],
    "from":[],"to":[],
    "note":"kingdom of the Upemba depression whose model of sacred kingship spread across Katanga"},
 
   {"id":"lunda-empire","name":"Lunda Empire","start":1665,"end":1887,"region":"AF",
-   "weight":[[1665,1],[1800,3],[1887,2]],
+   "weight":[[1665,1],[1800,2],[1887,1]],
    "from":[],"to":[],
    "note":"Lunda confederation of today's Congo and Angola, tied into both the Atlantic and Indian Ocean trades"},
 
   {"id":"democratic-republic-of-the-congo","name":"Democratic Republic of the Congo","start":1960,"end":2026,"region":"AF",
-   "weight":[[1960,3],[2026,2]],
+   "weight":[[1960,2],[2026,1]],
    "from":["belgium"],"to":[],
    "note":"the Belgian Congo until 1960 and Mobutu's Zaire 1971-1997; Africa's second-largest country"},
 
   {"id":"nigeria","name":"Nigeria","start":1960,"end":2026,"region":"AF",
-   "weight":[[1960,4],[2026,3]],
+   "weight":[[1960,2],[2026,2]],
    "from":["british-empire"],"to":[],
    "note":"amalgamated by Britain in 1914, independent in 1960; Africa's most populous country"},
 

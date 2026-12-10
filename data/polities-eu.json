@@ -230,22 +230,22 @@
    "note":"Europe's first union built by treaty rather than conquest, and the world's largest single market"},
 
   {"id":"hunnic-empire","name":"Hunnic Empire","start":370,"end":469,"region":"EU",
-   "weight":[[370,2],[450,4],[469,3]],
+   "weight":[[370,1],[450,2],[469,2]],
    "from":[],"to":[],
    "note":"Attila's steppe empire north of the Danube, which drove the Goths into Rome and broke apart after his death in 453"},
 
   {"id":"avar-khaganate","name":"Avar Khaganate","start":567,"end":822,"region":"EU",
-   "weight":[[567,1],[626,3],[822,2]],
+   "weight":[[567,1],[626,2],[822,1]],
    "from":[],"to":[],
    "note":"steppe khaganate on the Pannonian plain that besieged Constantinople in 626 and fell to Charlemagne in the 790s"},
 
   {"id":"khazar-khaganate","name":"Khazar Khaganate","start":650,"end":969,"region":"EU",
-   "weight":[[650,1],[850,3],[969,2]],
+   "weight":[[650,1],[850,2],[969,1]],
    "from":[],"to":[],
    "note":"Turkic trading empire between the Volga and the Caucasus whose elite adopted Judaism; broken by the Rus' in 965-969"},
 
   {"id":"golden-horde","name":"Golden Horde","start":1242,"end":1502,"region":"EU",
-   "weight":[[1242,3],[1340,5],[1502,4]],
+   "weight":[[1242,1],[1340,2],[1502,2]],
    "from":["mongol-empire"],"to":["nogai-horde"],
    "note":"the Mongol khanate of the western steppe, which held the Rus' principalities as tributaries for two centuries"},
 
@@ -255,27 +255,27 @@
    "note":"nomadic confederation between the Volga and the Ural river, one of the Golden Horde's successor hordes"},
 
   {"id":"emirate-of-cordoba","name":"Emirate of Córdoba","start":756,"end":929,"region":"EU",
-   "weight":[[756,2],[850,3],[929,2]],
+   "weight":[[756,1],[850,2],[929,1]],
    "from":["umayyad-caliphate"],"to":["caliphate-of-cordoba"],
    "note":"founded by Abd al-Rahman I, an Umayyad prince who escaped the Abbasids, as an independent emirate in al-Andalus"},
 
   {"id":"caliphate-of-cordoba","name":"Caliphate of Córdoba","start":929,"end":1031,"region":"EU",
-   "weight":[[929,2],[980,4],[1031,3]],
+   "weight":[[929,1],[980,2],[1031,2]],
    "from":["emirate-of-cordoba"],"to":[],
    "note":"the Umayyad remnant in al-Andalus, whose capital was one of Europe's largest cities until it split into taifas in 1031"},
 
   {"id":"kingdom-of-poland","name":"Kingdom of Poland","start":1025,"end":1569,"region":"EU",
-   "weight":[[1025,2],[1450,4],[1569,3]],
+   "weight":[[1025,1],[1450,2],[1569,2]],
    "from":[],"to":["polish-lithuanian-commonwealth"],
    "note":"crowned a kingdom under Boleslaw I in 1025; in union with Lithuania from 1386 until the Union of Lublin, 1569"},
 
   {"id":"poland","name":"Poland","start":1918,"end":2026,"region":"EU",
-   "weight":[[1918,1],[2000,3],[2026,2]],
+   "weight":[[1918,1],[2000,2],[2026,1]],
    "from":[],"to":[],
    "note":"reborn in 1918 after 123 years of partition; a Soviet satellite from 1945, a democracy again since 1989"},
 
   {"id":"kingdom-of-hungary","name":"Kingdom of Hungary","start":1000,"end":1918,"region":"EU",
-   "weight":[[1000,2],[1470,4],[1918,3]],
+   "weight":[[1000,1],[1470,2],[1918,2]],
    "from":[],"to":["habsburg-monarchy","hungary"],
    "note":"Saint Stephen's kingdom of 1000; Habsburg-ruled after Mohacs in 1526, a partner in Austria-Hungary 1867-1918"},
 
@@ -290,7 +290,7 @@
    "note":"a Grand Duchy of the Russian Empire from 1809, independent in 1917, and kept it through two wars with the USSR"},
 
   {"id":"romania","name":"Romania","start":1859,"end":2026,"region":"EU",
-   "weight":[[1859,1],[1920,3],[2026,2]],
+   "weight":[[1859,1],[1920,2],[2026,1]],
    "from":["ottoman-empire"],"to":[],
    "note":"Wallachia and Moldavia united in 1859, independent of the Ottomans in 1878, doubled in size after the First World War"},
 
@@ -300,17 +300,17 @@
    "note":"autonomous after the Russo-Turkish war of 1877-78, an independent kingdom from 1908, communist 1946-1990"},
 
   {"id":"greece","name":"Greece","start":1830,"end":2026,"region":"EU",
-   "weight":[[1830,1],[1950,3],[2026,2]],
+   "weight":[[1830,1],[1950,2],[2026,1]],
    "from":["ottoman-empire"],"to":[],
    "note":"the first state to win independence from the Ottomans, recognised in 1830 and enlarged step by step until 1947"},
 
   {"id":"belgium","name":"Belgium","start":1830,"end":2026,"region":"EU",
-   "weight":[[1830,1],[1910,3],[2026,2]],
+   "weight":[[1830,1],[1910,2],[2026,1]],
    "from":["dutch-empire"],"to":["democratic-republic-of-the-congo"],
    "note":"split from the Netherlands in 1830; its king's Congo Free State became the Belgian Congo in 1908"},
 
   {"id":"ukraine","name":"Ukraine","start":1991,"end":2026,"region":"EU",
-   "weight":[[1991,3],[2026,2]],
+   "weight":[[1991,2],[2026,1]],
    "from":["soviet-union"],"to":[],
    "note":"independent at the Soviet collapse in 1991, the largest country wholly in Europe"}
 ]}

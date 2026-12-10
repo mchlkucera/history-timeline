@@ -165,17 +165,17 @@
    "note":"penal colony to gold-rush settler society to federated Commonwealth in 1901, on a continent taken without treaty"},
 
   {"id":"ruperts-land","name":"Rupert's Land","start":1670,"end":1870,"region":"AM",
-   "weight":[[1670,1],[1780,3],[1870,2]],
+   "weight":[[1670,1],[1780,2],[1870,1]],
    "from":[],"to":["canada"],
    "note":"the Hudson's Bay Company's fur-trade domain, the whole Hudson Bay drainage, sold to Canada in 1870"},
 
   {"id":"peru","name":"Peru","start":1821,"end":2026,"region":"AM",
-   "weight":[[1821,3],[2026,2]],
+   "weight":[[1821,2],[2026,1]],
    "from":["viceroyalty-of-peru"],"to":[],
    "note":"independence declared by San Martin in 1821 and won at Ayacucho in 1824"},
 
   {"id":"chile","name":"Chile","start":1818,"end":2026,"region":"AM",
-   "weight":[[1818,3],[2026,2]],
+   "weight":[[1818,2],[2026,1]],
    "from":["viceroyalty-of-peru"],"to":[],
    "note":"independent in 1818; took the nitrate north in the War of the Pacific, 1879-1884"},
 
@@ -195,12 +195,12 @@
    "note":"a buffer state between Argentina and Brazil, created by the 1828 Treaty of Montevideo"},
 
   {"id":"colombia","name":"Colombia","start":1831,"end":2026,"region":"AM",
-   "weight":[[1831,3],[2026,2]],
+   "weight":[[1831,2],[2026,1]],
    "from":["gran-colombia"],"to":[],
    "note":"New Granada after Gran Colombia dissolved in 1831, named Colombia since 1863; lost Panama in 1903"},
 
   {"id":"venezuela","name":"Venezuela","start":1830,"end":2026,"region":"AM",
-   "weight":[[1830,3],[2026,2]],
+   "weight":[[1830,2],[2026,1]],
    "from":["gran-colombia"],"to":[],
    "note":"left Gran Colombia in 1830; an oil state since the 1920s"},
 
@@ -210,7 +210,7 @@
    "note":"the old Audiencia of Quito, independent of Gran Colombia since 1830"},
 
   {"id":"new-zealand","name":"New Zealand","start":1907,"end":2026,"region":"AM",
-   "weight":[[1907,3],[2026,2]],
+   "weight":[[1907,2],[2026,1]],
    "from":["british-empire","maori-aotearoa"],"to":[],
    "note":"a British colony from 1840 and a dominion from 1907; the first country to give women the vote, in 1893"}
 ]}
