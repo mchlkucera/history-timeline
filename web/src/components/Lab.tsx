@@ -3308,7 +3308,7 @@ export default function Lab() {
      its renderer's binding, so all three doors press that one button. False
      when this view has no framing to put back (Habitation, Horizon…). */
   const resetView = (): boolean => {
-    const b = document.querySelector<HTMLButtonElement>('.tl-railctl:not([hidden]) button[aria-label="Reset view"]');
+    const b = document.querySelector<HTMLButtonElement>('.tl-railctl:not([hidden]) button[aria-label="Reset view"], .tl-panel[aria-label="Controls"]:not([hidden]) button[aria-label="Reset view"]');
     if (!b) return false;
     b.click();
     return true;
@@ -4007,26 +4007,22 @@ export default function Lab() {
             })}
             {/* map */}
             {ctrlPanel(['map'], {
-              /* RESET FIRST, THEN THE TRANSPORT — the same two rows, in the same
-                 order, as Habitation and the Cube. It used to be the other way
-                 round here and only here, which is exactly the kind of small
-                 disagreement that makes ten views feel like ten products. */
-              where: (
-                <>
-                  {/* ZOOM: scroll, pinch, double-click, or these two — set
-                      either side of Reset exactly as ‹ › sit either side of
-                      Play, so the two rows read as one instrument. */}
-                  <div className="tl-cluster tl-transport">
-                    <button type="button" className="tl-iconbtn" id="mapZoomOut" aria-label="Zoom out"
-                      title="Zoom out · or scroll, or pinch">{I.minus}</button>
-                    <ResetBtn id="btnReset" title="Frame the whole world again" />
-                    <button type="button" className="tl-iconbtn" id="mapZoomIn" aria-label="Zoom in"
-                      title="Zoom in · or scroll, double-click, or pinch">{I.plus}</button>
-                  </div>
-                  <Transport prevId="railPrev" playId="btnPlay" nextId="railNext" unit="snapshot"
-                    onPrev={() => step(-1)} onNext={() => step(1)} />
-                </>
-              ),
+              /* ONE RAIL LAYOUT (audit 10 Dec, D12): the rail's left cluster is
+                 the same fixed slots on every view — ‹ ▶ › then View options —
+                 so the readout and the track never move. The map's zoom pair
+                 and its reset are framing, not time: they live in View options
+                 (reset also in the ⋯ menu and R). Ids and bindings unchanged. */
+              where: <Transport prevId="railPrev" playId="btnPlay" nextId="railNext" unit="snapshot"
+                onPrev={() => step(-1)} onNext={() => step(1)} />,
+              how: field('Zoom', (
+                <div className="tl-cluster">
+                  <button type="button" className="tl-iconbtn" id="mapZoomOut" aria-label="Zoom out"
+                    title="Zoom out · or scroll, or pinch">{I.minus}</button>
+                  <ResetBtn id="btnReset" title="Frame the whole world again" />
+                  <button type="button" className="tl-iconbtn" id="mapZoomIn" aria-label="Zoom in"
+                    title="Zoom in · or scroll, double-click, or pinch">{I.plus}</button>
+                </div>
+              )),
               help: coarse
                 ? 'Pinch to zoom · drag the time rail to move through time · drag to pan · tap a territory to select it'
                 : 'Scroll to zoom · Shift-scroll to move through time · drag to pan · click a territory to select it',
@@ -4081,22 +4077,29 @@ export default function Lab() {
                 by searching, while 1776 / 1492 / 1889 are the SUBJECT of this
                 view, and there is no other route to a year here. */}
             {ctrlPanel(['horizon'], {
-              where: (
-                <>
-                  {field('Standing in', <select id="hzCity" aria-label="City" defaultValue="" style={{ width: '100%' }} />)}
-                  {field('In the year', (
-                    <>
-                      <input type="number" id="hzYear" defaultValue="1776" style={{ width: '100%' }} />
-                      <div className="tl-cluster">
-                        <button className="chip" data-hz="1776">1776</button>
-                        <button className="chip" data-hz="1492">1492</button>
-                        <button className="chip" data-hz="1889">1889</button>
-                      </div>
-                    </>
-                  ))}
-                </>
+              /* ONE ROW (audit 10 Dec, D4): city · year (64px) · presets in a
+                 menu. It spilled out of the rail as a two-row form; it lives in
+                 View options now, beside the speed note. The rail drives the
+                 same #hzYear field, so dragging time still moves the standpoint.
+                 The presets dispatch `input` on #hzYear, the route horizon.ts
+                 already listens to. */
+              how: (
+                <div className="tl-hzrow">
+                  <select id="hzCity" aria-label="Standing in" title="Standing in" defaultValue="" />
+                  <input type="number" id="hzYear" aria-label="In the year" title="In the year" defaultValue="1776" />
+                  <select className="tl-hzrow__presets" aria-label="Jump to a year" title="Jump to a year" value=""
+                    onChange={e => {
+                      const inp = document.getElementById('hzYear') as HTMLInputElement | null;
+                      if (inp && e.currentTarget.value) { inp.value = e.currentTarget.value; inp.dispatchEvent(new Event('input', { bubbles: true })); }
+                    }}>
+                    <option value="" disabled>Jump to</option>
+                    <option value="1492">1492</option>
+                    <option value="1776">1776</option>
+                    <option value="1889">1889</option>
+                  </select>
+                </div>
               ),
-              note: <><hr className="tl-hr" /><span className="note" id="hzSpeed" /></>,
+              note: <span className="note" id="hzSpeed" />,
             })}
             {/* THE TIMELINE GROUP'S "CONTROLS" PANEL IS GONE.
                 It held four things. PROJECTION moved DOWN, to the time rail's
@@ -4582,10 +4585,6 @@ export default function Lab() {
                 hidden={!t.views.includes(view)}
                 data-readout-reset={t.views.every(v => VIEWS[v].rail === 'span') || undefined}>
                 {t.where}
-                {t.help && (
-                  <span className="tl-iconbtn tl-railctl__help" role="img" tabIndex={0}
-                    aria-label={t.help} title={t.help}>{I.help}</span>
-                )}
               </div>
             ))}
             {railTools.some(t => t.opts && t.views.includes(view)) && (

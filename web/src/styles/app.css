@@ -1967,28 +1967,65 @@ body.tl-dragging { cursor: grabbing; }
    narrow-width layers (two-row rail, folded panel bars) left on the plot.
    ═════════════════════════════════════════════════════════════════════════════ */
 
-/* ── The year rail's left cluster ─────────────────────────────────────────── */
-.tl-timerail { grid-template-columns: auto auto minmax(0, 1fr) auto; }
-.tl-timerail__tools {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
+/* ── ONE RAIL LAYOUT (audit 10 Dec 2026, D12 / N11 / D8) ───────────────────
+   "One layout: left cluster in fixed slots · fixed-width readout · track ·
+   Reading cell." The four columns are the same on every view and at every
+   readout text, so the track starts at the same x whether the rail reads
+   "1783", "77 – 157" or "2246 BCE – 2780" (measured before: x=217 vs x=185),
+   and a view switch never slides it. Slots, left to right:
+     1 · transport   ‹ ▶ › — Borders and Habitation; empty elsewhere
+     2 · options     View options — wherever the view has any
+   An empty slot keeps its width: that is the whole point. */
+.tl-timerail {
+  --tl-rail-ico: var(--tl-ctl, 28px);
+  --tl-rail-tools: calc(var(--tl-space-4) + 3 * var(--tl-rail-ico) + 4px + 9px + var(--tl-rail-ico) + var(--tl-space-2));
+  --tl-rail-readout: 176px;
+  grid-template-columns: var(--tl-rail-tools) var(--tl-rail-readout) minmax(0, 1fr) auto;
 }
-.tl-timerail__tools { padding: 0 var(--tl-space-3) 0 var(--tl-space-4); }
+.tl-timerail__tools {
+  display: grid;
+  grid-template-columns: calc(3 * var(--tl-rail-ico) + 4px) var(--tl-rail-ico);
+  column-gap: 9px;
+  align-items: center;
+  justify-content: start;
+  min-width: 0;
+  width: var(--tl-rail-tools);
+  padding: 0 var(--tl-space-2) 0 var(--tl-space-4);
+  overflow: hidden;
+}
+.tl-timerail__tools > .tl-railctl { grid-column: 1; grid-row: 1; }
+.tl-timerail__tools > .tl-timerail__opts { grid-column: 2; grid-row: 1; }
+/* the hairline between the two slots, drawn only when both are filled */
+.tl-timerail__tools:has(> .tl-railctl:not([hidden]) .tl-transport) > .tl-timerail__opts {
+  box-shadow: -5px 0 0 -4px var(--tl-rule-soft);
+}
 
-/* ── Step 4: WHERE YOU ARE, as icons in the rail ──────────────────────────
-   Reset, ‹ ▶ ›, and the map's − ⟲ + — moved here from the Controls panel with
-   their ids and handlers. The view's own help is the "?" at the end. */
-.tl-railctl { display: flex; align-items: center; gap: 2px; }
+/* The transport, as icons in slot 1. Ids and handlers are unchanged. */
+.tl-railctl { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .tl-railctl[hidden] { display: none; }
 .tl-railctl :is(.tl-cluster, .tl-transport) { display: flex; align-items: center; gap: 2px; flex-wrap: nowrap; }
-.tl-railctl > :is(.tl-cluster, .tl-transport) + :is(.tl-cluster, .tl-transport) {
-  margin-left: 4px;
-  padding-left: 6px;
-  border-left: var(--tl-border) solid var(--tl-rule-soft);
+
+/* THE READOUT IS A FIXED WIDTH (D8). Right-aligned against the track, so a
+   shorter range grows leftwards into its own cell and never moves the track. A
+   long deep-time range wraps onto a second line inside the cell instead. */
+.tl-app .tl-timerail__year {
+  width: var(--tl-rail-readout);
+  min-width: 0;
+  max-width: none;
+  overflow: hidden;
+  text-align: right;
 }
-.tl-railctl__help { color: var(--tl-ink-3); cursor: help; }
+.tl-app .tl-timerail__year .tl-year,
+.tl-app .tl-timerail__year .tl-year__era { max-width: 100%; }
+
+/* HORIZON IN ONE ROW (D4): city · year (64px) · presets, in View options. */
+.tl-hzrow { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.tl-hzrow > #hzCity { flex: 1 1 auto; min-width: 0; }
+.tl-hzrow > #hzYear { flex: none; width: 64px; font-variant-numeric: tabular-nums; }
+.tl-hzrow > .tl-hzrow__presets { flex: none; width: auto; }
+/* the row needs a readable city name: its panel is wider than the column */
+.tl-panel[aria-label="Controls"]:has(.tl-hzrow) { width: 300px; max-width: calc(100vw - 24px); align-self: flex-end; }
+
 .tl-play .tl-play__off { display: none; }
 .tl-play[aria-pressed="true"] .tl-play__on { display: none; }
 .tl-play[aria-pressed="true"] .tl-play__off { display: block; }
@@ -2073,21 +2110,34 @@ body.tl-dragging { cursor: grabbing; }
   .tl-rail__mid > .tl-seg { margin-right: 0; }
 }
 
+/* THE RAIL ON A TABLET (760–1023): same columns, tighter cells, so the track
+   keeps room for its labels between the slots and the Reading line. */
+@media (min-width: 760px) and (max-width: 1023px) {
+  .tl-timerail { --tl-rail-readout: 136px; }
+  .tl-timerail__read { width: 232px; }
+}
+
 @media (max-width: 759px) {
   .tl-rail { column-gap: 6px; padding: 0 6px 0 4px; }
   .tl-rail > .tl-mark { padding-left: 0; }
   .tl-rail > .tl-rail__end { padding-right: 0; gap: 2px; }
   .tl-rail__mid { gap: 4px; }
   /* ── The year rail: icon controls on the left, then the moment ───────── */
-  .tl-timerail__tools { padding: 0 0 0 4px; }
-  /* a finger drags the scale and pinches the map: the steppers, the zoom
-     pair and the hover help stay on the desktop */
-  .tl-railctl .tl-transport > .tl-iconbtn:not(.tl-play):not([aria-label="Reset view"]),
-  .tl-railctl #mapZoomOut, .tl-railctl #mapZoomIn,
-  .tl-railctl__help { display: none; }
-  .tl-railctl > :is(.tl-cluster, .tl-transport) + :is(.tl-cluster, .tl-transport) { margin-left: 0; padding-left: 0; border-left: 0; }
+  /* a finger drags the scale and pinches the map: the steppers stay on the
+     desktop, so slot 1 is Play alone — the same two slots, narrower */
+  .tl-railctl .tl-transport > .tl-iconbtn:not(.tl-play):not([aria-label="Reset view"]) { display: none; }
+  .tl-timerail {
+    --tl-rail-tools: calc(4px + 2 * var(--tl-rail-ico) + 4px + 2px);
+    --tl-rail-readout: 104px;
+  }
+  .tl-timerail__tools {
+    grid-template-columns: var(--tl-rail-ico) var(--tl-rail-ico);
+    column-gap: 4px;
+    padding: 0 2px 0 4px;
+  }
+  .tl-timerail__tools:has(> .tl-railctl:not([hidden]) .tl-transport) > .tl-timerail__opts { box-shadow: none; }
   .tl-timerail__read { display: none; }
-  .tl-timerail__year { min-width: 0; padding: 0 var(--tl-space-3) 0 var(--tl-space-2); }
+  .tl-app .tl-timerail__year { padding: 0 var(--tl-space-3) 0 var(--tl-space-2); }
 
   /* ── The view's options: a sheet you open, never a bar left on the plot ── */
   .tl-panel[aria-label="Controls"] { max-height: 46dvh; }
