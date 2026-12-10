@@ -153,6 +153,7 @@ export const VIEW_NOTES: Record<string, ViewNote> = {
     gist: 'A map of time. Zoom in and smaller things fade in.',
     keys: [['bar', 'A bar lasted'], ['tick', 'A tick is a moment, its name above it'], ['domains', 'Colour is the domain: power, war, belief, science…']],
     act: ['click', <><strong>Click anything</strong>: what is related stays lit.</>],
+    src: <>Pictures: Wikimedia Commons via Wikipedia and Wikidata, each under its own free licence.</>,
   },
   vertical: {
     gist: 'The same timeline read downward, past at the top.',
