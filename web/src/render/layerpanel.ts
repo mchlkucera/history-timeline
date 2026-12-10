@@ -346,7 +346,7 @@ export const LayerPanel = {
       chev.setAttribute('aria-expanded', String(!isFold));
       const nm = el('div', 'tl-lname tl-lname--group'); nm.textContent = g.name; nm.dataset.a = 'gdrag';
       if (isFold) gh.title = `${g.name}: ${folded.map(shortName).join(' · ')} — click to open`;
-      const ct = el('div', 'tl-lcnt'); ct.textContent = String(g.kids.length);
+      const ct = el('div', 'tl-lcnt'); ct.textContent = isFold ? String(g.kids.length) : '';
       const x = el('button', 'tl-lx tl-licon') as HTMLButtonElement;
       x.type = 'button'; x.dataset.a = 'ungroup'; x.title = 'Ungroup — the layers stay, the group goes';
       x.innerHTML = ICON_X; x.setAttribute('aria-label', 'Ungroup ' + g.name);
@@ -433,9 +433,9 @@ export const LayerPanel = {
         const gname = p.group;
         const b = el('button', 'tl-lgrp') as HTMLButtonElement;
         b.type = 'button';
-        const dot = r.el.querySelector('.tl-ldot') as HTMLElement | null;
-        const gd = el('span', 'tl-lgrp__dot'); if (dot) gd.style.background = dot.style.background;
-        b.append(gd, el('span', 'tl-lgrp__n', gname), el('span', 'tl-lgrp__c', ''));
+        // AUDIT D19 · ONE ROW PATTERN: chevron · name · count, the same row a
+        // theme group reads ("› Culture 3"), folded or open
+        b.append(el('span', 'tl-lchev tl-lgrp__chev', '⌄'), el('span', 'tl-lgrp__n', gname), el('span', 'tl-lgrp__c', ''));
         // Enter and Space come with the element; the canvas's folded row is the
         // other half of the same button (timeline.ts foldAt)
         b.addEventListener('click', () => TL.toggleRegion(gname));
@@ -464,7 +464,8 @@ export const LayerPanel = {
       const n = G.keys.length;
       G.el.setAttribute('aria-expanded', String(!folded));
       G.el.title = folded ? `${G.g}: ${n} lanes — open` : `Fold ${G.g} to one row`;
-      (G.el.querySelector('.tl-lgrp__c') as HTMLElement).textContent = folded ? `· ${n}` : '';
+      (G.el.querySelector('.tl-lgrp__c') as HTMLElement).textContent = folded ? String(n) : '';
+      (G.el.querySelector('.tl-lgrp__chev') as HTMLElement).textContent = folded ? '›' : '⌄';
       let y: number | null = null, stuck = false;
       if (folded && head) y = head.top + Math.max(0, (head.h - 20) / 2);
       else if (!folded) {
@@ -510,17 +511,18 @@ export const LayerPanel = {
          to say "Opened Music for now" is gone, so the row says it, on one line
          and in full view from the moment of the landing: "Music · for now",
          then a quiet Keep and a ✕. */
+      /* AUDIT D19: a tint and a Keep pill say "for now" — the words went to
+         the name's tooltip, the stripes went with the second pattern. */
       r.classList.add('tl-lrow--temp');
       nm.title = d.name + ' — opened for now. Keep it, or ✕ to let it go';
-      const fn = el('span', 'tl-lfor', '· for now');
       const keep = el('button', 'tl-ltemp', 'Keep') as HTMLButtonElement;
-      keep.type = 'button'; keep.dataset.a = 'keep'; keep.title = 'Keep this lane on your board';
+      keep.type = 'button'; keep.dataset.a = 'keep'; keep.title = 'Opened for now — keep this lane on your board';
       const no = el('button', 'tl-ltemp--x tl-licon') as HTMLButtonElement;
       no.type = 'button'; no.dataset.a = 'dismiss'; no.title = 'Dismiss — the board goes back to what it was';
       no.innerHTML = ICON_X;
       no.setAttribute('aria-label', 'Dismiss ' + d.name);
       // the three travel together: when the name is long they wrap as one line
-      const bar = el('span', 'tl-ltempbar'); bar.append(fn, keep, no);
+      const bar = el('span', 'tl-ltempbar'); bar.append(keep, no);
       r.append(dot, nm, bar);
     } else r.append(dot, nm, lv, x);
     host.append(r);
