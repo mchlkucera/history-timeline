@@ -2743,6 +2743,7 @@ export const TL = {
     return L ? L.grp : null;
   },
   hitAt(mx: number, my: number, pad = 0) {
+    if (my < this._mastTop + AXIS_TOP) return null;  // under the masthead: nothing to hit
     const inside = (b: any) => mx >= b.x - pad && mx <= b.x + b.w + pad && my >= b.y - pad && my <= b.y + b.h + pad;
     if (this.q) { const m = this.boxes.findLast((b: any) => b.isMatch && inside(b)); if (m) return m; }
     return this.boxes.findLast(inside);
@@ -3166,7 +3167,10 @@ export const TL = {
     this._yEcho = -1;
     // THE SELECTION RIDES THE WINDOW TOO (see drawDock), so a scroll with
     // something selected is a repaint even when the pointer is not over the plot.
-    if (!echo && (this.hoverX !== null || SelStore.id)) this.render();
+    // …and THE MASTHEAD is pinned to the window (drawMast), so every real
+    // scroll repaints. The thing under a still pointer has changed as well: the
+    // old hover goes (audit D9) rather than keep describing a mark that left.
+    if (!echo) { hideTip(); this._hovId = null; this.render(); }
     // no repaint, but the gutter still follows the window: its group names stick
     // under the axis (layerpanel.ts placeGroups) — the same geometry, re-placed
     else if (this._lay) for (const f of LAYOUTS) f(this._lay);
@@ -3281,6 +3285,38 @@ export const TL = {
       if (!best || b.y + b.h > best.y + best.h + 0.5 || (Math.abs(b.y + b.h - best.y - best.h) <= 0.5 && b.w < best.w)) best = b;
     }
     return best;
+  },
+  /* ── THE MASTHEAD STAYS (audit D1, 10. 12. 2026) ──────────────────────
+     The year scale used to be printed at the top of the SHEET, so scrolling
+     the board — or a landing that scrolled it — took the ruler away and left
+     the first bar half under the top bar. It is pinned to the window now: an
+     opaque strip at the scroller's top, drawn after the anchor has written
+     (the same moment the dock reads the window), over whatever has scrolled
+     beneath it. The gridlines stay on the sheet; only the labels and the
+     rule ride along. */
+  _mastTop: 0,
+  drawMast(ctx: CanvasRenderingContext2D, T: any, cw: number, G: number, Wp: number) {
+    const sc = this.scroller();
+    const top = sc && sc.clientHeight ? sc.scrollTop : 0;
+    this._mastTop = top;
+    ctx.save();
+    ctx.fillStyle = T.panel; ctx.fillRect(0, top, cw, AXIS_TOP);
+    // a name half under the strip fades out instead of being sliced by its edge
+    if (top > 0) {
+      const g = ctx.createLinearGradient(0, top + AXIS_TOP, 0, top + AXIS_TOP + 10);
+      g.addColorStop(0, withA(T.panel, 1)); g.addColorStop(1, withA(T.panel, 0));
+      ctx.fillStyle = g; ctx.fillRect(G, top + AXIS_TOP, cw - G, 10);
+    }
+    ctx.font = fontUI(11); ctx.fillStyle = T.ink2; ctx.textAlign = 'center';
+    for (const t of timeTicks(this.d0, this.d1, Wp)) {
+      const x = this.x(t.y, G, Wp);
+      if (x < G - 1 || x > cw - 4) continue;
+      const tw = ctx.measureText(t.label).width;
+      if (x - tw / 2 >= 2 && x + tw / 2 <= cw - 4) ctx.fillText(t.label, x, top + AXIS_TOP - 7);
+    }
+    ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.globalAlpha = .8;
+    ctx.beginPath(); ctx.moveTo(0, top + AXIS_TOP - 0.5); ctx.lineTo(cw, top + AXIS_TOP - 0.5); ctx.stroke();
+    ctx.restore();
   },
   drawDock(ctx: CanvasRenderingContext2D, T: any, cw: number, H: number, G: number, Wp: number) {
     const id = SelStore.id, D = this._dock;
@@ -3435,11 +3471,9 @@ export const TL = {
       // The gutter is 12px now, not 118 — the panel took the band names with it.
       // A centred year label at the very left edge would be sliced in half, so the
       // RULE always draws and the LABEL only draws where it fits whole.
-      const tw = ctx.measureText(t.label).width;
-      if (x - tw / 2 >= 2 && x + tw / 2 <= cw - 4) ctx.fillText(t.label, x, AXIS_TOP - 7);
+      // (the year LABELS are the masthead's now — drawMast, pinned to the window)
     }
     ctx.globalAlpha = .35; ctx.stroke(); ctx.globalAlpha = 1;
-    ctx.globalAlpha = .8; ctx.beginPath(); ctx.moveTo(0, AXIS_TOP); ctx.lineTo(cw, AXIS_TOP); ctx.stroke(); ctx.globalAlpha = 1;
     const xn = this.x(2026, G, Wp);
     if (xn >= G && xn <= cw) { ctx.strokeStyle = T.accent2; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(xn, AXIS_TOP); ctx.lineTo(xn, H - 30); ctx.stroke(); ctx.setLineDash([]); }
 
@@ -4086,6 +4120,7 @@ export const TL = {
     if (this._pkSynced !== this.pocket) { this._pkSynced = this.pocket; syncInside(); }
     // …and the SELECTION'S DOCK, after the anchor and for the same reason: it is
     // held to the WINDOW, and the window is only known once the anchor has written.
+    this.drawMast(ctx, T, cw, G, Wp);
     this.drawDock(ctx, T, cw, H, G, Wp);
     // …and the rail, which measures the finished sheet against the window
     this.updateRail();
@@ -4525,7 +4560,7 @@ export const TL = {
       // EITHER axis strip sets the global moment — the grey scale reads along the
       // top now, and the strip you can read the year off is the strip you expect to
       // be able to point at. The bottom 30px keeps the same job it always had.
-      if (my > H - 30 || my < AXIS_TOP) {
+      if (my > H - 30 || my < this._mastTop + AXIS_TOP) {
         TimeStore.set(Math.round(this.ix(mx, G, Wp)), 'tl');
         return;
       }
