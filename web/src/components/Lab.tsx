@@ -23,7 +23,7 @@
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  catColor, clampDomain, fmtBig, fmtRange, fmtSpan, fmtY, fmtYear, hideTip, initData, onAtlas, setGotoTab, setLanes, SelStore,
+  catColor, clampDomain, fmtBig, fmtRange, fmtSpan, fmtYear, hideTip, initData, onAtlas, setGotoTab, setLanes, SelStore,
   TimeStore, tokens, warmAtlas, YMAX, YMIN, YREF,
   type Datasets,
 } from '@/render/shared';
@@ -4950,7 +4950,7 @@ export default function Lab() {
                   // fixed height, so the list never jumps under the arrows)
                   const ctx = sel && selCtx.length > 0 ? selCtx : null;
                   const note = ctx ? null : needLine(r, view);
-                  const yrs = r.h.end > r.h.start ? `${fmtBig(r.h.start)}–${fmtY(r.h.end)}` : fmtBig(r.h.start);
+                  const yrs = r.h.end > r.h.start ? fmtRange(r.h.start, r.h.end) : fmtYear(r.h.start);
                   return (
                     <div className="tl-sugg__item" data-sel={String(sel)} data-ctx={ctx ? 'true' : undefined}>
                     <button id={`searchRow-${i}`} className="tl-sugg__row" role="option" aria-selected={sel} data-sel={String(sel)}

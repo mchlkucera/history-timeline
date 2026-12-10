@@ -19,7 +19,7 @@
    IntersectionObserver in init() for why, and for what actually stops the frame
    loop when you leave.
    ============================================================================= */
-import { $, repaintOnFonts, tokens, fmtY, SelStore } from './shared';
+import { $, repaintOnFonts, tokens, fmtRange, fmtYear, SelStore } from './shared';
 import { SelCard } from './selcard';
 import type {
   CubeEngine, CubeState, CutInfo, MeshRes, Projection, SliceInfo,
@@ -466,10 +466,10 @@ export const Cube = {
     if (s.interpolated) {
       // NEVER claim a map for an in-between date. The ghost cross-fades between
       // two real snapshots; the solid slides; the readout says which it is.
-      if (big) big.textContent = `${fmtY(s.fromYear)} → ${fmtY(s.year)}`;
+      if (big) big.textContent = fmtRange(s.fromYear, s.year, { ongoing: false });
       if (sub) sub.textContent = 'between snapshots · interpolated';
     } else {
-      if (big) big.textContent = fmtY(s.year);
+      if (big) big.textContent = fmtYear(s.year);
       if (sub) sub.textContent = `snapshot ${s.i + 1} of ${s.n} · measured`;
     }
   },
@@ -493,7 +493,7 @@ export const Cube = {
         c.addEventListener('click', () => this.select(c.dataset.pol!)));
     }
     const count = t.present.length
-      ? `${t.present.length} of ${t.total} snapshots · ${fmtY(t.present[0])} → ${fmtY(t.present[t.present.length - 1])}`
+      ? `${t.present.length} of ${t.total} snapshots · ${fmtRange(t.present[0], t.present[t.present.length - 1], { ongoing: false })}`
       : `no geometry in any of the ${t.total} snapshots`;
     const cap = $('#cubeCap');
     /* NOTHING TRACED IS A STATE THE CAPTION HAS TO BE ABLE TO SAY. Falling

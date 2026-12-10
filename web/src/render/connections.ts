@@ -32,11 +32,7 @@
 //   • repaintOnFonts drops the textW memo and RELAYOUTS, so label widths are not
 //     frozen at fallback-font measurements taken before the webfont arrived.
 
-import {
-  $, BELIEFS, EVENTS, POLITIES, SelStore, TimeStore, catColor, clamp, clearTextCache, fitCanvas,
-  fmtY, fontMono, fontUI, hexHsl, hideTip, reduceMotion, repaintOnFonts, showTip, tokens,
-  varyColor, yearPill, type Tokens,
-} from './shared';
+import { $, BELIEFS, EVENTS, POLITIES, SelStore, TimeStore, catColor, clamp, clearTextCache, fitCanvas, fontMono, fontUI, hexHsl, hideTip, reduceMotion, repaintOnFonts, showTip, tokens, varyColor, yearPill, type Tokens, fmtRange, fmtYear } from './shared';
 import {
   bindPinch, slopFor, TAP_PAD, armSafariGestureGuard, refuseSafariGestures,
 } from './gesture';
@@ -862,11 +858,11 @@ export const Conn = {
       ctx.moveTo(0, aT + .5); ctx.lineTo(cw, aT + .5); ctx.stroke(); ctx.globalAlpha = 1;
     }
     ctx.fillStyle = T.ink2; ctx.font = fontMono(11); ctx.textAlign = 'center';
-    for (let y = Math.ceil(this.d0 / step) * step; y <= this.d1; y += step) ctx.fillText(fmtY(y), this.X(y, G, Wp), BOT + 10);
+    for (let y = Math.ceil(this.d0 / step) * step; y <= this.d1; y += step) ctx.fillText(fmtYear(y, 'axis'), this.X(y, G, Wp), BOT + 10);
     ctx.textAlign = 'left';
     if (this.hoverX !== null && this.hoverX > G && this.hoverX < cw) {
       const yr = this.d0 + (this.hoverX - G) / Wp * span;
-      yearPill(ctx, T, this.hoverX, BOT - 4, fmtY(yr));
+      yearPill(ctx, T, this.hoverX, BOT - 4, fmtYear(yr));
     }
     const sc = $('#searchCnt'); if (sc && this.q) sc.textContent = `${this._qHits} hits`;
     this.caption();
@@ -1118,7 +1114,7 @@ export const Conn = {
         const r = rels && rels.get(h.id);
         showTip(e.clientX, e.clientY,
           `<div class=t>${esc(n.name)}</div>` +
-          `<div class=m>${n.kind} · ${fmtY(n.start)}${n.end > n.start ? ' – ' + fmtY(n.end) : ''}${h.solid === false ? ' · echo of another lane' : ''}</div>` +
+          `<div class=m>${n.kind} · ${n.end > n.start ? fmtRange(n.start, n.end) : fmtYear(n.start)}${h.solid === false ? ' · echo of another lane' : ''}</div>` +
           (n.note ? `<div class=m>${esc(n.note)}</div>` : '') +
           `<div class=m>${links} relation${links === 1 ? '' : 's'}${r ? ` · ${r.kind} of the selection, weight ${r.w.toFixed(2)}` : ''}</div>` +
           `<div class=m>click to focus</div>`);
