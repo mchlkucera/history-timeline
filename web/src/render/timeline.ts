@@ -873,8 +873,17 @@ export function paintEvLink(ctx: CanvasRenderingContext2D, s: EvPackSlot, x: num
 }
 /** The name, left-aligned at `x` on baseline `y`. */
 export function paintEvLabel(ctx: CanvasRenderingContext2D, text: string, font: string,
-  x: number, y: number, ink: string, a: number) {
-  ctx.globalAlpha = a; ctx.font = font; ctx.fillStyle = ink; ctx.fillText(text, x, y);
+  x: number, y: number, ink: string, a: number, halo?: string) {
+  ctx.globalAlpha = a; ctx.font = font;
+  if (halo) haloText(ctx, text, x, y, halo);
+  ctx.fillStyle = ink; ctx.fillText(text, x, y);
+}
+/** A name on the bare ground gets a ground-coloured halo first (audit D6), so a
+ *  gridline, the dashed today line, a thread or a neighbour's tick passes
+ *  UNDER it instead of striking through it. */
+export function haloText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, ground: string) {
+  ctx.save(); ctx.strokeStyle = ground; ctx.lineWidth = 4; ctx.lineJoin = 'round';
+  ctx.strokeText(text, x, y); ctx.restore();
 }
 /** The tick's height at a drawn pitch and a row growth `g` (0..1): it grows
  *  with the type (fonts() scales type by clamp(pitch, 0.94, 1.34)). */
@@ -3511,6 +3520,8 @@ export const TL = {
     // the expand affordances paint AFTER every lane, so a neighbour drawn later
     // never covers one, and their hit boxes are the last pushed (they win)
     const expQ: (() => void)[] = [];
+    // every name drawn this frame, for the cursor line to pass under (audit D6)
+    const txt: [number, number, number, number][] = [];
 
     for (const L of lanes) {
       // BAND FURNITURE, WITH THE NAME TAKEN OUT OF IT.
@@ -3778,9 +3789,12 @@ export const TL = {
                 this.spreadAlphaAt(P.x + P.w, s.x0, W, it.sharpness, fillA), T.ink, T.panel);
               ctx.fillText(P.text, P.x, yC + (P.font === inF ? 4.5 : 4));
             } else {
-              ctx.globalAlpha = textA; ctx.fillStyle = T.ink;
+              ctx.globalAlpha = textA;
+              haloText(ctx, P.text, P.x, yC + (P.font === this._fOut ? 4.5 : 4), T.panel);
+              ctx.fillStyle = T.ink;
               ctx.fillText(P.text, P.x, yC + (P.font === this._fOut ? 4.5 : 4));
             }
+            if (textA > 0.3) txt.push([P.x - 2, yC - 9, P.x + P.w + 2, yC + 7]);
           }
           ctx.globalAlpha = 1;
           // A MARK STILL ARRIVING IS NOT YET A TARGET. The row floor asks "is this row
@@ -3984,11 +3998,15 @@ export const TL = {
           if (named) paintEvLink(ctx, E.slot, E.x0, evBase, yLab, tk, col, textA);
           if (E.id === sel || E.isMatch) {
             ctx.globalAlpha = 1; ctx.strokeStyle = E.id === sel ? T.ink : T.accent2; ctx.lineWidth = 1.6;
-            ctx.beginPath(); ctx.roundRect(E.x0 - 4.5, evBase - tk - 4, 9, tk + 6, 4.5); ctx.stroke();
+            // round the tick's FOOT, so it never reaches its own name (audit D6)
+            ctx.beginPath(); ctx.roundRect(E.x0 - 4.5, evBase - Math.max(4, tk * 0.6), 9, Math.max(4, tk * 0.6) + 4, 4.5); ctx.stroke();
           }
           continue;
         }
-        if (named) paintEvLabel(ctx, E.text, E.font, lx, yLab, T.ink, textA);
+        if (named) {
+          paintEvLabel(ctx, E.text, E.font, lx, yLab, T.ink, textA, T.panel);
+          if (textA > 0.3) txt.push([lx - 2, yLab - 11, lx + E.labelW + 2, yLab + 4]);
+        }
         ctx.globalAlpha = 1;
         if (named && g >= HIT_FLOOR && E.lodA >= HIT_FLOOR) {
           // the NAME's own box — never the union with its tick, which used to
@@ -4089,10 +4107,16 @@ export const TL = {
       // cursor's own readout, and a readout that has scrolled 400px off the
       // bottom of the window is not one. It sits on the last visible 26px of the
       // sheet, which is exactly where it always sat when the sheet fitted.
-      ctx.globalAlpha = .55; ctx.strokeStyle = T.panel; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(hx, AXIS_TOP); ctx.lineTo(hx, H - 30); ctx.stroke();
-      ctx.globalAlpha = .9; ctx.strokeStyle = T.accent; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(hx, AXIS_TOP); ctx.lineTo(hx, H - 30); ctx.stroke();
+      // IT PASSES UNDER EVERY NAME (audit D6): the line is drawn in the gaps
+      // between the names it would strike through
+      const gaps: number[][] = [];
+      let y0 = AXIS_TOP;
+      const cuts = txt.filter(r => hx >= r[0] && hx <= r[2]).sort((a, b) => a[1] - b[1]);
+      for (const r of cuts) { if (r[1] > y0) gaps.push([y0, r[1]]); y0 = Math.max(y0, r[3]); }
+      if (H - 30 > y0) gaps.push([y0, H - 30]);
+      const seg = () => { ctx.beginPath(); for (const g of gaps) { ctx.moveTo(hx, g[0]); ctx.lineTo(hx, g[1]); } ctx.stroke(); };
+      ctx.globalAlpha = .55; ctx.strokeStyle = T.panel; ctx.lineWidth = 3; seg();
+      ctx.globalAlpha = .9; ctx.strokeStyle = T.accent; ctx.lineWidth = 1; seg();
       ctx.globalAlpha = 1;
       // ONE YEAR FLAG, THE RAIL'S (audit D28): the board shows only the line
     }
