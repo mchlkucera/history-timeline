@@ -153,6 +153,7 @@ import { glyphFor, glyphKey, thumbFailed, thumbFor, thumbKnown } from './selcard
 // this file still imports no renderer.
 import { insideRow } from './inside';
 
+const TL_AXIS = 22;      // the Timeline's pinned year ruler (timeline.ts AXIS_TOP)
 const GAP = 10;          // breathing room between the card and the thing it names
 const MARGIN = 10;       // hard viewport inset
 const NARROW = 760;
@@ -858,6 +859,9 @@ export const SelCard = {
     const rels = topRelations(s.id, 99);
     const present = this.presence(s);
     if (this._uiFor !== s.id) { this._uiFor = s.id; this._relAll = false; this._noteOpen = false; delete el.dataset.snap; }
+    // the subject's own hue, for the one tinted control (Expand): never the
+    // brand red, which the audit reads as an error everywhere
+    el.style.setProperty('--tl-hue', CATBY[s.cat] ? `var(--tl-cat-${s.cat})` : 'var(--tl-ink-3)');
 
     // ── head: identity, then where it lives ─────────────────────────────────
     // The owner: "make this draggeable better looking more modern". So the head
@@ -1571,7 +1575,10 @@ export const SelCard = {
     const st = document.getElementById('stage');
     const sr = st ? st.getBoundingClientRect() : null;
     let x = clampN((sr ? sr.right : vw) - 12 - w, minX, maxX);
-    let top = Math.max(yMin, (sr ? sr.top : 60) + 12);
+    // On the Timeline the year ruler is pinned across the stage's top
+    // (timeline.ts AXIS_TOP, 22px, mirrored here: this file imports no
+    // renderer); home starts 8px under it so "2010 · 2020" stay readable.
+    let top = Math.max(yMin, (sr ? sr.top : 60) + (this.view === 'zoom' ? TL_AXIS + 8 : 12));
     // panels stacked in the slot's column push the slot below them, or the
     // card steps inboard of them when there is no room under the stack
     const col = this.panelRects().filter(p => p.right > x && p.left < x + w && p.top < top + h);
