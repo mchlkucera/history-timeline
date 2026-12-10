@@ -121,16 +121,25 @@
 .tl-lrow--b:hover .tl-lname { color: var(--tl-ink); }
 .tl-lrow--layer.is-cont { box-shadow: none; }
 .tl-lrow--solo .tl-lname { font: 600 13px/20px var(--tl-font-ui); color: var(--tl-ink); }
+/* The group's name: a button on the host (layerpanel.ts placeGroups), so it
+   can stick under the axis while its band runs on, and fold the group. */
 .tl-lgrp {
-  position: absolute; left: var(--tl-space-2); right: var(--tl-space-3); top: var(--gtop, 3px);
-  display: flex; align-items: center; gap: 7px; height: 18px;
-  font: 600 13px/18px var(--tl-font-ui); color: var(--tl-ink);
-  white-space: nowrap; overflow: hidden; pointer-events: none;
+  appearance: none; border: 0; background: none;
+  position: absolute; z-index: 2; left: 4px; right: var(--tl-space-3); top: 0;
+  display: flex; align-items: center; gap: 7px; height: 20px; padding: 0 4px;
+  border-radius: 6px; text-align: left; cursor: pointer;
+  font: 600 13px/20px var(--tl-font-ui); color: var(--tl-ink);
+  white-space: nowrap; overflow: hidden;
 }
+.tl-lgrp:hover, .tl-lgrp:focus-visible { background: var(--tl-surface-2); }
+.tl-lgrp.is-stuck { background: var(--tl-surface); box-shadow: 0 1px 0 var(--tl-rule-soft); }
+.tl-lgrp.is-stuck:hover { background: var(--tl-surface-2); }
+.tl-lgrp__c { flex: none; font: 400 12px/20px var(--tl-font-ui); color: var(--tl-ink-3); font-variant-numeric: tabular-nums; }
+.tl-lgrp__c:empty { display: none; }
 .tl-lgrp__dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tl-ink-3); }
 .tl-lgrp__n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* where the selection is: a small accent tick after the group's name */
-.tl-lrow.is-selgrp .tl-lgrp::after,
+.tl-lgrp.is-sel .tl-lgrp__n::after,
 .tl-lrow--solo.is-selgrp .tl-lname::after {
   content: ""; display: inline-block; flex: none; width: 5px; height: 5px; margin-left: 6px;
   border-radius: 50%; background: var(--tl-accent); vertical-align: middle;

@@ -415,7 +415,7 @@ const EV_AIR = 4;           // …and of EV_PITCH's 16
 // remove the in-canvas orange date shower (which is sliding) altogether… Lets move the
 // grey dates to the top." So the grey scale is a masthead, the bottom 34px keeps only
 // the accent stub and the cursor's own pill, and lanes start below AXIS_TOP.
-const AXIS_TOP = 22;
+export const AXIS_TOP = 22;
 
 /* ── WHY THERE IS NO HOVER-DRIVEN LAYOUT HERE ─────────────────────────────────
 
@@ -614,6 +614,7 @@ const INSIDE_MIN_H = 11;
  *  from the picture, so nothing moves when a picture arrives; a bar too narrow
  *  for the square and some air gets no slot. */
 const THUMB_X = 4, THUMB_GAP = 5;
+const RFOLD_KEY = 'tl.regionFold.v1';
 const thumbSize = (h: number) => (h >= 20 ? 16 : h >= 16 ? 14 : 0);
 /** The inside label's extra indent for a bar's thumbnail, 0 when it has none. */
 const thumbRoom = (h: number, id: string, vw: number) => {
@@ -942,6 +943,20 @@ export const TL = {
    *  where the landing came from. */
   _pkWant: null as null | { id: string; at: number },
   _thumbsOff: null as null | (() => void),
+  /* ── SPEC-2 E · A REGION GROUP FOLDS ─────────────────────────────────────
+     "Fold or unfold a group with one click". A region group is not a node of
+     the layer model (it is read off the board's order, laneParts), so its fold
+     is a set of region names of its own, kept on this device. Folded, the
+     group's lanes close through the dying path and the group is one 24px row
+     ("Europe · 2" in the gutter) — the same row a folded theme group is. */
+  _rFold: new Set<string>(),
+  _rFoldG: new Map<string, GNode>(),
+  regionFolded(g: string): boolean { return this._rFold.has(g); },
+  toggleRegion(g: string) {
+    if (this._rFold.has(g)) this._rFold.delete(g); else this._rFold.add(g);
+    try { localStorage.setItem(RFOLD_KEY, JSON.stringify([...this._rFold])); } catch { /* private mode */ }
+    this.ease(); this.paint();
+  },
   /** Teardown for the thumbnail subscription (the page has no unmount path
    *  today; this is the one place to call if it ever gets one). */
   stopThumbs() { this._thumbsOff?.(); this._thumbsOff = null; },
@@ -1057,6 +1072,27 @@ export const TL = {
         detail: Layers.detail(row.id), hidden: !Layers.visible(row.id), grp: row.group,
         fold: '', temp: !!Layers.tempOf(row.id),
       });
+    }
+    // SPEC-2 E: A FOLDED REGION GROUP is one row; its lanes close in place
+    if (this._rFold.size) {
+      const lone = (d: any) => !d.grp && !d.temp && !d.dying && !!d.layerId && d.kind !== 'group';
+      const res: any[] = [];
+      for (let i = 0; i < out.length;) {
+        const d = out[i];
+        const g = lone(d) ? laneParts(d.label).group : null;
+        if (!g || !this._rFold.has(g)) { res.push(d); i++; continue; }
+        const run: any[] = [];
+        while (i < out.length && lone(out[i]) && laneParts(out[i].label).group === g) run.push(out[i++]);
+        let vg = this._rFoldG.get(g);
+        if (!vg) { vg = { t: 'G', id: 'rg:' + g, name: g, collapsed: true, kids: [] }; this._rFoldG.set(g, vg); }
+        res.push({
+          key: 'rg:' + g, label: g, si: run[0].si, kind: 'group', isCur: false, isRegion: false,
+          layerId: null, detail: 1 as Detail, hidden: false, grp: vg, temp: false,
+          fold: run.map(r => laneParts(r.label).lane).join(' · '),
+        });
+        for (const r of run) if (this._dh.has(r.key)) res.push({ ...r, dying: true, hidden: true, grp: vg });
+      }
+      out.splice(0, out.length, ...res);
     }
     // THE REMAINDER ROW. A folded group that shows some of its lanes reads as
     // open, and what it still folds away follows those lanes as one quiet row
@@ -2924,6 +2960,9 @@ export const TL = {
     // THE SELECTION RIDES THE WINDOW TOO (see drawDock), so a scroll with
     // something selected is a repaint even when the pointer is not over the plot.
     if (!echo && (this.hoverX !== null || SelStore.id)) this.render();
+    // no repaint, but the gutter still follows the window: its group names stick
+    // under the axis (layerpanel.ts placeGroups) — the same geometry, re-placed
+    else if (this._lay) for (const f of LAYOUTS) f(this._lay);
     SelCard.reanchor();
   },
   /** Register another projection of this state (vertical.ts). Repainted by paint(). */
@@ -3999,6 +4038,10 @@ export const TL = {
     // once per page, but a second init must not double the subscription
     this._thumbsOff?.();
     this._thumbsOff = onThumbsReady(() => this.paint());
+    try {
+      const rf = JSON.parse(localStorage.getItem(RFOLD_KEY) || '[]');
+      if (Array.isArray(rf)) for (const g of rf) if (typeof g === 'string') this._rFold.add(g);
+    } catch { /* a hand-edited value: nothing folded */ }
     registerInside({
       groups: id => kidsOf(id)?.groups ?? null,
       isOpen: id => this.pocket === id,
@@ -4233,6 +4276,7 @@ export const TL = {
       // A FOLDED GROUP'S ROW OPENS IT — the canvas half of the same button —
       // unless the docked selection is floating over that row (it wins, below).
       const fg = b && b.kind === 'dock' ? null : this.foldAt(my);
+      if (fg && fg.id.startsWith('rg:')) { hideTip(); this.toggleRegion(fg.name); return; }
       if (fg) { hideTip(); if (this.openGroup) this.openGroup(fg.id); else Layers.openGroup(fg.id); return; }
       // THE DOCK. "Clicking it scrolls back to its row" — the selection is
       // already this one, so nothing is re-selected and nothing is re-framed.
