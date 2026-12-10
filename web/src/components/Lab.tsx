@@ -21,7 +21,7 @@
    below therefore covers all ten ids.
    ============================================================================= */
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   catColor, clampDomain, fmtBig, fmtSpan, fmtY, initData, onAtlas, setGotoTab, setLanes, SelStore,
   TimeStore, tokens, warmAtlas, YMAX, YMIN,
@@ -42,7 +42,8 @@ import { Pop, loadPopulation } from '@/render/population';
 import { buildGallery } from '@/render/gallery';
 import { Conn, initConn, loadRelations } from '@/render/connections';
 import { searchCorpus, searchLayers, queryMatch, yearOf, type Haystack, type Hit, type LayerHit } from '@/render/search';
-import { Layers, layerDef, planReveal, reveal, type RevealPlan } from '@/render/layers';
+import { Layers, layerDef, lanesOf, pickLane, planReveal, reveal, type RevealPlan } from '@/render/layers';
+import { kidsOf } from '@/render/pocket';
 import { describe, perspectiveSpan, setPolityAliases, type Subject } from '@/render/subject';
 import { railPos, railYear, railNum, railEraOf, SNAPSHOTS } from './rail';
 import { ViewNotes, Welcome, type WelcomeState } from './Onboarding';
@@ -532,6 +533,21 @@ type SRow =
   | { k: 'c'; h: Hit; p: RevealPlan; to: ViewId | null }
   | { k: 'l'; l: LayerHit }
   | { k: 'v'; v: ViewId };
+
+/* ── WHERE DO YOU WANT TO SEE IT? ─────────────────────────────────────────────
+   The owner (10. 12. 2026): "only one result for mozart is shown - and i can
+   select in which context i want him - which lane i want to see him?"
+
+   So one row per thing (search.ts folds his life into him), and on the
+   SELECTED row a quiet trailing "in Music ▾" — also → or Tab — that opens the
+   places that row can land: today's landing first (the default, what Enter
+   does), then "on its own row" when the thing has curated contents, then the
+   other lanes on the board that hold it, then Map and Flow when they can show
+   it. Five at most. */
+interface Ctx { key: string; label: string; meta?: string; short: string; act: () => void }
+/** A lane's name, short enough to trail a row: the lane part when the region
+ *  makes it long ("MidEast & Africa · States & empires" → "States & empires"). */
+const laneShort = (name: string) => (name.length > 22 && name.includes(' · ') ? name.split(' · ').pop()! : name);
 
 /**
  * THE ROW'S SECOND LINE — ONE GRAMMAR: WHERE THIS THING IS.
@@ -2037,7 +2053,10 @@ export default function Lab() {
   const sOpen = (sRows.length > 0 || sQ.length >= 2) && !!sBox;
   const sRowsRef = useRef<SRow[]>([]);
   const sSelRef = useRef(0);
-  useEffect(() => { sRowsRef.current = sRows; sSelRef.current = sSel; });
+  /** The selected row's context menu: -1 shut, else the highlighted place. */
+  const [sCtx, setSCtx] = useState(-1);
+  const sCtxRef = useRef(-1);
+  useEffect(() => { sRowsRef.current = sRows; sSelRef.current = sSel; sCtxRef.current = sCtx; });
 
   const placeSearch = useCallback(() => {
     const box = document.getElementById('cmdk');
@@ -2052,11 +2071,13 @@ export default function Lab() {
     // than that — hanging it off the field's left edge would push it off the
     // right of the screen. Clamp it into the window, the way the tooltip and
     // the layer popovers already do.
-    const w = Math.max(fr.width, 320);
+    // 380, not 320: one row now carries a name, its years and its place ("in
+    // Music ▾"), and at 320 the name was the thing that gave way.
+    const w = Math.min(Math.max(fr.width, 380), innerWidth - 16);
     setSBox({ left: Math.max(8, Math.min(fr.left, innerWidth - w - 8)), top: fr.bottom + 4, width: w });
   }, []);
 
-  const closeSearch = useCallback(() => { setSRows([]); setSTotal(0); setSSel(0); setSQ(''); }, [setSRows, setSTotal, setSSel, setSQ]);
+  const closeSearch = useCallback(() => { setSRows([]); setSTotal(0); setSSel(0); setSQ(''); setSCtx(-1); }, [setSRows, setSTotal, setSSel, setSQ]);
 
   /* ── EMPTYING THE FIELD IS ONE ACT, AND IT IS THIS ONE ─────────────────────
      "Search bar is missing X to remove contents of search."
@@ -2624,7 +2645,7 @@ export default function Lab() {
   const buildRows = useCallback((raw: string): { rows: SRow[]; total: number } => {
     const q = raw.trim().toLowerCase();
     if (q.length < 2) return { rows: [], total: 0 };
-    const { hits, total } = searchCorpus(raw, SEARCH_CAP);
+    const { hits, total } = searchCorpus(raw, SEARCH_CAP, id => (kidsOf(id)?.kids || []).map(k => k.id));
     const layers = searchLayers(raw, LAYER_CAP);
     /* CONCEPTS IS NOT AN ANSWER TO A WORD. It is the founder's own design deck
        — ten rated sketches of ways to see history — and he ordered it hidden
@@ -2698,8 +2719,7 @@ export default function Lab() {
    * Nothing between 3 and 4 can fail: reveal() has already made Layers.has and
    * passesDetail both true for the layer that draws it.
    */
-  const takeRow = useCallback((r: SRow) => {
-    if (r.k === 'c' && r.to === null) return;            // the door is bolted here too
+  const leaveField = useCallback(() => {
     closeSearch();
     const box = document.getElementById('cmdk') as HTMLInputElement | null;
     if (box) { box.value = ''; box.blur(); }
@@ -2718,6 +2738,10 @@ export default function Lab() {
     // gone and would sit at 12% on a view the reader had not even reached yet.
     TL.clearSearch();
     Conn.setQuery('');
+  }, [closeSearch]);
+  const takeRow = useCallback((r: SRow) => {
+    if (r.k === 'c' && r.to === null) return;            // the door is bolted here too
+    leaveField();
 
     if (r.k === 'v') { go(r.v); return; }
 
@@ -2742,7 +2766,72 @@ export default function Lab() {
     const land = sub ? landingFor(view, sub, planReveal(r.h.id)) : null;
     if (!land) return;                                   // drawable nowhere — do nothing
     land.act();
-  }, [closeSearch, landingFor, view, go, flashLayer]);
+  }, [leaveField, landingFor, view, go, flashLayer]);
+
+  /** THE PLACES THE SELECTED ROW CAN LAND (see Ctx). Empty for anything but a
+   *  takeable content row; one entry means there is no choice to offer. */
+  const ctxOf = useCallback((r: SRow | undefined): Ctx[] => {
+    if (!r || r.k !== 'c' || r.to === null) return [];
+    const id = r.h.id;
+    const sub = describe(id);
+    if (!sub) return [];
+    const plan = planReveal(id);
+    const onTl = plan.need !== 'never';
+    const tlTo: ViewId = view === 'vertical' ? 'vertical' : 'zoom';
+    const out: Ctx[] = [];
+    // 1. TODAY'S LANDING — the default, and exactly what Enter does.
+    if (r.to === 'zoom' || r.to === 'vertical') {
+      const name = (plan.layer && layerDef(plan.layer)?.name) || r.h.lane || 'Timeline';
+      out.push({ key: 'home', label: `In ${name}`, short: `in ${laneShort(name)}`, act: () => takeRow(r) });
+    } else {
+      out.push({ key: 'here', label: `On ${destWord(r.to)}`, short: `on ${destWord(r.to)}`, act: () => takeRow(r) });
+    }
+    // 2. ON ITS OWN ROW, its contents open under it (the expand-in-place pocket).
+    const K = onTl ? kidsOf(id) : null;
+    if (K) {
+      out.push({
+        key: 'row', label: sub.type === 'life' ? 'Life on its own row' : 'On its own row', short: 'on its own row',
+        meta: `${K.kids.length} inside`,
+        act: () => {
+          goToSubject(id, tlTo, 'search');
+          // MERGE HOOK (canvas builder): switch to their "land with the pocket open" API here.
+          requestAnimationFrame(() => { if (TL.pocket !== id) TL.togglePocket(id); });
+        },
+      });
+    }
+    // 3. ANY OTHER LANE ON THE BOARD THAT HOLDS IT — the card's own lane pick.
+    if (onTl) for (const l of lanesOf(id)) {
+      if (l.id === plan.layer || !Layers.has(l.id)) continue;
+      out.push({
+        key: 'lane:' + l.id, label: `In ${l.name}`, short: `in ${laneShort(l.name)}`,
+        act: () => { pickLane(id, l.id); goToSubject(id, tlTo, 'search'); },
+      });
+    }
+    // 4. THE OTHER VIEWS, when they can draw it — the card's own verdicts and acts.
+    if (r.to !== 'map' && destOpen(sub, 'map')) {
+      out.push({ key: 'map', label: 'On the map', short: 'on the map',
+        act: () => { SelCard.select(id, null, null, 'search'); SelCard.act('map'); } });
+    }
+    if (r.to !== 'flow' && sub.polity && destOpen(sub, 'flow')) {
+      out.push({ key: 'flow', label: 'In Flow', short: 'in Flow',
+        act: () => { SelCard.select(id, null, null, 'search'); SelCard.act('flow'); } });
+    }
+    return out.slice(0, 5);
+  }, [view, takeRow, goToSubject]);
+  const takeCtx = useCallback((c: Ctx) => { leaveField(); c.act(); }, [leaveField]);
+  /** The selected row's places, once per render of the open list. */
+  const selCtx = useMemo(() => (sRows.length ? ctxOf(sRows[sSel]) : []), [sRows, sSel, ctxOf]);
+
+  /* THE FIELD SAYS WHICH OPTION IS ACTIVE. The cursor never leaves the input,
+     so a screen reader learns the highlighted row — or the highlighted place in
+     the open context menu — through aria-activedescendant, set here on the
+     field the top bar renders (one attribute, no markup of theirs touched). */
+  useEffect(() => {
+    const box = document.getElementById('cmdk');
+    if (!box) return;
+    const act = !sRows.length ? '' : sCtx >= 0 ? `searchCtx-${sCtx}` : `searchRow-${sSel}`;
+    if (act) box.setAttribute('aria-activedescendant', act); else box.removeAttribute('aria-activedescendant');
+  }, [sRows, sSel, sCtx]);
 
   // The box is markup this file owns but timeline.ts wires; these listeners are
   // additional, never replacements, so nothing about the dimming changes.
@@ -2755,7 +2844,7 @@ export default function Lab() {
       const q = box.value.trim();
       setHasQ(!!box.value);
       const { rows, total } = buildRows(box.value);
-      setSRows(rows); setSTotal(total); setSSel(firstSel(rows));
+      setSRows(rows); setSTotal(total); setSSel(firstSel(rows)); setSCtx(-1);
       setSQ(q);
       // Two characters is where a query begins — under that there is nothing to
       // answer and nothing to say about it, which is why the list stays shut
@@ -2777,6 +2866,22 @@ export default function Lab() {
       const k = ev.key;
       if ((k === 'k' || k === 'K') && (ev.metaKey || ev.ctrlKey)) return;   // ⌘K refocuses
       const rows = sRowsRef.current;
+      /* THE CONTEXT MENU, when it is open, has the keys first: ↑ ↓ (and Tab)
+         move through the places, Enter lands there, ← and Esc fold it back
+         into the row. Anything else — typing — falls through and re-searches,
+         which shuts it. */
+      const ci = sCtxRef.current;
+      const opts = rows.length ? ctxOf(rows[sSelRef.current]) : [];
+      if (ci >= 0 && opts.length > 1) {
+        const n = opts.length;
+        if (k === 'Escape' || k === 'ArrowLeft') { ev.preventDefault(); ev.stopPropagation(); setSCtx(-1); return; }
+        if (k === 'ArrowDown' || (k === 'Tab' && !ev.shiftKey)) { ev.preventDefault(); setSCtx((ci + 1) % n); return; }
+        if (k === 'ArrowUp' || (k === 'Tab' && ev.shiftKey)) { ev.preventDefault(); setSCtx((ci - 1 + n) % n); return; }
+        if (k === 'Enter') { ev.preventDefault(); const c = opts[ci]; if (c) takeCtx(c); return; }
+      } else if (opts.length > 1 && ((k === 'Tab' && !ev.shiftKey)
+        || (k === 'ArrowRight' && box.selectionStart === box.value.length && box.selectionEnd === box.value.length))) {
+        ev.preventDefault(); setSCtx(0); return;
+      }
       if (k === 'Escape') {
         // Escape in the field closes the LIST first and gives the field up
         // second — two meanings, in the order a person expects them. The
@@ -2792,8 +2897,8 @@ export default function Lab() {
         return;
       }
       if (!rows.length) return;
-      if (k === 'ArrowDown') { ev.preventDefault(); setSSel(i => stepSel(rows, i, 1)); }
-      else if (k === 'ArrowUp') { ev.preventDefault(); setSSel(i => stepSel(rows, i, -1)); }
+      if (k === 'ArrowDown') { ev.preventDefault(); setSCtx(-1); setSSel(i => stepSel(rows, i, 1)); }
+      else if (k === 'ArrowUp') { ev.preventDefault(); setSCtx(-1); setSSel(i => stepSel(rows, i, -1)); }
       else if (k === 'Enter') {
         ev.preventDefault();
         const pick = rows[sSelRef.current] || rows[firstSel(rows)];
@@ -2818,7 +2923,7 @@ export default function Lab() {
       box.removeEventListener('focus', onFocus);
       box.removeEventListener('blur', onBlurOut);
     };
-  }, [ready, placeSearch, closeSearch, takeRow, buildRows, clearField]);
+  }, [ready, placeSearch, closeSearch, takeRow, buildRows, clearField, ctxOf, takeCtx]);
 
   // The list hangs off a rect, so anything that moves the rect moves it too.
   useEffect(() => {
@@ -4427,9 +4532,20 @@ export default function Lab() {
                   // the word) and says why, but it cannot be clicked, cannot
                   // be arrowed onto and cannot frame anything.
                   const dead = r.to === null;
-                  const note = needLine(r, view);
-                  return (
-                    <button className="tl-sugg__row" role="option" aria-selected={sel} data-sel={String(sel)}
+                  // THE SELECTED ROW NAMES ITS PLACE AS A CONTROL ("in Music ▾")
+                  // when there is more than one place to choose; then the
+                  // second line and the lane after the years would only say it
+                  // twice, so they step aside.
+                  const ctx = sel && selCtx.length > 1 ? selCtx : null;
+                  const open = !!ctx && sCtx >= 0;
+                  const note = ctx ? null : needLine(r, view);
+                  const yrs = r.h.end > r.h.start ? `${fmtBig(r.h.start)}–${fmtY(r.h.end)}` : fmtBig(r.h.start);
+                  return (<>
+                    <button id={`searchRow-${i}`} className="tl-sugg__row" role="option" aria-selected={sel} data-sel={String(sel)}
+                      /* An option cannot carry aria-expanded, so the row SAYS it:
+                         its place, and that → opens the others. */
+                      aria-label={ctx ? `${r.h.name}, ${yrs}, ${ctx[0].label.toLowerCase()}. Right arrow for ${ctx.length - 1} more ${ctx.length > 2 ? 'places' : 'place'}.` : undefined}
+                      data-open={ctx ? String(open) : undefined}
                       /* THE STYLING FOLLOWS THE LANDING, NOT THE TIMELINE'S
                          PLAN. `p.need === 'never'` only ever meant "no layer on
                          the timeline draws this", and on the Beliefs view — the
@@ -4443,24 +4559,49 @@ export default function Lab() {
                       disabled={dead} aria-disabled={dead || undefined}
                       title={needTitle(r, r.h.name, view) || undefined}
                       onMouseDown={e => e.preventDefault()}
-                      onMouseEnter={() => { if (!dead) setSSel(i); }}
+                      onMouseEnter={() => { if (!dead && i !== sSel) { setSCtx(-1); setSSel(i); } }}
                       onClick={() => takeRow(r)}>
                       <i className="tl-sugg__dot" style={{ background: catColor(r.h.cat, tokens()) }} aria-hidden="true" />
                       <span className="tl-sugg__name">{r.h.name}</span>
                       <span className="tl-sugg__meta">
-                        {r.h.end > r.h.start ? `${fmtBig(r.h.start)} – ${fmtY(r.h.end)}` : fmtBig(r.h.start)}
-                        {r.h.lane ? ` · ${r.h.lane}` : ''}
+                        {yrs}{!ctx && r.h.lane ? ` · ${r.h.lane}` : ''}
                       </span>
+                      {ctx && (
+                        /* A span, not a nested button (a button may not hold
+                           one): the pointer gets it here, the keyboard gets the
+                           same menu with → or Tab, and a screen reader hears it
+                           as the option's aria-expanded popup. */
+                        <span className="tl-sugg__ctx" data-open={String(open)} aria-hidden="true"
+                          title="Where to see it (→)"
+                          onClick={e => { e.stopPropagation(); setSCtx(open ? -1 : 0); }}>
+                          {ctx[0].short}
+                          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4l2.5 2.5L7.5 4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                        </span>
+                      )}
                       {note && <span className="tl-sugg__need">{note}</span>}
                     </button>
-                  );
+                    {open && ctx && (
+                      <div className="tl-sugg__places" role="group" aria-label={`Where to see ${r.h.name}`}>
+                        {ctx.map((c, j) => (
+                          <button key={c.key} id={`searchCtx-${j}`} type="button" tabIndex={-1}
+                            className="tl-sugg__place" role="option" aria-selected={j === sCtx} data-sel={String(j === sCtx)}
+                            onMouseDown={e => e.preventDefault()}
+                            onMouseEnter={() => setSCtx(j)}
+                            onClick={() => takeCtx(c)}>
+                            <span className="tl-sugg__name">{c.label}</span>
+                            <span className="tl-sugg__meta">{j === 0 ? 'default' : c.meta || ''}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>);
                 })() : r.k === 'l' ? (
-                  <button className="tl-sugg__row tl-sugg__row--lane" role="option" aria-selected={sel} data-sel={String(sel)}
+                  <button id={`searchRow-${i}`} className="tl-sugg__row tl-sugg__row--lane" role="option" aria-selected={sel} data-sel={String(sel)}
                     title={r.l.on
-                      ? `“${r.l.name}” is already a lane — find it in the panel.`
-                      : `Add “${r.l.name}” as a lane: ${r.l.n} marks.`}
+                      ? `“${r.l.name}” is on the board — find it in the panel.`
+                      : `Shows the “${r.l.name}” lane: ${r.l.n} things.`}
                     onMouseDown={e => e.preventDefault()}
-                    onMouseEnter={() => setSSel(i)}
+                    onMouseEnter={() => { setSCtx(-1); setSSel(i); }}
                     onClick={() => takeRow(r)}>
                     <i className="tl-sugg__dot" aria-hidden="true"
                       style={{ background: r.l.si === null ? 'var(--tl-ink-3)' : `var(--s${r.l.si + 1})` }} />
@@ -4469,13 +4610,13 @@ export default function Lab() {
                       {/* `r.l.hidden` is gone from this line, not from search.ts's
                           tuple: a lane on the board is drawn, so the third
                           state it named cannot happen any more. */}
-                      {r.l.on ? 'on the board' : `add as a lane · ${r.l.n}`}
+                      {r.l.on ? 'on the board' : `lane · ${r.l.n}`}
                     </span>
                   </button>
                 ) : (
-                  <button className="tl-sugg__row tl-sugg__row--view" role="option" aria-selected={sel} data-sel={String(sel)}
+                  <button id={`searchRow-${i}`} className="tl-sugg__row tl-sugg__row--view" role="option" aria-selected={sel} data-sel={String(sel)}
                     onMouseDown={e => e.preventDefault()}
-                    onMouseEnter={() => setSSel(i)}
+                    onMouseEnter={() => { setSCtx(-1); setSSel(i); }}
                     onClick={() => takeRow(r)}>
                     <i className="tl-sugg__dot tl-sugg__dot--view" aria-hidden="true" />
                     <span className="tl-sugg__name">{VIEWS[r.v].name}</span>
