@@ -3386,8 +3386,8 @@ export const TL = {
             // THE CUE: a hairline stacked edge under the bar — a second card
             // just showing under the first — so a block with contents reads as
             // one, and the card's "Inside" row says what they are
-            const ya = Math.round(yC + h / 2) + 1.5;
-            const xa = Math.max(s.x0 + 4, G), xb = Math.min(s.x0 + W - 4, cw);
+            const ya = Math.round(yC + h / 2) + 2.5;     // one clear pixel, then the edge
+            const xa = Math.max(s.x0 + 5, G), xb = Math.min(s.x0 + W - 5, cw);
             if (xb - xa > 6) {
               ctx.globalAlpha = 0.5 * fillA * textGate; ctx.strokeStyle = col; ctx.lineWidth = 1;
               ctx.beginPath(); ctx.moveTo(xa, ya); ctx.lineTo(xb, ya); ctx.stroke();

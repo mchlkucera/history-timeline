@@ -388,7 +388,12 @@ export function paintPocketShell(ctx: CanvasRenderingContext2D, T: Tokens, col: 
   ctx.save();
   ctx.beginPath(); ctx.roundRect(x0, yHead, w, h, rr);
   ctx.globalAlpha = 1;
-  if (hBody > 0.5) { ctx.fillStyle = withA(col, 0.08 * Math.max(a, 0.5)); ctx.fill(); }
+  // the body is SOLID: the sheet's own ground, then the tint — a hatched
+  // temporary lane or a gridline never shows through the object
+  if (hBody > 0.5) {
+    ctx.fillStyle = T.panel; ctx.fill();
+    ctx.fillStyle = withA(col, 0.08 * Math.max(a, 0.5)); ctx.fill();
+  }
   if (hHead > 0) {
     ctx.save(); ctx.clip();
     ctx.globalAlpha = a; ctx.fillStyle = col;
