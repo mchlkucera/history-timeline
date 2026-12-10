@@ -46,7 +46,7 @@ import { searchCorpus, searchLayers, queryMatch, setSearchAliases, yearOf, type 
 import { Layers, layerDef, lanesOf, pickLane, planReveal, reveal, type RevealPlan } from '@/render/layers';
 import { kidsOf } from '@/render/pocket';
 import { describe, perspectiveSpan, setPolityAliases, type Subject } from '@/render/subject';
-import { railPos, railYear, ceOf, SNAPSHOTS } from './rail';
+import { railPos, railYear, SNAPSHOTS } from './rail';
 import { ViewNotes, VIEW_NOTES, Welcome, type WelcomeState } from './Onboarding';
 import { AnchoredMenu } from './TopMenu';
 
@@ -401,15 +401,10 @@ const stageHeight = () => {
 // the same state is viewport-driven instead, because down the page is the time axis
 // there.)
 //
-// Horizon and the cartogram are the exception: both project 360° × 145° of the
-// globe onto (width × H), so giving them the full stage height stretches the
-// world vertically. They get the map's own 1000:403 aspect instead, capped by
-// the stage, and app.css centres the short canvas.
+// The flat maps (Borders, Habitation, Horizon) are not sized here: each measures
+// the stage itself and frames the plate through render/frame.ts (audit D25).
 function sizeRenderers() {
   const H = stageHeight();
-  const s = document.getElementById('stage');
-  const W = s ? s.clientWidth : 0;
-  const geoH = Math.max(300, Math.min(H, Math.round(W * 403 / 1000)));
   Flow.H = H; Cube.H = H; Globe.H = H;
   for (const id of BRAID_IDS) Braids[id].H = H;
   TL.HMAX = H;                     // the lane-trim budget, not a fixed height
@@ -435,7 +430,6 @@ function sizeRenderers() {
   }
   document.getElementById('app')?.style.setProperty('--tl-sheet-h', sheetH + 'px');
   VT.H = vH;
-  Horizon.H = geoH; Pop.H = geoH;
 }
 
 /**
@@ -847,7 +841,9 @@ const padSpan = (a: number, b: number): [number, number] => {
 let holdSpan: ViewId | null = null;
 
 /** The four views that keep a time window of their own. */
-interface SpanWindow { d0: number; d1: number; animTo(a: number, b: number): void }
+interface SpanWindow { d0: number; d1: number; animTo(a: number, b: number): void; receive?(a: number, b: number, y?: number): boolean }
+/** The view arrived at last, so the next arrival knows whose window it is handed. */
+let lastArrived: ViewId | null = null;
 const spanWindow = (v: ViewId): SpanWindow | null =>
   v === 'flow' ? Flow
     : v === 'braid' ? Braids.religion
@@ -859,10 +855,15 @@ const spanWindow = (v: ViewId): SpanWindow | null =>
  *  the framing that view opens on — everything it has to show. */
 function arriveAtMoment(v: ViewId, home?: [number, number]) {
   const held = holdSpan; holdSpan = null;
+  const from = lastArrived; lastArrived = v;
   const w = spanWindow(v);
   if (!w || held === v) return;
   const y = TimeStore.year, s = w.d1 - w.d0;
   if (!Number.isFinite(y) || !(s > 0)) return;
+  // THE FLOW PLATES TAKE THE WINDOW THEY ARE HANDED (audit N15): the span view being
+  // left, or the timeline's own. flow.ts's receive() owns the rules.
+  const src = (from !== v && spanWindow(from as ViewId)) || TL;
+  if (w.receive && w.receive(src.d0, src.d1, y)) return;
   if (y >= w.d0 && y <= w.d1) return;                     // the reader's framing stands
   if (home && (y < home[0] || y > home[1])) return;       // this view draws nothing there
   // A hair in from the edge rather than flush on it — "comfortable, not merely
@@ -905,6 +906,7 @@ function showInFlow(pid: string) {
     const [f0, f1] = padSpan(...perspectiveSpan(sub));
     holdSpan = 'flow';                         // a chosen framing outranks the arrival pan
     Flow.animTo(f0, f1);
+    TimeStore.set(Math.min(f1, Math.max(f0, item ? item.start : (f0 + f1) / 2)), 'ui');   // the needle lands too (N15)
   }
 }
 
@@ -1463,8 +1465,12 @@ export default function Lab() {
     try {
       const p = new URLSearchParams(location.search);
       p.set('v', viewRef.current);
-      p.set('y', String(Math.round(TimeStore.year)));
-      const span = Math.round(TL.d1 - TL.d0);
+      // ON A FLOW PLATE THE URL IS THAT PLATE'S WINDOW (audit N15), with the moment as y
+      // while it is on screen and the plate's centre when it is not
+      const fv = viewRef.current, fw = fv === 'flow' || fv === 'braid' || fv === 'ideology' ? spanWindow(fv) : null;
+      const yr = fw && !(TimeStore.year >= fw.d0 && TimeStore.year <= fw.d1) ? (fw.d0 + fw.d1) / 2 : TimeStore.year;
+      p.set('y', String(Math.round(yr)));
+      const span = Math.round(fw ? fw.d1 - fw.d0 : TL.d1 - TL.d0);
       if (Number.isFinite(span) && span > 0) p.set('s', String(span));
       const q = p.toString();
       if (q === urlRef.current.q) return true;                      // already the state
@@ -1841,10 +1847,11 @@ export default function Lab() {
         const shot = WorldMap.year();
         // BEFORE HISTORY the numeral is millions of years and the caption says
         // so: "300" over "million years ago". The snapshot only earns a mention
-        // when it is not the moment — fmtY/fmtMapYear, not the bare numeral, because
-        // the era decides the meaning there ("1 BCE" is not "1").
+        // when it is not the moment — fmtMapYear, not the bare numeral, because
+        // the era decides the meaning there ("1 BCE" is not "1"). In history
+        // #yearLabel already reads "500 CE" (fmtYear), so there is no caption.
         const dp = deepParts(year);
-        const eraWord = dp ? dp[1] : ceOf(year);
+        const eraWord = dp ? dp[1] : '';
         // by STEP before history: the moment and its snapshot are never the
         // same number to the year there, and "million years ago · map of 250
         // million years ago" repeats itself
@@ -1852,7 +1859,7 @@ export default function Lab() {
         era = same ? eraWord : [eraWord, `map of ${fmtMapYear(shot)}`].filter(Boolean).join(' · ');
       } else if (v === 'pop') {
         year = Pop.year();
-        era = ceOf(year);
+        era = '';                      // #popYear reads "500 CE" itself (fmtYear)
       } else {
         year = Horizon.year;
         era = 'standing still';
@@ -1965,8 +1972,11 @@ export default function Lab() {
     // same way stepping into it does (WorldMap.dropMapSelection).
     // (a selection is never dropped by a view switch, not even onto a map in
     // deep time: the map clears it only when IT steps into deep time)
+    heldCursor.current = null;            // a hover only previews: it never follows the reader to another view (N15)
     if (ready) { renderTab(view); arriveAtMoment(view, spanHome.current[view]); syncRail(); SelCard.setView(view); }
   }, [view, ready, syncRail, writeUrl]);
+  // …nor outlives a new moment: a landing moves the needle even under a held hover (N15)
+  useEffect(() => TimeStore.subscribe(() => { heldCursor.current = null; }), []);
 
   // Selecting something else closes the full list again — the dock is a place
   // you go on purpose, not a panel that latches open for the rest of the session.

@@ -64,13 +64,19 @@ function rasterise(s: Snapshot): HTMLCanvasElement {
       }
     }
   };
-  // shelf: draw small, scale up — the bilinear upscale IS the blur, and it costs
-  // nothing on browsers whose 2D canvas has no `filter`
-  const sh = document.createElement('canvas'); sh.width = 256; sh.height = 128;
+  // shelf. WHERE THE 2D CANVAS HAS `filter` it is drawn at full size and blurred
+  // there (audit D10, 10. 12. 2026: "the coastline outline is offset from the
+  // land"): it used to be traced at 256 × 128 and scaled up 8×, and a texel
+  // there is 1.4° — the halo sat up to that far off the coast it outlines.
+  // Without `filter`, draw small and scale up: the bilinear upscale IS the blur.
+  const full = 'filter' in ctx;
+  const SW = full ? TW : 256, SH = full ? TH : 128;
+  const sh = document.createElement('canvas'); sh.width = SW; sh.height = SH;
   const sc = sh.getContext('2d')!;
-  sc.fillStyle = '#000'; sc.fillRect(0, 0, 256, 128);
-  sc.fillStyle = '#00ff00'; sc.strokeStyle = '#00ff00'; sc.lineWidth = 3; sc.lineJoin = 'round';
-  trace(sc, 256, 128); sc.fill(); sc.stroke();
+  sc.fillStyle = '#000'; sc.fillRect(0, 0, SW, SH);
+  sc.fillStyle = '#00ff00'; sc.strokeStyle = '#00ff00'; sc.lineWidth = 3 * SW / 256; sc.lineJoin = 'round';
+  if (full) sc.filter = 'blur(6px)';
+  trace(sc, SW, SH); sc.fill(); sc.stroke();
   ctx.globalCompositeOperation = 'lighter';
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(sh, 0, 0, TW, TH);
@@ -380,8 +386,14 @@ export class GlobeEngine {
     const s = this.st;
     this.moon.visible = s.moon > 0.02;
     const ang = (now - this.t0) / 1000 * 0.05 + 2.2;
-    // a flattened orbit kept behind the globe's front, so it never swells over the readout
-    this.moon.position.set(Math.cos(ang) * s.moonDist, 0.55, Math.sin(ang) * s.moonDist * 0.35 - 1.2);
+    // a flattened orbit kept behind the globe's front, so it never swells over the readout.
+    // INSIDE THE FRAME (audit D10: "the moon is cut by the left edge"): the orbit's
+    // radius is capped at the half-width the camera sees at the Moon's depth, less
+    // the Moon's own radius, so on a narrow stage it swings in rather than off.
+    const mz = Math.sin(ang) * s.moonDist * 0.35 - 1.2;
+    const halfW = Math.tan(this.camera.fov * Math.PI / 360) * (this.camera.position.z - mz) * this.camera.aspect;
+    const r = Math.max(0, Math.min(s.moonDist, halfW * 0.9 - 0.2 * s.moon));
+    this.moon.position.set(Math.cos(ang) * r, 0.55, Math.sin(ang) * r * 0.35 - 1.2);
     this.moon.scale.setScalar(Math.max(0.001, s.moon));
     this.renderer.render(this.scene, this.camera);
   };

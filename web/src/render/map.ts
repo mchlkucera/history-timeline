@@ -4,13 +4,14 @@
 // at module load, because in Next the module is evaluated before the DOM exists.
 import {
   $, GEO, YEARS, CAPSULES, SelStore, TimeStore, atlasState, clamp, ensureAtlas, fitCanvas,
-  fmtY, featureAt, fontUI, hasAtlas, hexHsl, hexOklch, hslHex, maxChroma, mix, oklchHex,
+  fmtRange, fmtYear, featureAt, fontUI, hasAtlas, hexHsl, hexOklch, hslHex, maxChroma, mix, oklchHex,
   onAtlas, repaintOnFonts, showTip, hideTip, sovColor, textW, tokens, YREF,
 } from './shared';
 import {
   bindPinch, slopFor, armSafariGestureGuard, refuseSafariGestures,
 } from './gesture';
 import { SelCard } from './selcard';
+import { plateScale, stageHeight } from './frame';
 import { posOf } from './globe/eras';
 import { describe, featureLabel, interiorPoint, polityForFeature, registerSubject, territoryAt } from './subject';
 
@@ -145,10 +146,31 @@ export function deepParts(y: number): [string, string] | null {
   if (a >= 1e9) return [String(parseFloat((a / 1e9).toPrecision(3))), 'billion years ago'];
   return [String(Math.round(a / 1e6)), 'million years ago'];
 }
-/** One moment, written the way the map's readout and Reading say it. */
+/**
+ * ONE PEOPLE, ONE INK (audit D25, 10. 12. 2026: "Australia is unlabelled
+ * confetti of tiny shapes (merge them)"). The atlas tiles Australia in 1600,
+ * 1715 and 1783 with ~270 nations of a few square degrees each, every one its
+ * own sovereign and so its own colour — far too small to name, so they read
+ * as noise. Inside a box listed here, a SMALL SELF-SOVEREIGN territory takes
+ * the ink of the people it belongs to and a faint hairline: one region on the
+ * map, while hover and click still name the nation under the cursor.
+ */
+const PEOPLES: { bb: [number, number, number, number]; ink: string }[] = [
+  { bb: [112, -44, 154, -10], ink: 'Australian aboriginal hunter-gatherers' },
+];
+function peopleInk(f: { sov: string; name: string; area: number; bb: number[] }): string | null {
+  if (f.area >= 40 || f.sov !== f.name) return null;
+  for (const g of PEOPLES) {
+    if (f.bb[0] >= g.bb[0] && f.bb[2] <= g.bb[2] && f.bb[1] >= g.bb[1] && f.bb[3] <= g.bb[3]) return g.ink;
+  }
+  return null;
+}
 /** px the pointer must travel from a press before the hover tip returns. */
 const TIP_QUIET = 48;
-export const fmtMapYear = (y: number) => { const d = deepParts(y); return d ? `${d[0]} ${d[1]}` : fmtY(y); };
+/** One moment, written the way the whole app writes it (shared.ts fmtYear,
+ *  "one way to write a year", 10. 12. 2026): "500 CE", "1783", "300 million
+ *  yrs ago". Kept under this name for its importers. */
+export const fmtMapYear = (y: number) => fmtYear(y);
 
 /**
  * WHAT YOU ARE LOOKING AT, ONE OR TWO SENTENCES PER AGE. Supercontinent dates
@@ -559,22 +581,15 @@ export const WorldMap = {
    * circular. A hidden view measures 0 on both axes and size() returns null,
    * which is the no-op every renderer here relies on.
    */
-  availH(cw: number) {
-    const view = this.cv.closest('.tl-view') as HTMLElement | null;
-    const st = document.getElementById('stage');
-    const h = (view && view.clientHeight) || (st && st.clientHeight) || 0;
-    return h ? Math.max(200, h) : Math.round(cw * this.MH / this.MW);
-  },
+  availH(cw: number) { return stageHeight(this.cv, cw, this.MW, this.MH); },
   size() {
     if (!this.cv) return null;
     const cw = this.cv.clientWidth || this.cv.parentElement!.clientWidth; if (!cw) return null;
     const ch = this.availH(cw);
     const d = fitCanvas(this.cv, ch); if (!d) return null;
-    // A PHONE SEES THE WHOLE PLANET BEFORE HISTORY. Covering a tall stage
-    // would show a third of Pangaea; the deep world is fitted to the width
-    // instead, with sea above and below.
-    const fitW = this.deep() && d.cw < 640 && ch > d.cw;
-    return { cw: d.cw, ch, ctx: d.ctx, s0: fitW ? d.cw / this.MW : Math.max(d.cw / this.MW, ch / this.MH) };
+    // A PHONE SEES THE WHOLE PLANET, in history as before it (audit N25):
+    // covering a tall stage showed Europe and Africa only. frame.ts.
+    return { cw: d.cw, ch, ctx: d.ctx, s0: plateScale(d.cw, ch, this.MW, this.MH) };
   },
   /**
    * ONE MAP CHANGING, NOT A SLIDESHOW. Each step crossfades from the frame
@@ -645,11 +660,12 @@ export const WorldMap = {
     ctx.strokeStyle = T.stroke;
     for (const { f, p } of paths) {
       const on = !dimming || onSel(f);
-      const [fill, dimmed] = territoryFill(f.sov, lightGround, T.sea);
+      const ink = peopleInk(f);
+      const [fill, dimmed] = territoryFill(ink || f.sov, lightGround, T.sea);
       ctx.globalAlpha = 1;
       ctx.fillStyle = on ? fill : dimmed;
       ctx.fill(p, 'evenodd');
-      ctx.globalAlpha = on ? .85 : .3;
+      ctx.globalAlpha = (on ? .85 : .3) * (ink ? .35 : 1);
       ctx.stroke(p);
     }
     // the selection outline, drawn last so it is never cut by a neighbour
@@ -681,9 +697,9 @@ export const WorldMap = {
     const sel = describe(SelStore.id);
     let lede = '';
     if (sel && (sel.polity || sel.minimal)) {
-      const when = TimeStore.year === y ? fmtY(y) : `${fmtY(TimeStore.year)} (nearest snapshot ${fmtY(y)})`;
+      const when = TimeStore.year === y ? fmtYear(y) : `${fmtYear(TimeStore.year)} (nearest snapshot ${fmtYear(y)})`;
       const n = nSel;
-      const span = sel.onMaps ?? `${fmtY(sel.start)} – ${fmtY(sel.end)}`;
+      const span = sel.onMaps ?? fmtRange(sel.start, sel.end);
       const name = SelCard.titleFor(sel);           // the name the reader clicked (selcard owns it)
       lede = n
         ? `<b>${name}</b> · ${span} · ${n} ${n === 1 ? 'territory' : 'territories'} highlighted in ${when}.<br>`
@@ -698,16 +714,16 @@ export const WorldMap = {
     if (st !== 'ready') {
       $('#capsule')!.innerHTML = `${lede}${near}` + (st === 'failed'
         ? `<b>The borders could not be loaded.</b> The atlas is unavailable — everything else still works.`
-        : `<b>The world in ${fmtY(y)}.</b> Drawing the borders…`);
+        : `<b>The world in ${fmtYear(y)}.</b> Drawing the borders…`);
       return;
     }
-    $('#capsule')!.innerHTML = `${lede}${near}<b>The world in ${fmtY(y)}.</b> ${CAPSULES[String(y)] || ''}`;
+    $('#capsule')!.innerHTML = `${lede}${near}<b>The world in ${fmtYear(y)}.</b> ${CAPSULES[String(y)] || ''}`;
   },
   /** The rail's year cell and the keyboard slider — written on every paint, so
    *  every step of the wheel, the arrows and Play shows its year. */
   readout() {
     const d = deepParts(TimeStore.year);
-    $('#yearLabel')!.textContent = d ? d[0] : fmtY(TimeStore.year);
+    $('#yearLabel')!.textContent = d ? d[0] : fmtYear(TimeStore.year);
     const sl = $('#yearSlider') as HTMLInputElement | null;
     if (sl) { sl.value = String(this.ix); sl.setAttribute('aria-valuetext', fmtMapYear(this.year())); }
   },
@@ -1117,7 +1133,7 @@ export const WorldMap = {
         if (f) {
           const nm = featureLabel(f, this.year());
           const of = nm.named && f.sov !== f.name && f.sov && f.sov !== '?' ? `<div class=m>part of <b>${f.sov}</b></div>` : '';
-          showTip(e.clientX, e.clientY, `<div class=t>${nm.title}</div>${of}<div class=m>${fmtY(this.year())}${nm.named ? ' · click to select' : ''}</div>`);
+          showTip(e.clientX, e.clientY, `<div class=t>${nm.title}</div>${of}<div class=m>${fmtYear(this.year())}${nm.named ? ' · click to select' : ''}</div>`);
         } else hideTip();
       }
     });
