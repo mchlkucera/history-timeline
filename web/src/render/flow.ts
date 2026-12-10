@@ -3,8 +3,8 @@
 // Ported from prototypes/partB.html. Ribbons() is shared with ⑥a braid.ts, exactly as in
 // the original. Only change: `cv` is resolved in init().
 import {
-  $, POLITIES, SelStore, clamp, fitCanvas, fmtY, fontMono, fontUI, hideTip, mix, reduceMotion, repaintOnFonts,
-  showTip, TimeStore, tokens, yearPill, type Tokens,
+  $, POLITIES, SelStore, clamp, fitCanvas, fmtRange, fmtYear, fontUI, hideTip, mix, reduceMotion, repaintOnFonts,
+  showTip, TimeStore, contrast, tokens, yearPill, type Tokens,
 } from './shared';
 import { SelCard } from './selcard';
 import {
@@ -49,8 +49,7 @@ function wAt(p: any, y: number): number {
 const REF_CACHE = new Map<string, number>();
 
 export function refMaxTotal(items: any[]): number {
-  let sig = String(items.length);
-  for (const it of items) { let h = 0; for (let i = 0; i < it.id.length; i++) h = (h * 31 + it.id.charCodeAt(i)) >>> 0; sig += ',' + h; }
+  const sig = itemsSig(items);
   const hit = REF_CACHE.get(sig); if (hit !== undefined) return hit;
   const ys = new Set<number>();
   for (const p of items) {
@@ -63,6 +62,40 @@ export function refMaxTotal(items: any[]): number {
   REF_CACHE.set(sig, max);
   return max;
 }
+
+/* THE MODERN TAIL, TAMED (audit D24). With 335 polities the corpus total runs from 9 at
+   3000 BCE to 322 in 1991 — the post-1945 wave of nation-states — and one fixed ruler sized
+   to that peak drew the whole ancient world as a 60px band in the middle of an 800px plate,
+   then flared into a needle at 2000. So the ruler is set by the KNEE instead: the total
+   that 95% of the corpus's last five thousand years stay under. Up to the knee the scale is exactly what it
+   was, one constant for every year and every pan (equal weight, equal thickness); above
+   it the excess is compressed so the very peak stands only 15% taller than the knee. For
+   the empires that is about 155, so everything before the 1770s is drawn 1.8x thicker and
+   the modern tail is a shoulder rather than a spike. Religions (knee 41, peak 50) barely
+   move; ideologies (knee and peak both 31) do not move at all. Cached with the max. */
+const KNEE_CACHE = new Map<string, number>();
+function refKnee(items: any[], sig: string): number {
+  const hit = KNEE_CACHE.get(sig); if (hit !== undefined) return hit;
+  let lo = Infinity, hi = -Infinity;
+  for (const p of items) { if (p.start < lo) lo = p.start; if (p.end > hi) hi = p.end; }
+  // over the last five thousand years only: a corpus that reaches back into prehistory
+  // (Aboriginal Australian nations, 65,000 years) would otherwise be measured mostly on
+  // millennia of one or two thin ribbons, and its knee would sit at the Bronze Age
+  lo = Math.max(lo, hi - 5000);
+  const tots: number[] = [];
+  const step = Math.max(1, (hi - lo) / 2000);
+  for (let y = lo; y <= hi; y += step) { let t = 0; for (const p of items) t += wAt(p, y); if (t > 0) tots.push(t); }
+  tots.sort((a, b) => a - b);
+  const k = tots.length ? tots[Math.min(tots.length - 1, Math.floor(tots.length * 0.95))] : 0;
+  if (KNEE_CACHE.size > 64) KNEE_CACHE.clear();
+  KNEE_CACHE.set(sig, k);
+  return k;
+}
+const itemsSig = (items: any[]) => {
+  let sig = String(items.length);
+  for (const it of items) { let h = 0; for (let i = 0; i < it.id.length; i++) h = (h * 31 + it.id.charCodeAt(i)) >>> 0; sig += ',' + h; }
+  return sig;
+};
 
 // Lineage-ordered stacked ribbons: children sit next to their parent, so a split
 // renders as a fork. Thickness = weight. This is the Histomap mechanic.
@@ -133,6 +166,10 @@ export function flowLayout(items: any[], W: number, H: number, d0: number, d1: n
   items.slice().sort((a, b) => rank(a) - rank(b) || a.start - b.start).forEach(i => visit(i.id));
   const ord = [...items].sort((a, b) => order.get(a.id)! - order.get(b.id)!);
   const REF = mode === 'norm' ? 0 : refMaxTotal(items);
+  const KNEE = mode === 'norm' ? 0 : Math.min(REF, refKnee(items, itemsSig(items)));
+  const TOPD = KNEE > 0 ? Math.min(REF, KNEE * 1.15) : REF;      // the displayed peak
+  /** a column's total as drawn: itself up to the knee, compressed above it */
+  const shown = (t: number) => (t <= KNEE || REF <= KNEE ? t : KNEE + (t - KNEE) * (TOPD - KNEE) / (REF - KNEE));
   /* THE COLUMNS END ON THE WINDOW'S EDGE (audit N19). `y += STEP` stopped wherever the
      step ran out, up to a step short of d1, so the plate's right edge was whatever the
      last whole step happened to reach. N equal steps with the last one pinned to d1. */
@@ -159,7 +196,8 @@ export function flowLayout(items: any[], W: number, H: number, d0: number, d1: n
   const paths = new Map<string, any>();
   for (let i = 0; i < cols.length; i++) {
     const c = cols[i], prev = cols[i - 1], next = cols[i + 1];
-    const scale = mode === 'norm' ? (c.tot > 0 ? H / c.tot : 0) : (REF > 0 ? H * 0.94 / REF : 0);
+    const scale = mode === 'norm' ? (c.tot > 0 ? H / c.tot : 0)
+      : (TOPD > 0 && c.tot > 0 ? H * 0.94 / TOPD * shown(c.tot) / c.tot : 0);
     let acc = mode === 'norm' ? 0 : (H - c.tot * scale) / 2;
     for (let k = 0; k < ord.length; k++) {
       const w = c.ws[k], h = w * scale;
@@ -208,7 +246,7 @@ export interface RibbonCfg {
  *  generation either side of it. Collected during the fill, placed before every other
  *  name so the ordinary labeller has to go around them. */
 interface ForcedName {
-  role: 'sel' | 'before' | 'after'; text: string; a: any; col: string;
+  role: 'sel' | 'before' | 'after'; text: string; a: any; col: string; fill: string;
   bi: number; bt: number; x0: number; x1: number; bx: number; by: number;
 }
 
@@ -334,7 +372,7 @@ export function Ribbons(cfg: RibbonCfg) {
         // saying "no data loaded" there would be a lie and a dead end.
         ctx.fillStyle = T.ink3; ctx.font = fontUI(13);
         ctx.fillText(this.items.length
-          ? 'Every region is hidden. Press ALL, or pick one, to bring the ribbons back.'
+          ? 'Every region is hidden. Press All, or pick one, to bring the ribbons back.'
           : 'No data loaded for this view.', G + 10, H / 2);
         this.paintStrip(null, null);
         return;
@@ -412,7 +450,7 @@ export function Ribbons(cfg: RibbonCfg) {
       const before = new Set<string>(lin ? lin.before : []);
       const DEEP_KIN = 0.6;
       this.bands = [];
-      const labels: { text: string; x: number; y: number; min: number; max: number; size: number }[] = [];
+      const labels: { text: string; a: any; fill: string; bt: number; size: number }[] = [];
       const forced: ForcedName[] = [];
       /* OPAQUE FILLS, AND A HAIRLINE OF THE SAME COLOUR (audit N19). Each ribbon was a
          translucent fill, so the antialiased pixels along every shared edge let the
@@ -428,6 +466,27 @@ export function Ribbons(cfg: RibbonCfg) {
         ctx.fillStyle = col; const hex = String(ctx.fillStyle);
         return alpha >= 0.995 ? hex : mix(ground, hex, alpha);
       };
+      /* THE AXIS, FROM MEASURED WIDTHS (audit N4). The step used to be "about six ticks
+         across", whatever the canvas, so at 390 "2000 BCE 1500 BCE 1000 BCE" ran into one
+         another. Now each candidate step's labels are measured in the axis font and the
+         finest step whose widest label still leaves 16px to its neighbour wins. Sans 12,
+         one year format (fmtYear's axis form), 8px clear of the plate's edges. The grid
+         lines go down BEFORE the ribbons: drawn over them they read as seams. */
+      const span = this.d1 - this.d0;
+      ctx.font = fontUI(12);
+      let ticks: { y: number; text: string; w: number }[] = [];
+      for (const st of [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2000, 5000]) {
+        const ts: { y: number; text: string; w: number }[] = [];
+        for (let y = Math.ceil(this.d0 / st) * st; y <= this.d1 && ts.length < 60; y += st) {
+          // the zero tick is written "1 CE", as the rail writes it: there is no year 0
+          const text = fmtYear(y === 0 ? 1 : y, 'axis'); ts.push({ y, text, w: ctx.measureText(text).width });
+        }
+        ticks = ts;
+        if (ts.length < 60 && st / span * Wp >= Math.max(0, ...ts.map(t => t.w)) + 16) break;
+      }
+      ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.beginPath();
+      for (const t of ticks) { const x = X(t.y); ctx.moveTo(x, TOP - 6); ctx.lineTo(x, BOT + 4); }
+      ctx.globalAlpha = .3; ctx.stroke(); ctx.globalAlpha = 1;
       const outlines: (() => void)[] = [];
       ctx.lineJoin = 'round';
       for (const [id, a] of this.lay.paths) {
@@ -475,9 +534,9 @@ export function Ribbons(cfg: RibbonCfg) {
         const bx = X(a.top[bi][0]), by = TOP + (a.top[bi][1] + a.bot[bi][1]) / 2;
         const x0 = X(a.top[0][0]), x1 = X(a.top[a.top.length - 1][0]);
         const role = !lin ? null : (id === selId ? 'sel' : (before.has(id) ? 'before' : (near.has(id) ? 'after' : null)));
-        if (role) forced.push({ role, text: p.name, a, col, bi, bt, x0, x1, bx, by });
-        else if (bt >= 11 && x1 - x0 > 44 && !mute)
-          labels.push({ text: p.name, x: bx, y: by, min: x0, max: x1, size: clamp(bt * 0.55, 10, 13) });
+        if (role) forced.push({ role, text: p.name, a, col, fill, bi, bt, x0, x1, bx, by });
+        else if (bt >= 13 && x1 - x0 > 30 && !mute)
+          labels.push({ text: p.name, a, fill, bt, size: bt >= 24 ? 13 : 12 });
         this.bands.push({ id, a, p, col, fill });
         ctx.globalAlpha = 1;
       }
@@ -503,20 +562,10 @@ export function Ribbons(cfg: RibbonCfg) {
         }
       }
       ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.lineWidth = 1;
-      // axis
-      ctx.strokeStyle = T.line; ctx.font = fontMono(11); ctx.fillStyle = T.ink2; ctx.textAlign = 'center';   // years are measurements
-      const span = this.d1 - this.d0;
-      const steps = [2000, 1000, 500, 250, 100, 50, 25, 10, 5];
-      const step = steps.find(s => span / s >= 6) || 5;
-      ctx.beginPath();
-      for (let y = Math.ceil(this.d0 / step) * step; y <= this.d1; y += step) {
-        const x = X(y); ctx.moveTo(x, TOP - 6); ctx.lineTo(x, BOT + 4);
-        // the tick keeps its exact x; only the centred label is nudged in, because a
-        // first or last tick landing on the inset used to render as "00 BCE"
-        const hw = ctx.measureText(fmtY(y)).width / 2;
-        ctx.fillText(fmtY(y), clamp(x, hw + 3, cw - hw - 3), BOT + 20);
-      }
-      ctx.globalAlpha = .3; ctx.stroke(); ctx.globalAlpha = 1; ctx.textAlign = 'left';
+      // axis years, under the plate (the grid lines were drawn before the ribbons)
+      ctx.font = fontUI(12); ctx.fillStyle = T.ink2; ctx.textAlign = 'center';
+      for (const t of ticks) ctx.fillText(t.text, clamp(X(t.y), t.w / 2 + 8, cw - t.w / 2 - 8), BOT + 20);
+      ctx.textAlign = 'left';
 
       // ---- ribbon names, in one pass, on top of everything they name ----
       // Ribbons are filled in lineage order, so a name painted the instant its own ribbon
@@ -539,26 +588,23 @@ export function Ribbons(cfg: RibbonCfg) {
       }
       this.placeForced(ctx, T, forced, placed, X, cw, G, TOP, BOT);
       ctx.textAlign = 'center';
-      for (const L of labels.slice().sort((a, b) => b.size - a.size)) {
+      const named: string[] = [];
+      for (const L of labels.slice().sort((a, b) => b.bt - a.bt)) {
         ctx.font = fontUI(L.size, 600);                    // a polity name is language
-        const half = ctx.measureText(L.text).width / 2;
-        if (half * 2 > L.max - L.min - 8) continue;        // will not fit inside its own ribbon
-        let lx = clamp(L.x, L.min + half + 4, L.max - half - 4);
-        lx = clamp(lx, half + 3, cw - half - 3);           // ...and never off the plate
-        if (lx - half < L.min || lx + half > L.max) continue;
-        const box = [lx - half - 2, L.y - L.size * 0.7, lx + half + 2, L.y + L.size * 0.55];
-        if (placed.some(o => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) continue;
-        placed.push(box);
-        ctx.globalAlpha = 1; ctx.fillStyle = 'rgba(0,0,0,.34)';
-        ctx.fillText(L.text, lx + 0.7, L.y + 4.4);
-        ctx.fillStyle = '#fff'; ctx.fillText(L.text, lx, L.y + 3.8);
+        const at = this.fitName(ctx, L.text, L.size, X, TOP, cw, placed, L.a);
+        if (!at) continue;
+        placed.push(at.box);
+        this.nameIn(ctx, at.text, at.x, at.y, L.fill, at.tilt);
+        named.push(at.text);
       }
+      // what the plate names, on the canvas itself: a test (or a curious reader) can count it
+      this.cv.dataset.named = named.join('|');
       ctx.textAlign = 'left';
       if (this.hoverX !== null && this.hoverX > G && this.hoverX < cw) {
         const yr = this.d0 + (this.hoverX - G) / Wp * span;
         ctx.strokeStyle = T.accent; ctx.globalAlpha = .5; ctx.beginPath();
         ctx.moveTo(this.hoverX, TOP - 6); ctx.lineTo(this.hoverX, BOT + 2); ctx.stroke(); ctx.globalAlpha = 1;
-        yearPill(ctx, T, this.hoverX, 2, fmtY(yr));
+        yearPill(ctx, T, this.hoverX, 2, fmtYear(yr));
       }
       if (cfg.onRender) cfg.onRender(this);
     },
@@ -581,10 +627,95 @@ export function Ribbons(cfg: RibbonCfg) {
       const p = b.p;
       const par = (this.lay.pars.get(p.id) || []).map((i: string) => this.lay.set.get(i).name);
       const kid = (this.lay.kids.get(p.id) || []).map((i: string) => this.lay.set.get(i).name);
-      return `<div class=t>${p.name}</div><div class=m>${fmtY(p.start)} – ${fmtY(p.end)}${p.region ? ' · ' + p.region : ''}</div>` +
+      return `<div class=t>${p.name}</div><div class=m>${fmtRange(p.start, p.end)}${p.region ? ' · ' + (REGIONNAMES[p.region] || p.region) : ''}</div>` +
         (p.note ? `<div class=m>${p.note}</div>` : '') +
         (par.length ? `<div class=m>← from ${par.join(', ')}</div>` : '') +
         (kid.length ? `<div class=m>→ becomes ${kid.join(', ')}</div>` : '');
+    },
+    /** WHERE A NAME CAN SIT INSIDE ITS RIBBON (audit D23). The old labeller measured the
+     *  ribbon at ONE column, its thickest, and wrote the name across whatever the ribbon
+     *  did either side of it: a ribbon that narrowed or bent under the word let it spill
+     *  onto the ground ("National Socialism", "United States" in light) or onto the
+     *  neighbour ("Daoism" over "Confucianism"), and a fork beside the peak cut through it.
+     *
+     *  Now the whole visible span is searched. At up to 64 positions along the ribbon the
+     *  word's own columns are sampled at nine points, and the corridor they all share (the
+     *  lowest top, the highest bottom) must hold the body of the word: only the tops of
+     *  capitals and the descenders, about 2px each, may run past it. That is tried flat
+     *  and, where the ribbon climbs, along its slope (up to 18 degrees). The roomiest
+     *  placement that collides with no name already placed wins, a flat one by a small
+     *  margin, so the name lands where the ribbon is widest and calmest — away from
+     *  forks — or is left out. 8px clear of the plate's edges. */
+    spotFor(a: any, half: number, size: number, X: (y: number) => number, TOP: number, cw: number,
+      placed: number[][]): { x: number; y: number; box: number[]; tilt: number } | null {
+      const n = a.top.length; if (n < 2) return null;
+      const x0 = X(a.top[0][0]), x1 = X(a.top[n - 1][0]);
+      const lo = Math.max(x0 + 4, 8) + half, hi = Math.min(x1 - 4, cw - 8) - half;
+      if (hi < lo) return null;
+      const idx = (x: number) => clamp(Math.round((x - x0) / Math.max(x1 - x0, 1) * (n - 1)), 0, n - 1);
+      const up = size * 0.5, dn = size * 0.55, need = up + dn - 4;
+      const mid = (k: number) => (a.top[k][1] + a.bot[k][1]) / 2;
+      const steps = Math.min(64, Math.floor((hi - lo) / 6));
+      const out: { x: number; y: number; box: number[]; tilt: number; score: number }[] = [];
+      for (let j = 0; j <= steps; j++) {
+        const lx = steps ? lo + (hi - lo) * j / steps : (lo + hi) / 2;
+        const kc = idx(lx);
+        if (a.bot[kc][1] - a.top[kc][1] < need) continue;
+        const k0 = idx(lx - half), k1 = idx(lx + half);
+        const ks: number[] = [];
+        for (let q = 0; q <= 8; q++) ks.push(Math.round(k0 + (k1 - k0) * q / 8));
+        const xa = X(a.top[k0][0]), xb = X(a.top[k1][0]);
+        const climb = clamp(xb - xa > 1 ? (mid(k1) - mid(k0)) / (xb - xa) : 0, -0.32, 0.32);
+        for (const slope of Math.abs(climb) > 0.03 ? [0, climb] : [0]) {
+          let cT = -Infinity, cB = Infinity;
+          for (const k of ks) {
+            const o = slope * (X(a.top[k][0]) - lx);
+            if (a.top[k][1] - o > cT) cT = a.top[k][1] - o;
+            if (a.bot[k][1] - o < cB) cB = a.bot[k][1] - o;
+          }
+          const slack = cB - cT - need;
+          if (slack < 0) continue;
+          const cy = TOP + (cT + cB) / 2 - (dn - up) / 2, rise = Math.abs(slope) * half;
+          out.push({ x: lx, y: cy, tilt: Math.atan(slope), score: slack + (slope ? 0 : 2),
+            box: [lx - half - 2, cy - up - 1 - rise, lx + half + 2, cy + dn + 1 + rise] });
+        }
+      }
+      out.sort((p, q) => q.score - p.score);
+      for (const c of out)
+        if (!placed.some(o => c.box[0] < o[2] && c.box[2] > o[0] && c.box[1] < o[3] && c.box[3] > o[1])) return c;
+      return null;
+    },
+    /** A NAME TOO LONG FOR ITS RIBBON, SAID SHORTER: the kind of polity goes, the name
+     *  stays. "Mongol Empire" is "Mongol", "Qing Dynasty" "Qing", "Kingdom of France"
+     *  "France". Null when there is nothing to drop. */
+    shortName(t: string): string | null {
+      const s = t.replace(/^(Kingdom|Empire|Republic|Sultanate|Khanate|Duchy|Grand Duchy) of /, '')
+        .replace(/ (Empire|Dynasty|Caliphate|Sultanate|Khanate|Confederation|Confederacy|Civilization|Kingdom|Monarchy|Republic)$/, '');
+      return s !== t && s.length >= 3 ? s : null;
+    },
+    /** The labeller's one call: the full name where it fits, the short one where only that
+     *  does. */
+    fitName(ctx: CanvasRenderingContext2D, text: string, size: number, X: (y: number) => number, TOP: number,
+      cw: number, placed: number[][], a: any) {
+      for (const t of [text, this.shortName(text)]) {
+        if (!t) continue;
+        const at = this.spotFor(a, ctx.measureText(t).width / 2, size, X, TOP, cw, placed);
+        if (at) return { ...at, text: t };
+      }
+      return null;
+    },
+    /** A NAME IN ITS RIBBON, in whichever ink reads on that fill (audit D23): white with
+     *  a soft shadow on a dark ribbon, the plate's own dark ink on a light one. White on
+     *  the yellow ribbons (Zhou, Xiongnu, Khmer, Delhi) measured under 2:1. */
+    nameIn(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, fill: string, tilt = 0) {
+      const DARK = '#12181A';
+      const light = contrast(fill, DARK) > contrast(fill, '#FFFFFF');
+      ctx.save(); ctx.translate(x, y); if (tilt) ctx.rotate(tilt);
+      ctx.textAlign = 'center'; ctx.globalAlpha = 1;
+      const base = parseFloat(ctx.font.match(/(\d+(?:\.\d+)?)px/)?.[1] || '12') * 0.33;
+      if (!light) { ctx.fillStyle = 'rgba(0,0,0,.34)'; ctx.fillText(text, 0.7, base + 0.6); }
+      ctx.fillStyle = light ? DARK : '#fff'; ctx.fillText(text, 0, base);
+      ctx.restore();
     },
     /** THE NAMES A LINEAGE INSISTS ON. The ordinary labeller only names a ribbon that is
      *  at least 11px thick and wide enough to hold its own name, which is right for a
@@ -609,25 +740,14 @@ export function Ribbons(cfg: RibbonCfg) {
       const rank = { sel: 0, before: 1, after: 2 };
       for (const F of forced.slice().sort((a, b) => rank[a.role] - rank[b.role])) {
         // 1. inside the ribbon, when it fits — the labeller's own grammar
-        if (F.bt >= 11) {
-          const size = clamp(F.bt * 0.55, 10, F.role === 'sel' ? 14 : 13);
+        if (F.bt >= 13) {
+          const size = F.bt >= 24 ? 13 : 12;
           ctx.font = fontUI(size, F.role === 'sel' ? 700 : 600);
-          const half = ctx.measureText(F.text).width / 2;
-          if (half * 2 <= F.x1 - F.x0 - 8) {
-            let lx = clamp(F.bx, F.x0 + half + 4, F.x1 - half - 4);
-            lx = clamp(lx, half + 3, cw - half - 3);
-            const box = [lx - half - 2, F.by - size * 0.7, lx + half + 2, F.by + size * 0.55];
-            if (lx - half >= F.x0 && lx + half <= F.x1 && !hit(box)) {
-              placed.push(box);
-              ctx.textAlign = 'center'; ctx.globalAlpha = 1;
-              ctx.fillStyle = 'rgba(0,0,0,.34)'; ctx.fillText(F.text, lx + 0.7, F.by + 4.4);
-              ctx.fillStyle = '#fff'; ctx.fillText(F.text, lx, F.by + 3.8);
-              continue;
-            }
-          }
+          const at = this.fitName(ctx, F.text, size, X, TOP, cw, placed, F.a);
+          if (at) { placed.push(at.box); this.nameIn(ctx, at.text, at.x, at.y, F.fill, at.tilt); continue; }
         }
         // 2. a tag at the end that touches the selection
-        ctx.font = fontUI(11, F.role === 'sel' ? 700 : 600);
+        ctx.font = fontUI(12, F.role === 'sel' ? 700 : 600);
         const TH = 18, PX = 6, SW = 8;
         const w = ctx.measureText(F.text).width + PX * 2 + SW + 5;
         const n = F.a.top.length;
@@ -692,7 +812,7 @@ export function Ribbons(cfg: RibbonCfg) {
         const b = document.createElement('button');
         b.type = 'button'; b.dataset.id = id;
         const here = L.paths.has(id);
-        b.title = `${p.name} · ${fmtY(p.start)} – ${fmtY(p.end)}` + (role === 'sel'
+        b.title = `${p.name} · ${fmtRange(p.start, p.end)}` + (role === 'sel'
           ? ' — selected'
           : (here ? ' — click to select it and read its lineage' : ' — off this window; click to pan there and select it'));
         if (role === 'sel') b.setAttribute('aria-current', 'true');
@@ -1036,7 +1156,10 @@ export function bindModeSeg(sel: string, get: () => string, set: (m: string) => 
   paint();
 }
 
-export const REGIONNAMES: Record<string, string> = { EU: 'Europe', ME: 'MidEast & Africa', AS: 'Asia', AM: 'Americas & Oceania', AF: 'Africa' };
+// ME is the Middle East alone (audit N22): Africa has its own chip, and the data files
+// Ancient Egypt and Carthage under ME, modern Egypt under AF — so "MidEast & Africa" beside
+// "Africa" named one continent twice and described neither set.
+export const REGIONNAMES: Record<string, string> = { EU: 'Europe', ME: 'Middle East', AS: 'Asia', AM: 'Americas & Oceania', AF: 'Africa' };
 
 // ================= region filter — All / None / only =================
 // "Disable/enable all categories so I can choose just specific ones" shipped for the
