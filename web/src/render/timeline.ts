@@ -606,6 +606,7 @@ const ND_LVL = 2;
 // One step down the type ladder is now a fixed 12 (fonts(), below): the label
 // sizes are constants, so there is no ratio and no floor left to keep.
 /** A bar under this drawn height names itself at 12/600 rather than 13/600. */
+const EXP_MIN_H = 13;                 // a bar this tall holds "⌄ 22" inside it
 const BAR_TALL = 15;
 const INSIDE_MIN_H = 11;
 /** THE THUMBNAILS (thumbs.ts) — "some tiny images for each" (the owner,
@@ -953,6 +954,8 @@ export const TL = {
      its name) when the bar is too short or too narrow. Only on the hovered or
      selected block. A 20px-tall hit box ('chev') that toggles the pocket, the
      same verb as the card's Inside row; the chevron points up when open. */
+  /** the affordance's width: chevron, 4px of air, the count */
+  expandW(ctx: CanvasRenderingContext2D, n: number) { return 12 + textW(ctx, String(n), fontUI(12, 500)); },
   paintExpand(ctx: CanvasRenderingContext2D, T: any, it: any, n: number, head: boolean,
     x0: number, x1: number, yC: number, h: number, col: string, fillA: number,
     P: LabPlan | null, G: number, cw: number, band: string, row: number) {
@@ -960,10 +963,11 @@ export const TL = {
     ctx.save();
     ctx.font = f;
     const txt = String(n);
-    const aw = 8 + 4 + ctx.measureText(txt).width;          // chevron, air, count
+    const aw = this.expandW(ctx, n);                         // chevron, air, count
+    ctx.font = f;
     const vx0 = Math.max(x0, G), vx1 = Math.min(x1, cw - 6);
     const labEnd = P && P.mode === 'in' ? P.x + P.w : vx0 + 2;
-    const inside = (head || h >= 13) && vx1 - 8 - aw >= labEnd + 10;
+    const inside = (head || h >= EXP_MIN_H) && vx1 - 8 - aw >= labEnd + 10;
     const open = this.pocket === it.id;
     let ax = inside ? vx1 - 8 - aw
       : P && P.mode === 'right' ? P.x + P.w + 8 : x1 + 8;
@@ -977,6 +981,16 @@ export const TL = {
       if (yC + 10 > ct && yC - 10 < cb && ax + aw + 4 > cl && ax - 4 < cr.right - vr.left) ax = cl - 8 - aw;
     }
     if (ax < G + 2 || (inside && ax < labEnd + 10)) { ctx.restore(); return; }
+    // BESIDE THE BAR ONLY WHERE NOTHING ELSE IS: never over another mark or its
+    // name (every mark's box holds its outside label). Otherwise nothing — the
+    // card's Inside row still offers the same verb.
+    if (!inside) {
+      const x0b = ax - 4, x1b = ax + aw + 4, y0b = yC - 9, y1b = yC + 9;
+      for (const b of this.boxes) {
+        if (b.id === it.id || b.kind === 'dock') continue;
+        if (b.x < x1b && b.x + b.w > x0b && b.y < y1b && b.y + b.h > y0b) { ctx.restore(); return; }
+      }
+    }
     // on the bar: the ink that reads on its colour; on the open header (no
     // fill) or beside the bar: the quiet second ink
     const ink = inside && !head ? inkFor(col, T.panel, fillA, fillA, T.ink, T.panel) : T.ink2;
@@ -3522,11 +3536,23 @@ export const TL = {
           // painted too — the sheet scrolls — but ask for no picture)
           const onScr = yC + bh / 2 > vTop && yC - bh / 2 < vBot && s.x1 > G && s.x0 < cw;
           const tr = thumbRm[i] = onScr ? thumbRoom(bh, s.it.id, Math.min(s.x1, cw) - vx0) : 0;
+          // a bar under INSIDE_MIN_H cannot hold 12px type: its name goes beside it
+          let iw = bh < INSIDE_MIN_H ? 0 : (s.x1 - vx0) - 12 - tr - (ci === 1 ? CHEV_W : 0);
+          // THE EXPAND AFFORDANCE'S SLOT: on the hovered or selected block the
+          // name gives up the room "⌄ 22" needs at the right inner edge
+          // ("Roman E… ⌄ 22") — unless that would leave too little of it, and
+          // then the affordance looks for free space beside the bar instead
+          if (iw > 0 && bh >= EXP_MIN_H && !POCKET_GLYPH && (s.it.id === sel || s.it.id === this._hovId)) {
+            const K = kidsOf(s.it.id);
+            if (K) {
+              const cut = Math.min(iw, Math.min(s.x1, cw - 6) - vx0 - 12 - tr - this.expandW(ctx, K.kids.length) - 14);
+              if (cut >= 36) iw = cut;
+            }
+          }
           return {
             a: s.x0, b: s.x1 + (ci === 2 ? CHEV_W : 0), rx: s.x1 + 7 + (ci === 2 ? CHEV_W : 0), lx: s.x0 - 9,
             ix: vx0 + 6 + tr,
-            // a bar under INSIDE_MIN_H cannot hold 12px type: its name goes beside it
-            iw: bh < INSIDE_MIN_H ? 0 : (s.x1 - vx0) - 12 - tr - (ci === 1 ? CHEV_W : 0),
+            iw,
             lvl: s.it.lvl, name: s.it.name,
             ...(bh < BAR_TALL ? { fi: this._fInS, fo: this._fOutS } : {}),
           };
