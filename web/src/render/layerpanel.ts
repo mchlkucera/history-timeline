@@ -539,8 +539,21 @@ export const LayerPanel = {
       const pad = r.type !== 'layer' ? 0 : clamp(L.headH - 3, 0, Math.max(0, h - 20));
       // a group's first lane: the GROUP's name sits at the first row of marks,
       // the lane's own name on the line under it (SPEC-2 E)
-      r.el.style.paddingTop = (r.el.dataset.grp ? pad + 18 : pad) + 'px';
+      const padTop = r.el.dataset.grp ? pad + 18 : pad;
+      r.el.style.paddingTop = padTop + 'px';
       r.el.classList.toggle('is-thin', h < 26);
+      /* AUDIT D7 · A SUB-LANE WITH NOTHING IN IT SAYS NOTHING. Zoomed to a
+         century where Middle East & Africa has no Essentials, that lane is a
+         22px sliver under its group's name, and its label was drawn over the
+         heading. A lane of a group that holds no marks, or whose row has no
+         room for its line under the group's name, hides its label (by
+         visibility, so nothing reflows). Solo and temporary lanes keep theirs:
+         they are their own heading. */
+      if (r.type === 'layer') {
+        const empty = !(L.spreads?.length || L.events?.length || L.pockets?.length);
+        const grouped = r.el.classList.contains('tl-lrow--b') && !r.el.classList.contains('tl-lrow--temp');
+        r.el.classList.toggle('is-mute', grouped && (empty || h < padTop + 16));
+      }
     }
     this.placePocket(lay, byKey);
     this.placeThemes(lay);
@@ -579,7 +592,11 @@ export const LayerPanel = {
     if (!sc || !cv || !bar || bar.hidden || !sc.clientHeight) return [];
     // at the foot of the sheet nothing is below, whatever the bar is covering
     if (sc.scrollTop >= sc.scrollHeight - sc.clientHeight - 2) return [];
-    const fold = Math.min(sc.getBoundingClientRect().bottom, bar.getBoundingClientRect().top) - 6;
+    // AUDIT D7: while the signpost is up its own top is the fold — a group
+    // whose row sits behind it is as hidden as one below the bar
+    const th = this._themes;
+    const edge = th && !th.hidden && th.offsetParent ? th.getBoundingClientRect().top : bar.getBoundingClientRect().top;
+    const fold = Math.min(sc.getBoundingClientRect().bottom, edge) - 6;
     const top = cv.getBoundingClientRect().top;
     const out: { L: any; g: GNode }[] = [];
     for (const L of lay.lanes) {
