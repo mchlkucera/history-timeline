@@ -1346,6 +1346,9 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
 /* End-cap labels name the EXTENT of the scale rather than one tick, so they
    are anchored to its ends. Centring them on a percentage makes them hang off
    the end and get clipped by the readout as soon as the scale gets short. */
+/* thinned by Lab.tsx when it would come within 12px of a stronger label (N4) */
+.tl-scale .tl-scale__label[data-thin] { visibility: hidden; }
+.tl-scale .tl-scale__label { line-height: 14px; }
 .tl-scale__label--start { left: var(--tl-space-4); transform: none; }
 .tl-scale__label--end   { left: auto; right: var(--tl-space-4); transform: none; }
 
@@ -1390,7 +1393,12 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   top: 0; bottom: 0;
   left: var(--tl-index-pos);
   width: 1px;
-  background: var(--tl-accent);
+  /* THE NEEDLE SKIPS THE LABEL ROW (N23): head at the top, then a gap where
+     the year labels live, then the line from the ruler down to the tag. It
+     can stand at any year without striking "1800" through. */
+  --tl-index-gap0: 8px;
+  --tl-index-gap1: 38px;
+  background: linear-gradient(to bottom, var(--tl-accent) 0 var(--tl-index-gap0), transparent var(--tl-index-gap0) var(--tl-index-gap1), var(--tl-accent) var(--tl-index-gap1));
   pointer-events: none;
   z-index: 2;
 }
@@ -1405,7 +1413,10 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
 }
 .tl-index__flag {
   position: absolute;
-  bottom: 2px;
+  /* under the ruler line, never across it (N23: on a tablet "1783" sat on it) */
+  bottom: 1px;
+  line-height: 13px;
+  max-height: calc(var(--tl-scale-base, 16px) - 2px);
   left: 4px;
   padding: 1px var(--tl-space-2);
   border-radius: 2px;
@@ -1822,6 +1833,7 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   .tl-scale { --tl-scale-base: 14px; }
   .tl-scale__era { display: none; }
   .tl-scale__label { top: 9px; }
+  .tl-index { --tl-index-gap0: 7px; --tl-index-gap1: 25px; }
   /* Only two anchors survive; the year readout carries the rest. */
   .tl-scale__label[data-minor], .tl-scale__label[data-edge] { display: none; }
   .tl-index__flag { display: none; }

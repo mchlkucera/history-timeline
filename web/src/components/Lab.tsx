@@ -1740,6 +1740,38 @@ export default function Lab() {
      and, on the timeline, is the window's centre. */
   const heldCursor = useRef<number | null>(null);
 
+  /* RAIL LABELS NEVER TOUCH (audit 10 Dec, N4). The labels sit at fixed years,
+     so at 820 "3000 BCE 1000 BCE" and "1800 1900 2000" ran into each other.
+     Measured, not guessed: the edges win, then the major years, then the
+     minor and deep ones, and a label is drawn only with ≥ 12px clear of every
+     label already drawn. Re-run on any resize of the scale, on a view switch
+     (each view has its own set) and once the fonts settle. */
+  useEffect(() => {
+    const scale = document.getElementById('railScale');
+    if (!scale) return;
+    const GAP = 12;
+    const thin = () => {
+      const labs = [...scale.querySelectorAll<HTMLElement>('.tl-scale__label')];
+      labs.forEach(l => { delete l.dataset.thin; });
+      const cands = labs
+        .filter(l => l.offsetWidth > 0 && getComputedStyle(l).visibility !== 'hidden')
+        .map(l => ({ l, r: l.getBoundingClientRect(), p: l.dataset.edge !== undefined ? 0 : l.dataset.minor !== undefined || l.dataset.deeplab !== undefined ? 2 : 1 }))
+        .sort((a, b) => a.p - b.p);
+      const kept: DOMRect[] = [];
+      for (const c of cands) {
+        if (kept.some(k => c.r.left < k.right + GAP && k.left < c.r.right + GAP)) c.l.dataset.thin = '';
+        else kept.push(c.r);
+      }
+    };
+    let raf = 0;
+    const later = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(thin); };
+    const ro = new ResizeObserver(later);
+    ro.observe(scale);
+    later();
+    (document as Document & { fonts?: FontFaceSet }).fonts?.ready.then(later).catch(() => { });
+    return () => { ro.disconnect(); cancelAnimationFrame(raf); };
+  }, [view]);
+
   const syncRail = useCallback(() => {
     const app = document.getElementById('app');
     const scale = document.getElementById('railScale');
