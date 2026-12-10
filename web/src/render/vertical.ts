@@ -43,7 +43,7 @@ import {
   withA, clampV, type Tokens,
 } from './shared';
 import {
-  bindPinch, slopFor, TAP_PAD, armSafariGestureGuard, refuseSafariGestures,
+  bindPinch, coarsePointer, slopFor, TAP_PAD, armSafariGestureGuard, refuseSafariGestures,
 } from './gesture';
 import { dimAlpha, relOf } from './relations';
 import { SelCard } from './selcard';
@@ -63,8 +63,8 @@ function yearPillV(ctx: CanvasRenderingContext2D, T: Tokens, x: number, cy: numb
 // Only possible because a label now runs ACROSS time instead of along it: it no longer
 // has to fit inside the years it describes, so it gets its own full line.
 const LH = 13, MAXLINES = 3;
-const labFont = () => fontUI(11.5);                    // event titles are language
-const headFont = () => fontUI(10.5, 600);              // a column name is language
+const labFont = () => fontUI(12);                      // event titles are language (12 is the floor)
+const headFont = () => fontUI(12, 600);                // a column name is language, in sentence case
 
 // Both caches are keyed on the resolved font string as well as the text, because a
 // webfont landing mid-session changes every measurement underneath them.
@@ -234,7 +234,7 @@ export const VT = {
         n++; const w = oneLineW(ctx, ev[2]); if (w > want) want = w;
       }
       ctx.font = headFont();
-      const headW = Math.ceil(ctx.measureText(label.toUpperCase()).width) + 26;
+      const headW = Math.ceil(ctx.measureText(label).width) + 26;
       let colW: number, minW: number;
       if (!n) { colW = minW = Math.max(headW, railW + 34); }   // nothing to say: get out of the way
       else {
@@ -258,6 +258,11 @@ export const VT = {
       const f = Math.min(1, give ? need / give : 0);
       for (const c of cols) c.w -= (c.w - c.min) * f;
     }
+    // A PHONE READS ONE COLUMN AT A TIME (audit N3): every column is the
+    // window's width, so its names wrap inside it instead of running off the
+    // screen edge, and no neighbour shows as fragments ("ocracy", "Great").
+    // The edge pills step a whole column.
+    if (VW < 560) for (const c of cols) c.w = c.min = VW;
     SW = cols.reduce((a, c) => a + c.w, 0);
     return { cols, SW };
   },
@@ -318,6 +323,7 @@ export const VT = {
     ctx.font = fontMono(11); ctx.fillStyle = T.ink2; ctx.textAlign = 'right';   // years are measurements
     ctx.beginPath();
     for (const tk of timeTicks(TL.d0, TL.d1, Hp)) {
+      if (tk.y > 2026) continue;                     // the axis stops at today (audit D32)
       const yy = this.y(tk.y, GY, Hp);
       if (yy < GY - 1 || yy > PB + 1) continue;
       ctx.moveTo(GX, yy); ctx.lineTo(cw - 8, yy);
@@ -343,7 +349,7 @@ export const VT = {
       ctx.moveTo(cx + colW, GY - 26); ctx.lineTo(cx + colW, PB); ctx.stroke(); ctx.globalAlpha = 1;
       ctx.fillStyle = si === null ? T.ink2 : T.s[si]; ctx.beginPath(); ctx.arc(cx + 8, GY - 20, 4, 0, 7); ctx.fill();
       ctx.fillStyle = T.ink2; ctx.font = headFont(); ctx.textAlign = 'left';
-      ctx.fillText(label.toUpperCase(), cx + 18, GY - 16);
+      ctx.fillText(label, cx + 18, GY - 16);
 
       const isLens = TL.isCurated(key);
       const evs = bandEvs[key];
@@ -525,14 +531,18 @@ export const VT = {
     // and it is a control as well as a hint: click it and the named column slides in.
     // Filled with INK, not the accent: it is a button (.btn.hero is solid ink for the
     // same reason), and the accent is reserved for where you ARE, not where you could go.
+    // THE SHARED QUIET PILL (audit N9): surface fill, ink text at 12px, radius 6
+    // — not the only black chrome in the light theme — and a 36px hit on touch
     const pill = (x: number, text: string, dir: number, to: number, col: string) => {
-      ctx.font = fontUI(10.5, 600);
+      ctx.font = fontUI(12, 500);
       const label = dir < 0 ? '‹  ' + text : text + '  ›';
-      const w = ctx.measureText(label).width + 20, h = 18, y = 1, px = dir < 0 ? x : x - w;
-      ctx.globalAlpha = 1; ctx.fillStyle = T.ink;
-      ctx.beginPath(); ctx.roundRect(px, y, w, h, 9); ctx.fill();
-      ctx.fillStyle = T.bg; ctx.textAlign = 'left'; ctx.fillText(label, px + 10, y + 12.5);
-      this._pills.push({ x: px, y, w, h, to, col });
+      const w = ctx.measureText(label).width + 20, h = 20, y = 0, px = dir < 0 ? x : x - w;
+      ctx.globalAlpha = 1; ctx.fillStyle = T.panel2;
+      ctx.beginPath(); ctx.roundRect(px, y, w, h, 6); ctx.fill();
+      ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = T.ink; ctx.textAlign = 'left'; ctx.fillText(label, px + 10, y + 14);
+      const tall = coarsePointer() ? 36 : h;
+      this._pills.push({ x: px, y, w, h: tall, to, col });
     };
     const fade = (side: number) => {
       const x0 = side < 0 ? GX : R, x1 = side < 0 ? GX + FW : R - FW;
@@ -549,13 +559,16 @@ export const VT = {
     // "off screen" means too little of it is left to read, not literally zero — an 18px
     // sliver under the fade is not a column you can see.
     const READ = 72, surfX = (c: { x: number }) => c.x + panX - GX;
+    // the fade says "this is cut off" — so only where a column IS cut; a phone
+    // column sitting exactly in the window keeps its header and names whole
+    const cut = (x: number) => this._colList.some(c => c.x < x - 0.5 && c.x + c.w > x + 0.5);
     if (panX > 0.5) {
-      fade(-1);
+      if (cut(GX)) fade(-1);
       const off = this._colList.filter(c => c.x + c.w <= GX + READ), h = off[off.length - 1];
       if (h) pill(GX + 6, h.label + (off.length > 1 ? '  +' + (off.length - 1) : ''), -1, surfX(h), h.key);
     }
     if (panX < maxPan - 0.5) {
-      fade(1);
+      if (cut(R)) fade(1);
       const off = this._colList.filter(c => c.x >= R - READ), h = off[0];
       // the shortest pan that brings the named column fully into view — not a jump to the
       // far end, so you keep your bearings
@@ -578,8 +591,8 @@ export const VT = {
       const bx = GX + sx * k, bw = Math.max(1, c.w * k - 1.5);
       ctx.fillStyle = c.si === null ? T.ink2 : T.s[c.si]; ctx.globalAlpha = .32;
       ctx.fillRect(bx, y0, bw, h); ctx.globalAlpha = 1;
-      ctx.font = fontUI(8, 600); ctx.textAlign = 'center';
-      const nm = c.label.toUpperCase();
+      ctx.font = fontUI(10, 500); ctx.textAlign = 'center';
+      const nm = c.label;
       if (ctx.measureText(nm).width < bw - 8) { ctx.fillStyle = T.ink3; ctx.fillText(nm, bx + bw / 2, y0 + 8.5); }
       sx += c.w;
     }
@@ -588,10 +601,12 @@ export const VT = {
     const thx = GX + panX * k, thw = Math.max(18, CW * k);
     ctx.fillStyle = T.ink; ctx.globalAlpha = .09;
     ctx.beginPath(); ctx.roundRect(thx, y0 - 2, thw, h + 4, 7); ctx.fill(); ctx.globalAlpha = 1;
-    ctx.strokeStyle = T.accent; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.roundRect(thx + 1, y0 - 1, thw - 2, h + 2, 7); ctx.stroke();
+    // THE WINDOW FRAME IS QUIET INK (audit N10): a permanent accent outline read
+    // as an error, and the accent is the needle's
+    ctx.strokeStyle = T.ink2; ctx.lineWidth = 1.5; ctx.globalAlpha = .7;
+    ctx.beginPath(); ctx.roundRect(thx + 1, y0 - 1, thw - 2, h + 2, 7); ctx.stroke(); ctx.globalAlpha = 1;
     if (thw < CW - 1) {                     // grips, so the frame reads as draggable
-      ctx.strokeStyle = T.accent; ctx.lineWidth = 1.2; ctx.globalAlpha = .85; ctx.beginPath();
+      ctx.strokeStyle = T.ink2; ctx.lineWidth = 1.2; ctx.globalAlpha = .7; ctx.beginPath();
       for (const gx of [thx + 5, thx + thw - 5]) { ctx.moveTo(gx, y0 + 3); ctx.lineTo(gx, y0 + h - 3); }
       ctx.stroke(); ctx.globalAlpha = 1;
     }
