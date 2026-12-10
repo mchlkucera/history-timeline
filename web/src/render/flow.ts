@@ -7,6 +7,7 @@ import {
   showTip, TimeStore, contrast, tokens, yearPill, type Tokens,
 } from './shared';
 import { SelCard } from './selcard';
+import { REGION_NAME } from './layers';
 import {
   bindPinch, slopFor, armSafariGestureGuard, refuseSafariGestures,
 } from './gesture';
@@ -255,6 +256,8 @@ export function Ribbons(cfg: RibbonCfg) {
     cv: null as unknown as HTMLCanvasElement, items: [] as any[], lay: null as any, d0: cfg.d0, d1: cfg.d1, mode: cfg.mode || 'norm',
     hover: null as string | null, hoverX: null as number | null, q: '', off: new Set<string>(), H: cfg.height || 560, colorBy: cfg.colorBy || 'region',
     bands: null as any[] | null,
+    /** every ribbon name on the plate this paint — what a short form must not be mistaken for */
+    plateNames: [] as string[],
     selKind: cfg.selKind || 'polity',
     /** The before → this → after strip (Flow only — see RibbonCfg.lineage), the key of
      *  what it currently shows so a pointer-move repaint does not rebuild its DOM, and
@@ -378,6 +381,7 @@ export function Ribbons(cfg: RibbonCfg) {
         return;
       }
       this.lay = flowLayout(vis, Wp, PH, this.d0, this.d1, this.mode);
+      this.plateNames = [...this.lay.paths.values()].map((a: any) => String(a.p.name));
       const X = (y: number) => G + (y - this.d0) / (this.d1 - this.d0) * Wp;
       const q = this.q.toLowerCase();
       // THE SELECTION IS GLOBAL. A ribbon picked here, a mark picked on the timeline and a
@@ -582,6 +586,7 @@ export function Ribbons(cfg: RibbonCfg) {
       // final size, and then it is an obstacle like any placed name: nothing is labelled
       // underneath it.
       this.paintStrip(lin, selId, T);
+      if (lin && selId) this.placeStrip(selId, X, TOP, BOT, cw);
       if (lin && this.strip && this.strip.offsetWidth) {
         const s = this.strip;
         placed.push([s.offsetLeft - 4, s.offsetTop - 4, s.offsetLeft + s.offsetWidth + 4, s.offsetTop + s.offsetHeight + 4]);
@@ -685,19 +690,23 @@ export function Ribbons(cfg: RibbonCfg) {
         if (!placed.some(o => c.box[0] < o[2] && c.box[2] > o[0] && c.box[1] < o[3] && c.box[3] > o[1])) return c;
       return null;
     },
-    /** A NAME TOO LONG FOR ITS RIBBON, SAID SHORTER: the kind of polity goes, the name
-     *  stays. "Mongol Empire" is "Mongol", "Qing Dynasty" "Qing", "Kingdom of France"
-     *  "France". Null when there is nothing to drop. */
+    /** A NAME TOO LONG FOR ITS RIBBON, SAID SHORTER: only the generic kind goes, the
+     *  name stays. "Mongol Empire" is "Mongol", "Qing Dynasty" "Qing", "Kingdom of
+     *  France" "France". "Republic" is never dropped: it is what tells the Roman Republic
+     *  from the Roman Empire. Null when there is nothing generic to drop. */
     shortName(t: string): string | null {
-      const s = t.replace(/^(Kingdom|Empire|Republic|Sultanate|Khanate|Duchy|Grand Duchy) of /, '')
-        .replace(/ (Empire|Dynasty|Caliphate|Sultanate|Khanate|Confederation|Confederacy|Civilization|Kingdom|Monarchy|Republic)$/, '');
+      const s = t.replace(/^Kingdom of /, '').replace(/ (Empire|Dynasty|Caliphate|Sultanate)$/, '');
       return s !== t && s.length >= 3 ? s : null;
     },
     /** The labeller's one call: the full name where it fits, the short one where only that
-     *  does. */
+     *  does — and only when the short one is unambiguous: it may not equal, or begin, the
+     *  name of any other ribbon on the plate ("Roman" beside "Roman Republic" would name
+     *  two ribbons at once). Otherwise the ribbon stays unnamed. */
     fitName(ctx: CanvasRenderingContext2D, text: string, size: number, X: (y: number) => number, TOP: number,
       cw: number, placed: number[][], a: any) {
-      for (const t of [text, this.shortName(text)]) {
+      const sh = this.shortName(text);
+      const clear = sh && !this.plateNames.some(n => n !== text && n.startsWith(sh));
+      for (const t of [text, clear ? sh : null]) {
         if (!t) continue;
         const at = this.spotFor(a, ctx.measureText(t).width / 2, size, X, TOP, cw, placed);
         if (at) return { ...at, text: t };
@@ -755,7 +764,7 @@ export function Ribbons(cfg: RibbonCfg) {
         const ax = clamp(X(F.a.top[si][0]), G, cw - G);
         const ay = TOP + (F.a.top[si][1] + F.a.bot[si][1]) / 2;
         let left = F.role === 'before' ? ax - 9 - w : (F.role === 'after' ? ax + 9 : ax - w / 2);
-        left = clamp(left, 4, cw - w - 4);
+        left = clamp(left, 8, cw - w - 8);
         let top = ay - TH / 2;
         for (const k of [0, -1, 1, -2, 2, -3, 3, -4, 4]) {
           const t = ay - TH / 2 + k * (TH + 3);
@@ -816,7 +825,7 @@ export function Ribbons(cfg: RibbonCfg) {
           ? ' — selected'
           : (here ? ' — click to select it and read its lineage' : ' — off this window; click to pan there and select it'));
         if (role === 'sel') b.setAttribute('aria-current', 'true');
-        b.style.cssText = 'display:inline-flex;align-items:center;gap:5px;padding:2px 7px;margin:0;' +
+        b.style.cssText = 'display:inline-flex;align-items:center;gap:5px;padding:2px 7px;margin:0;min-width:0;max-width:100%;' +
           'border-radius:var(--tl-radius-sm,3px);background:transparent;color:var(--tl-ink);font:inherit;' +
           'white-space:nowrap;line-height:1.45;' +
           (role === 'sel'
@@ -826,7 +835,10 @@ export function Ribbons(cfg: RibbonCfg) {
         const sw = document.createElement('span');
         sw.setAttribute('aria-hidden', 'true');
         sw.style.cssText = `flex:none;width:9px;height:9px;border-radius:2px;background:${this.colorOf(p, T)}`;
-        b.append(sw, document.createTextNode(p.name));
+        const nm = document.createElement('span');
+        nm.textContent = p.name;
+        nm.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis';
+        b.append(sw, nm);
         return b;
       };
       const word = (t: string, title?: string) => {
@@ -836,23 +848,77 @@ export function Ribbons(cfg: RibbonCfg) {
         w.style.cssText = 'color:var(--tl-ink-3);padding:0 2px;white-space:nowrap';
         return w;
       };
-      const group = (ids: string[], role: 'before' | 'after') => {
+      /* A TREE, NOT A SENTENCE (audit N18). The strip was one wrapping line of chips with
+         "→" and "·" between them, so a long lineage broke into rows that began with a
+         dangling arrow or a lone dot. Now it is three columns, what came before stacked on
+         the left, the selection in the middle and what came after stacked on the right,
+         joined by drawn connectors: every predecessor runs into the selection and the
+         selection branches into every successor. The connectors are an SVG laid over the
+         two gutters after the chips have their sizes. */
+      const column = (align: string) => {
+        const d = document.createElement('div');
+        d.style.cssText = `display:flex;flex-direction:column;gap:4px;align-items:${align};min-width:0`;
+        return d;
+      };
+      const group = (box: HTMLElement, ids: string[], role: 'before' | 'after') => {
         if (!ids.length) {
-          s.append(word(role === 'before' ? 'nothing before' : 'nothing after',
+          box.append(word(role === 'before' ? 'nothing before' : 'nothing after',
             `No ${role === 'before' ? 'predecessor' : 'successor'} on the plate — regions switched off are not counted.`));
           return;
         }
-        ids.forEach((id, i) => { if (i) s.append(word('·')); s.append(chip(id, role)); });
+        ids.forEach(id => box.append(chip(id, role)));
       };
-      group(lin.before, 'before');
-      s.append(word('→'));
-      s.append(chip(selId, 'sel'));
-      s.append(word('→'));
-      group(lin.after, 'after');
-      s.style.display = 'flex';
+      const left = column('flex-end'), right = column('flex-start'), mid = chip(selId, 'sel');
+      group(left, lin.before, 'before'); group(right, lin.after, 'after');
+      const NS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;overflow:visible;color:var(--tl-ink-3)';
+      s.append(left, mid, right, svg);
+      s.style.display = 'grid';
+      const sr = s.getBoundingClientRect(), mr = mid.getBoundingClientRect();
+      const my = mr.top + mr.height / 2 - sr.top;
+      let d = '';
+      const join = (box: HTMLElement, side: 'before' | 'after') => {
+        const chips = [...box.querySelectorAll<HTMLElement>('button')];
+        if (!chips.length) return;
+        const edge = side === 'before' ? mr.left - sr.left : mr.right - sr.left;
+        for (const c of chips) {
+          const r = c.getBoundingClientRect(), y = r.top + r.height / 2 - sr.top;
+          const x = side === 'before' ? r.right - sr.left : r.left - sr.left;
+          const xm = (x + edge) / 2;
+          d += `M${x.toFixed(1)} ${y.toFixed(1)}H${xm.toFixed(1)}V${my.toFixed(1)}H${edge.toFixed(1)}`;
+        }
+      };
+      join(left, 'before'); join(right, 'after');
+      const path = document.createElementNS(NS, 'path');
+      path.setAttribute('d', d); path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', 'currentColor'); path.setAttribute('stroke-width', '1');
+      svg.append(path);
       // a chip click rebuilds the strip under the keyboard's focus — hand it to the new
       // selection's chip so a keyboard walk can keep going
       if (hadFocus) s.querySelector<HTMLElement>('[aria-current]')?.focus();
+    },
+    /** THE TREE SITS BY ITS SUBJECT (audit N18). Pinned to the top of the plate it could
+     *  float 130px from the ribbon it describes. It now stands just above the selection's
+     *  widest visible slice, centred on it, or just below when there is no room above, and
+     *  at the top only when the ribbon fills the plate. 8px clear of every edge. Run on
+     *  every paint, because a pan moves the ribbon. */
+    placeStrip(selId: string, X: (y: number) => number, TOP: number, BOT: number, cw: number) {
+      const s = this.strip, a = this.lay && this.lay.paths.get(selId);
+      if (!s || !a || s.style.display === 'none') return;
+      const w = s.offsetWidth, h = s.offsetHeight;
+      let bi = -1, bt = -1;
+      for (let i = 0; i < a.top.length; i++) {
+        const x = X(a.top[i][0]); if (x < 8 || x > cw - 8) continue;
+        const t = a.bot[i][1] - a.top[i][1]; if (t > bt) { bt = t; bi = i; }
+      }
+      if (bi < 0) return;
+      const ax = X(a.top[bi][0]), aT = TOP + a.top[bi][1], aB = TOP + a.bot[bi][1];
+      let top = aT - 12 - h;
+      if (top < 8) top = aB + 12 + h <= BOT ? aB + 12 : 8;
+      s.style.left = clamp(ax - w / 2, 8, Math.max(8, cw - w - 8)) + 'px';
+      s.style.top = top + 'px';
     },
     /** Select a ribbon from the strip — the same SelCard.select() a click on the ribbon
      *  makes. A predecessor that ended before this window opened is still a predecessor,
@@ -884,9 +950,11 @@ export function Ribbons(cfg: RibbonCfg) {
         box.appendChild(s);
       }
       s.setAttribute('aria-label', 'Lineage of the selected polity: before, this, after');
-      s.style.cssText = 'position:absolute;top:30px;left:50%;transform:translateX(-50%);z-index:2;' +
-        'display:none;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px;' +
-        `max-width:calc(100% - ${this.PAD * 2 + 16}px);padding:4px 6px;` +
+      s.style.cssText = 'position:absolute;top:30px;left:8px;z-index:2;' +
+        // the side columns may shrink, and their names end in an ellipsis, on a phone
+        'display:none;grid-template-columns:minmax(0,max-content) max-content minmax(0,max-content);' +
+        'column-gap:16px;align-items:center;' +
+        'max-width:calc(100% - 16px);padding:6px 8px;' +
         'background:var(--tl-surface);border:1px solid var(--tl-rule);border-radius:var(--tl-radius-sm,3px);' +
         'box-shadow:var(--tl-shadow-panel);font-family:var(--tl-font-ui);font-size:var(--tl-text-xs,12px);color:var(--tl-ink)';
       this.strip = s;
@@ -1159,7 +1227,12 @@ export function bindModeSeg(sel: string, get: () => string, set: (m: string) => 
 // ME is the Middle East alone (audit N22): Africa has its own chip, and the data files
 // Ancient Egypt and Carthage under ME, modern Egypt under AF — so "MidEast & Africa" beside
 // "Africa" named one continent twice and described neither set.
-export const REGIONNAMES: Record<string, string> = { EU: 'Europe', ME: 'Middle East', AS: 'Asia', AM: 'Americas & Oceania', AF: 'Africa' };
+// The gutter's names are the source (layers.ts REGION_NAME); Flow adds the two regions the
+// gutter has no lane for and keeps ME to the Middle East, because here Africa is a chip
+// of its own.
+export const REGIONNAMES: Record<string, string> = {
+  ...REGION_NAME, ME: 'Middle East', AM: 'Americas & Oceania', AF: 'Africa',
+};
 
 // ================= region filter — All / None / only =================
 // "Disable/enable all categories so I can choose just specific ones" shipped for the
