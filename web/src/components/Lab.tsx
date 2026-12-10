@@ -192,7 +192,7 @@ interface ViewMeta { seg: string; name: string; gist: string; meta: string; rail
 const VIEWS: Record<ViewId, ViewMeta> = {
   map: {
     seg: 'Borders', name: 'World map + time dial', rail: 'live',
-    gist: 'Fix a moment, show me everywhere — scroll to move the world through time.',
+    gist: 'Fix a moment, show me everywhere — Shift-scroll to move the world through time.',
     meta: '18 snapshots · 3000 BCE – 1994 · continents back 1 billion years',
   },
   // HABITATION, NOT "PEOPLE". "People shuold be called something else, it seems
@@ -433,43 +433,50 @@ function sizeRenderers() {
 }
 
 /**
- * ARRIVING ON THE TIMELINE ACROSS THE AGES. The map now steps back to 1 billion
- * years, and ensureYearVisible() keeps the reader's span when it re-centres —
- * so a 5,000-year window landed on 300 million years ago as a blank sliver of
- * the Carboniferous, and the 360-million-year window that came back from it
- * drew 1783 as a hairline against the present. So the window answers to the
- * moment:
- *   · deep (a million years or more ago): centred on it — panned when the
- *     window is already the right order of size, otherwise the moment ±60% of
- *     its age, so 300 Ma frames 480–120 Ma, Pangaea's whole life;
- *   · history outside the window: centred on it at the reader's span (±2,500
- *     years when that span is a deep one), narrowed near the present so the
- *     future margin never shifts it off the moment.
- * Centred in YEARS, because once the reader pans, the centre-year observer
- * reads the window's linear middle back into TimeStore — so the timeline and
- * the map agree on the moment, and returning to the map lands on the same
- * snapshot. A moment already inside a window of its own order stays put: the
- * observer no longer publishes the centre on arrival (see its seed below).
+ * ARRIVING ON THE TIMELINE FROM ANOTHER VIEW. The window belongs to the reader:
+ *   · the moment unchanged since they left (map zoom and pan, a look at Flow)
+ *    → nothing moves, at any span, deep or not;
+ *   · the moment moved (Shift-scroll on the map) within its age → the window
+ *     pans to centre it and keeps its span;
+ *   · the moment moved across the ages, where the old span cannot show it →
+ *     deep: the moment ±60% of its age (300 Ma frames 480–120 Ma, Pangaea's
+ *     whole life) unless the window is already of that order; back in history:
+ *     ±2,500 years, narrowed near the present so the domain clamp never shifts
+ *     the centre off the moment.
+ * The observer below seeds the centre on arrival rather than publishing it, so
+ * an arrival never rewrites the moment either.
  */
+/** The moment as it stood the last time the reader was ON the timeline —
+ *  written by the centre-year observer every frame there. */
+let tlSeenYear = NaN;
 function arriveAcrossAges(): boolean {
   if (TL._holdYear) return false;                 // a deliberate framing outranks it
   const y = TimeStore.year, a = YREF - y;
   if (!Number.isFinite(y) || !(a > 0)) return false;
+  // NOTHING MOVED, NOTHING MOVES. "timeline should stay persistent when i
+  // click between map/timeline" (Michal, 10. 12. 2026): a round trip that did
+  // not change the moment — zooming and panning the map, a look at Flow —
+  // finds the window exactly as it was left, whatever its span.
+  if (y === tlSeenYear) return true;
   const span = TL.d1 - TL.d0, inside = y >= TL.d0 && y <= TL.d1;
+  const wasDeep = Number.isFinite(tlSeenYear) && YREF - tlSeenYear >= 1e6;
+  // THE MOMENT MOVED (Shift-scroll on the map): only the centre follows, the
+  // span stays — unless it moved across the ages, where the reader's span
+  // cannot show it (a 300-year window at 300 Ma is a blank sliver).
+  const pan = () => { const [p, q] = clampDomain(y - span / 2, y + span / 2); TL.d0 = p; TL.d1 = q; return true; };
   // h never exceeds a / 0.72: the domain clamp keeps the present within 15%
   // of the right edge, i.e. it SHIFTS any window reaching past y + 0.3·(2h)…
   // and a shifted window has a different centre. Narrowed instead, the centre
   // stays exactly on the moment — 1994 comes back as 1994, not 1991.
   let h = 0;
   if (a >= 1e6) {
-    if (inside && span >= a * 0.2 && span <= a * 4) return false;   // the reader's deep framing
+    if (span >= a * 0.2 && span <= a * 4) return inside && !Number.isFinite(tlSeenYear) ? false : pan();
     h = a * 0.6;
-  } else if (!inside) {
-    h = Math.min(span > 1e5 ? 2500 : span / 2, a / 0.72);
-  } else if (span > 1e5) {
-    h = Math.min(2500, a / 0.72);                 // a deep window with history as a hairline in it
+  } else if (!wasDeep && span <= 1e5) {
+    return inside && !Number.isFinite(tlSeenYear) ? false : pan();
+  } else {
+    h = Math.min(2500, a / 0.72);                 // back from deep time: history at a readable span
   }
-  if (!(h > 0)) return false;
   TL.frameTo(y - h, y + h);
   return true;
 }
@@ -2076,6 +2083,7 @@ export default function Lab() {
           st.t = now; st.y = c;
           TimeStore.set(c, 'tl');
         }
+        tlSeenYear = TimeStore.year;
       } else {
         centreRef.current.y = NaN;     // off the timeline: forget the last centre
       }
@@ -3978,24 +3986,23 @@ export default function Lab() {
                  disagreement that makes ten views feel like ten products. */
               where: (
                 <>
-                  {/* THE WHEEL MOVES TIME NOW, so zoom needs a home of its own:
-                      pinch, double-click, ⌘/Ctrl-scroll, or these two — set
+                  {/* ZOOM: scroll, pinch, double-click, or these two — set
                       either side of Reset exactly as ‹ › sit either side of
                       Play, so the two rows read as one instrument. */}
                   <div className="tl-cluster tl-transport">
                     <button type="button" className="tl-iconbtn" id="mapZoomOut" aria-label="Zoom out"
-                      title="Zoom out · or pinch, or ⌘/Ctrl-scroll">{I.minus}</button>
+                      title="Zoom out · or scroll, or pinch">{I.minus}</button>
                     <ResetBtn id="btnReset" title="Frame the whole world again" />
                     <button type="button" className="tl-iconbtn" id="mapZoomIn" aria-label="Zoom in"
-                      title="Zoom in · or double-click, pinch, or ⌘/Ctrl-scroll">{I.plus}</button>
+                      title="Zoom in · or scroll, double-click, or pinch">{I.plus}</button>
                   </div>
                   <Transport prevId="railPrev" playId="btnPlay" nextId="railNext" unit="snapshot"
                     onPrev={() => step(-1)} onNext={() => step(1)} />
                 </>
               ),
               help: coarse
-                ? 'Drag the time rail to move through time · pinch to zoom · drag to pan · tap a territory to select it'
-                : 'Scroll to move through time · pinch or ⌘-scroll to zoom · drag to pan · click a territory to select it',
+                ? 'Pinch to zoom · drag the time rail to move through time · drag to pan · tap a territory to select it'
+                : 'Scroll to zoom · Shift-scroll to move through time · drag to pan · click a territory to select it',
             })}
             {/* pop */}
             {/* HABITATION'S THREE SETTINGS CAME IN OFF THE STREET.
