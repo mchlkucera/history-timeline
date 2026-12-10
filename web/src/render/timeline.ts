@@ -2076,7 +2076,11 @@ export const TL = {
         // MEMBERSHIP IS THE RUNG'S. It is a boolean of the rung, the detail dial and
         // the selection — never of the live span — so it cannot change between rungs,
         // and the packing, the row demand and the fold set are all bit-frozen with it.
-        if (!on && !isLit && !isMatch) continue;
+        // A SEARCH NEVER CHANGES IT (audit D8): every keystroke used to admit
+        // the rung's hidden matches, so lanes moved ~13px and bars popped in and
+        // out under the typing. A search dims what does not match; the board
+        // keeps its shape, and the dropdown lands on what the rung leaves out.
+        if (!on && !isLit) continue;
         // THE ROW'S HEIGHT IS THE RUNG'S DEMAND, never the fade. Heights are walked by
         // the limiter and alphas by the zoom; crossing the two over is what used to
         // make a fade and a growth fight each other.
@@ -2089,7 +2093,7 @@ export const TL = {
         const lodA = (isLit ? 1 : on ? this.lodFade(it.lvl, detail, isCur) : 0.6) * wA;
         const x0 = this.x(it.start, G, Wp), x1 = this.x(it.end, G, Wp);   // LIVE — drawing only
         vis.push({ it, row: it.row, x0, x1, lodA, isMatch });
-        if (isMatch || it.id === sel) spare[it.row] = true;
+        if (it.id === sel) spare[it.row] = true;
       }
       /* §6 ROUND 2 · THE HEADER ROW. The open pocket's block, the first time a
          live band draws it, is lifted onto a row of its own right under the row
@@ -2124,7 +2128,7 @@ export const TL = {
           // edge, where the panel writes the lane's name
           if (wants[i] > gRaw[own]) gRaw[own] = wants[i];
           if (h !== undefined && v.it.id === this.pocket && wants[i] > gRaw[h]) gRaw[h] = wants[i];
-          if (v.isMatch || v.it.id === sel) spare[v.row] = true;
+          if (v.it.id === sel) spare[v.row] = true;
         });
       }
 
@@ -2240,7 +2244,7 @@ export const TL = {
         if (S.drop) { more++; continue; }
         if (S.side === 'none') more++;      // a tick that lost its name: still drawn, still counted
         while (evSpare.length <= S.row) evSpare.push(false);
-        if (Q.isMatch || Q.id === sel) evSpare[S.row] = true;
+        if (Q.id === sel) evSpare[S.row] = true;
         events.push({
           ev: Q.ev, id: Q.id, x0: Q.x0, xp: Q.xp, row: S.row, lodA: Q.a,
           mode: S.side, labelW: S.w, text: S.text, font: S.font || uiF, dx: S.x + dX, isMatch: Q.isMatch, slot: S,
@@ -2391,7 +2395,7 @@ export const TL = {
       const row = L.spreads.filter(v => v.row === victim);
       // the same sparing the row budget already gives: a row holding the selection
       // or a search hit is never disturbed
-      if (row.some(v => v.isMatch || v.it.id === sel)) continue;
+      if (row.some(v => v.it.id === sel)) continue;
       let keep = row.slice();
       const placed: LSpread[] = [];
       const out: string[] = [];
