@@ -1143,3 +1143,19 @@
 .tl-selcard .tl-selcard__open > span:first-of-type { flex: none; }
 .tl-selcard__open-m { font-size: var(--tl-text-meta); color: var(--tl-ink-3); }
 .tl-selcard .tl-selcard__inside-k { font-weight: var(--tl-w-regular); }
+
+/* ── AUDIT N5 · THE GRIP IS A PHONE THING, AND IT WORKS ──────────────────────
+   Desktop has no grip (the head still moves the card). On a phone the head is
+   the sheet's handle: peek (half the phone) → full (up to the top bar) →
+   gone; selcard.ts sheetStart() drives it, so the browser must not scroll. */
+@media (min-width: 760px) { .tl-selcard__grip { display: none; } }
+@media (max-width: 759px) {
+  .tl-selcard__grip { height: 20px; margin: -6px auto calc(var(--tl-space-2) * -1 - 4px); cursor: grab; touch-action: none; }
+  .tl-selcard__head { touch-action: none; }
+  .tl-selcard[data-snap="full"] { max-height: calc(100dvh - var(--tl-rail-top, 44px) - var(--tl-rail-time, 56px) - 8px); }
+  .tl-selcard[data-snapping] { transition: transform var(--tl-dur-base) var(--tl-ease), max-height var(--tl-dur-base) var(--tl-ease); }
+  .tl-selcard[data-drag] { transition: none; }
+}
+@media (max-width: 759px) and (prefers-reduced-motion: reduce) {
+  .tl-selcard[data-snapping] { transition: none; }
+}

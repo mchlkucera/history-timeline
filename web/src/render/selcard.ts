@@ -779,6 +779,65 @@ export const SelCard = {
     return snap === y ? fmtY(y) : `${fmtY(y)} (nearest snapshot ${fmtY(snap)})`;
   },
 
+  /**
+   * AUDIT N5 · THE PHONE SHEET'S GRIP WORKS. "Swiping up doesn't expand, down
+   * doesn't close" (audit, 10. 12. 2026). Three snap points: PEEK (half the
+   * phone, where it opens), FULL (up to the top bar) and gone. The head is the
+   * handle; up past 40px goes full, down from full goes to peek, down from
+   * peek past 60px (or a third of the sheet) dismisses, like the ×.
+   */
+  sheetStart(e: PointerEvent) {
+    const el = this.el; if (!el || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const t = e.target as HTMLElement | null;
+    if (!t?.closest?.('.tl-selcard__grip, .tl-selcard__head')) return;
+    if (t.closest('button, a, input, select, textarea, [data-act], [data-goid], [data-lane]')) return;
+    const sy = e.clientY, pid = e.pointerId, t0 = performance.now();
+    const full = el.dataset.snap === 'full';
+    const h0 = el.offsetHeight;
+    const cap = Math.min(el.scrollHeight + 1, innerHeight - 52);
+    let dy = 0, moving = false;
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== pid) return;
+      dy = ev.clientY - sy;
+      if (!moving) {
+        if (Math.abs(dy) < 4) return;
+        moving = true; el.dataset.drag = '';
+        try { el.setPointerCapture(pid); } catch { /* gone */ }
+      }
+      ev.preventDefault();
+      if (dy < 0) { el.style.transform = ''; el.style.maxHeight = Math.min(cap, h0 - dy) + 'px'; el.style.height = el.style.maxHeight; }
+      else { el.style.height = ''; el.style.maxHeight = ''; el.style.transform = `translateY(${dy}px)`; }
+    };
+    const end = (ev: PointerEvent) => {
+      if (ev.pointerId !== pid) return;
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', end);
+      removeEventListener('pointercancel', end);
+      delete el.dataset.drag;
+      try { el.releasePointerCapture(pid); } catch { /* never captured */ }
+      if (!moving) return;
+      const fast = Math.abs(dy) / Math.max(1, performance.now() - t0) > 0.5;   // a flick
+      el.style.height = ''; el.style.maxHeight = '';
+      if (dy > 0 && !full && (dy > 60 || dy > h0 / 3 || fast)) {
+        el.style.transform = `translateY(${el.offsetHeight + 20}px)`;
+        el.dataset.snapping = '';
+        setTimeout(() => {
+          delete el.dataset.snapping; el.style.transform = '';
+          SelStore.set(null); this.hide(true);
+        }, 180);
+        return;
+      }
+      el.dataset.snapping = '';
+      el.style.transform = '';
+      if (dy < -40 || (dy < 0 && fast)) el.dataset.snap = 'full';
+      else if (dy > 40 || (dy > 0 && fast)) delete el.dataset.snap;
+      setTimeout(() => { delete el.dataset.snapping; }, 220);
+    };
+    addEventListener('pointermove', move, { passive: false });
+    addEventListener('pointerup', end);
+    addEventListener('pointercancel', end);
+  },
+
   // ── the body ──────────────────────────────────────────────────────────────
   paint() {
     const el = this.el; if (!el) return;
@@ -798,7 +857,7 @@ export const SelCard = {
     const folded = foldedInto(s.id);
     const rels = topRelations(s.id, 99);
     const present = this.presence(s);
-    if (this._uiFor !== s.id) { this._uiFor = s.id; this._relAll = false; this._noteOpen = false; }
+    if (this._uiFor !== s.id) { this._uiFor = s.id; this._relAll = false; this._noteOpen = false; delete el.dataset.snap; }
 
     // ── head: identity, then where it lives ─────────────────────────────────
     // The owner: "make this draggeable better looking more modern". So the head
@@ -1358,6 +1417,7 @@ export const SelCard = {
    */
   dragStart(e: PointerEvent) {
     const el = this.el;
+    if (el && innerWidth < NARROW) { this.sheetStart(e); return; }
     if (!el || innerWidth < NARROW || e.button !== 0 || !e.isPrimary) return;
     const t = e.target as HTMLElement | null;
     if (!t?.closest?.('.tl-selcard__grip, .tl-selcard__id, .tl-selcard__meta')) return;
