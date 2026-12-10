@@ -380,6 +380,19 @@ export const SelCard = {
    * every call, so a resize can never strand it. Viewport px of the top-left.
    */
   dragged: readPos() as { x: number; y: number } | null,
+  /**
+   * WHERE THE CARD LAST STOOD for this selection (viewport px of its top-left),
+   * and the spot it is HOLDING across a view switch. Owner: "the window of the
+   * selected entity should be persistent (not jump around)". Switching Timeline
+   * ↔ Map ↔ Flow used to re-anchor the card beside the subject's mark on the
+   * new view, so it leapt across the screen on every tab. Now setView() hands
+   * the last spot to place(), which keeps it until the card would cover the
+   * selected thing (then it re-anchors) or the window shrinks under it (then it
+   * is clamped back in). A new selection drops the hold and anchors afresh; a
+   * dragged spot still beats both.
+   */
+  last: null as { x: number; y: number; id: string } | null,
+  held: null as { x: number; y: number; id: string } | null,
   _bound: false,
   _ro: null as ResizeObserver | null,
   _settle: 0,
@@ -441,6 +454,7 @@ export const SelCard = {
 
     SelStore.subscribe(() => {
       this.dismissed = false;                     // a NEW selection un-dismisses
+      this.held = null;                           // …and is placed afresh, beside its mark
       const r = this._hint; this._hint = null;
       const p = this._pt; this._pt = null;
       const src = this._src; this._src = 'point';
@@ -500,6 +514,7 @@ export const SelCard = {
       // the mark of something you had searched for IS a point, so the card
       // comes off its park and opens beside your finger.
       this.parked = from === 'search';
+      this.held = null;
       if (id) this.show(id, rect ?? this.resolveAnchor(id)); else this.hide();
       return;
     }
@@ -534,6 +549,8 @@ export const SelCard = {
     if (this.view === v) return;
     this.view = v;
     if (!SelStore.id || this.dismissed) { this.hide(); return; }
+    // THE CARD STAYS WHERE IT WAS — see `last` / `held`.
+    if (this.last && this.last.id === SelStore.id) this.held = this.last;
     this.show(SelStore.id, this.resolveAnchor(SelStore.id));
   },
 
@@ -708,7 +725,12 @@ export const SelCard = {
     const el = this.el; if (!el) return;
     const s = describe(SelStore.id);
     if (!s) { this.hide(); return; }
-    el.setAttribute('aria-label', s.name);
+    // THE NAME YOU CLICKED. A map label that resolves to a differently named
+    // record keeps its own name as the title and says, in one quiet line, what
+    // it is shown as ("Sweden" at 1715: "as the Swedish Empire, 1611–1721").
+    const shownAs = this.shownAs(s);
+    const title = shownAs ? shownAs.label : s.name;
+    el.setAttribute('aria-label', title);
 
     const dates = s.end > s.start ? `${fmtBig(s.start)} – ${fmtY(s.end)}` : fmtBig(s.start);
     const band = bandLabel(s);
@@ -738,7 +760,7 @@ export const SelCard = {
       `<div class="tl-selcard__id">` +
       `<div class="tl-selcard__media" data-glyph="${glyphKey(s)}" aria-hidden="true">${glyphFor(s)}</div>` +
       `<div class="tl-selcard__idtext">` +
-      `<h3 class="tl-selcard__name">${esc(s.name)}</h3>` +
+      `<h3 class="tl-selcard__name">${esc(title)}</h3>` +
       // THE SUBJECT'S DATES, and only the subject's — never TimeStore.year, which
       // used to sit flush right here and read as a third date (the Copernicus
       // card printed 1621). The length is the one sum worth doing for the reader.
@@ -754,6 +776,7 @@ export const SelCard = {
       `<span class="tl-selcard__dot" aria-hidden="true"></span>${esc(catLabel(s))}</span>` +
       (path ? `<span class="tl-selcard__path">${esc(path)}</span>` : '') +
       `</div>` +
+      (shownAs ? `<div class="tl-selcard__present" data-as="">${esc(shownAs.line)}</div>` : '') +
       (present ? `<div class="tl-selcard__present">${esc(present)}</div>` : '');
 
     // some notes are written to follow a name ("went deaf in the middle of it…"); on the card they stand alone
@@ -1137,6 +1160,23 @@ export const SelCard = {
    * coordinate is not a name, so it lives here with the other measurements
    * rather than in the title.
    */
+  /**
+   * The map label the reader clicked, when it resolved to a record of another
+   * name — "Rome" at 323 BCE is the Roman Republic, "Sweden" at 1715 the
+   * Swedish Empire. Null when the names agree (case, accents and dashes aside)
+   * or the selection did not come from a map label.
+   */
+  shownAs(s: Subject): { label: string; line: string } | null {
+    const label = this.point?.label;
+    if (!label || s.type !== 'polity' || s.minimal) return null;
+    const k = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (!k(label) || k(label) === k(s.name)) return null;
+    const the = /\b(empire|kingdom|republic|dynasty|caliphate|sultanate|khanate|khaganate|commonwealth|union|confederacy|horde|emirate|shogunate|states|civilization|culture|peoples|nations|regency|viceroyalty|monarchy)\b/i.test(s.name)
+      && !/^the\b/i.test(s.name) ? 'the ' : '';
+    const when = s.end > s.start ? `${fmtY(s.start)}–${fmtY(s.end)}` : fmtY(s.start);
+    return { label, line: `as ${the}${s.name}, ${when}` };
+  },
+
   presence(s: Subject): string | null {
     if (s.minimal) {
       const p = this.point ?? s.place;
@@ -1337,6 +1377,23 @@ export const SelCard = {
     // were looking at the search box. So the anchor is dropped on the floor
     // here rather than never resolved, which keeps `this.anchor` truthful for
     // everything else that reads it.
+    // HELD ACROSS A VIEW SWITCH: the same spot, pulled inside the window, unless
+    // it would now cover the very thing it names — then it places afresh below.
+    const hold = this.held && this.held.id === SelStore.id ? this.held : null;
+    if (hold) {
+      let hh = h;
+      if (hh > yMax - yMin) { hh = Math.max(this.keepH(), yMax - yMin); el.style.maxHeight = hh + 'px'; }
+      const hx = clampN(hold.x, minX, maxX);
+      const hy = clampN(hold.y, yMin, Math.max(yMin, yMax - hh));
+      if (!this.anchor || !overlaps(hx, hy, w, hh, this.anchor)) {
+        el.style.left = Math.round(hx) + 'px';
+        el.style.top = Math.round(hy) + 'px';
+        this.last = { x: hx, y: hy, id: hold.id };
+        return;
+      }
+      this.held = null;
+      el.style.maxHeight = '';
+    }
     const a = this.parked ? null : this.anchor;
     let x: number, y: number, side = '';
 
@@ -1469,6 +1526,7 @@ export const SelCard = {
     y = clampN(y, yMin, Math.max(yMin, yMax - h));
     el.style.left = Math.round(x) + 'px';
     el.style.top = Math.round(y) + 'px';
+    if (SelStore.id) this.last = { x, y, id: SelStore.id };
     // THE CARD SLIDES OUT OF THE THING IT NAMES. Written only when it changes,
     // because animation-name is what the keyframe hangs off and rewriting it
     // would replay the entry on every resize and every re-anchor.
