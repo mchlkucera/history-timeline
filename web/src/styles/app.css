@@ -43,8 +43,8 @@
    padding change, no size change, no reflow — pointing at a row must never move
    anything, here or on the canvas beside it.                                  */
 
-.tl-app { --tl-layers-w: 280px; }
-@media (max-width: 1180px) { .tl-app { --tl-layers-w: 232px; } }
+.tl-app { --tl-layers-w: 200px; }   /* SPEC-2 E: the gutter is an outline, ≤200px */
+@media (max-width: 1180px) { .tl-app { --tl-layers-w: 184px; } }
 
 /* One surface: the panel is a flex ITEM of the view, so .tl-view's scroller is
    the only scroller either side has. Neither can move without the other. */
@@ -109,6 +109,32 @@
 .tl-lrow--layer.tl-lrow--in { box-shadow: inset 0 -1px 0 var(--tl-rule-soft), inset 10px 0 0 -9px var(--tl-rule); }
 .tl-lrow--in { padding-left: 18px; box-shadow: inset 10px 0 0 -9px var(--tl-rule); }
 .tl-lrow.is-dragging { background: var(--tl-accent-soft); box-shadow: inset 0 0 0 1px var(--tl-accent-line) !important; }
+/* ── SPEC-2 E · TWO LEVELS: GROUP, THEN LANE ("Make the vertical hierarchy
+   simple, and grouping clear"). layerpanel.ts bundle() reads the groups off
+   the board: a group's first lane carries the group's name on its own line
+   (13/600, ink, one dot); every lane in a group reads only its own part at
+   12/500 in ink-3, indented 12px, with no dot. Two lanes of one group are
+   parted by air, not a rule — the only line is the one between groups. */
+.tl-lrow--b { padding-left: calc(var(--tl-space-2) + 12px); }
+.tl-lrow--b .tl-ldot { display: none; }
+.tl-lrow--b .tl-lname { font: 500 12px/20px var(--tl-font-ui); color: var(--tl-ink-3); }
+.tl-lrow--b:hover .tl-lname { color: var(--tl-ink); }
+.tl-lrow--layer.is-cont { box-shadow: none; }
+.tl-lrow--solo .tl-lname { font: 600 13px/20px var(--tl-font-ui); color: var(--tl-ink); }
+.tl-lgrp {
+  position: absolute; left: var(--tl-space-2); right: var(--tl-space-3); top: var(--gtop, 3px);
+  display: flex; align-items: center; gap: 7px; height: 18px;
+  font: 600 13px/18px var(--tl-font-ui); color: var(--tl-ink);
+  white-space: nowrap; overflow: hidden; pointer-events: none;
+}
+.tl-lgrp__dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tl-ink-3); }
+.tl-lgrp__n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* where the selection is: a small accent tick after the group's name */
+.tl-lrow.is-selgrp .tl-lgrp::after,
+.tl-lrow--solo.is-selgrp .tl-lname::after {
+  content: ""; display: inline-block; flex: none; width: 5px; height: 5px; margin-left: 6px;
+  border-radius: 50%; background: var(--tl-accent); vertical-align: middle;
+}
 /* ── "WHICH ONE IS LITERATURE?" ───────────────────────────────────────────────
    A lane row taken from the search either arrived just now (added) or was
    already here (located), and in both cases the reader's eyes are on the field
@@ -117,15 +143,17 @@
    nothing. It is a POINTER, not a state — the accent means "where you are", and
    for these two seconds this is exactly where you are. Lab.tsx scrolls it into
    view first and removes the class when the animation is done. */
+/* SOFTER (SPEC-2, 10. 12. 2026): the critic saw "a strong pink flash fills
+   the label column" after a landing. Now a neutral wash, no ring, that eases
+   away — enough to find the row, not an alarm. */
 @keyframes tl-found {
-  0%   { background: var(--tl-accent-soft); box-shadow: inset 0 0 0 1px var(--tl-accent-line); }
-  70%  { background: var(--tl-accent-soft); box-shadow: inset 0 0 0 1px var(--tl-accent-line); }
-  100% { background: transparent; box-shadow: inset 0 -1px 0 var(--tl-rule-soft); }
+  0%, 55% { background-color: var(--tl-hover); }
+  100%    { background-color: transparent; }
 }
 .tl-lrow.is-found { animation: tl-found 1.6s var(--tl-ease) forwards; }
 @media (prefers-reduced-motion: reduce) {
   /* the flash is information, so it stays — it just does not fade */
-  .tl-lrow.is-found { animation: none; background: var(--tl-accent-soft); box-shadow: inset 0 0 0 1px var(--tl-accent-line); }
+  .tl-lrow.is-found { animation: none; background-color: var(--tl-hover); }
 }
 .tl-lrow.is-thin { line-height: 18px; }
 
@@ -158,37 +186,24 @@
 }
 .tl-lchev:hover { color: var(--tl-ink); }
 
-/* The detail dial, worded. Quiet until pointed at — by opacity, never layout. */
-.tl-ldetail {
-  appearance: none;
-  flex: none;
-  font-family: var(--tl-font-ui);
-  font-size: var(--tl-text-2xs);
-  color: var(--tl-ink-3);
-  background: none;
-  border: var(--tl-border) solid transparent;
-  border-radius: var(--tl-radius-xs);
-  padding: 0 var(--tl-space-2);
-  height: 17px;
-  cursor: pointer;
-  opacity: 0;
-}
-.tl-lrow:hover .tl-ldetail, .tl-ldetail:focus-visible { opacity: 1; }
-.tl-ldetail:hover, .tl-ldetail.is-open {
-  opacity: 1;
-  border-color: var(--tl-rule-strong);
-  background: var(--tl-surface-2);
-  color: var(--tl-ink-2);
-}
-.tl-lx {
-  appearance: none; border: 0; background: none; padding: 0;
-  flex: none; width: 15px; height: 20px;
+/* THE LANE'S CONTROLS ARE QUIET ICONS (SPEC-2, 10. 12. 2026: the boxed
+   "detail" chip was "horrible design"). 24px, no border and no fill at rest,
+   shown on the row's hover or focus — by opacity, never layout; surface-2
+   under the pointer. The words are in their names and tooltips. */
+.tl-licon {
+  appearance: none; flex: none;
+  display: inline-grid; place-items: center;
+  width: 24px; height: 20px; padding: 0;
+  border: 0; border-radius: 6px; background: none;
   color: var(--tl-ink-3); cursor: pointer;
-  font-size: 14px; line-height: 18px; text-align: center;
   opacity: 0;
+  transition: opacity .12s var(--tl-ease), background-color .12s var(--tl-ease);
 }
-.tl-lrow:hover .tl-lx, .tl-lx:focus-visible { opacity: 1; }
-.tl-lx:hover { color: var(--tl-accent); }
+.tl-licon svg { display: block; }
+.tl-ldetail { margin-right: -10px; }
+.tl-lrow:hover .tl-licon, .tl-lrow:focus-within .tl-licon { opacity: 1; }
+.tl-licon:hover, .tl-licon:focus-visible, .tl-ldetail.is-open { opacity: 1; background: var(--tl-surface-2); color: var(--tl-ink); }
+@media (prefers-reduced-motion: reduce) { .tl-licon { transition: none; } }
 
 /* ── A FOLDED GROUP IS ONE ROW, AND THE WHOLE ROW OPENS IT ────────────────────
    Regions, then themes: Culture and Ideas start folded. The canvas reads the
@@ -278,36 +293,35 @@
 .tl-lrow--temp {
   background: repeating-linear-gradient(135deg, transparent 0 7px, var(--tl-hover) 7px 8px);
 }
-.tl-lrow--temp .tl-lname { font-style: italic; color: var(--tl-ink-2); }
+.tl-lrow--temp { flex-wrap: wrap; column-gap: 6px; row-gap: 0; align-content: flex-start; }
+.tl-lrow--temp .tl-lname { flex: 0 1 auto; max-width: calc(100% - 20px); }
+.tl-ltempbar { flex: 1 0 auto; display: flex; align-items: center; gap: 6px; height: 20px; }
+.tl-lfor { flex: 1 0 auto; font: 400 12px/20px var(--tl-font-ui); color: var(--tl-ink-3); white-space: nowrap; }
 /* …AND ITS "HERE IT IS" FLASH IS NEUTRAL. The found flash is the accent, and
    the accent is minium red: on a lane that is only here for now, a red wash in
    a red frame read as an error (review round 2, #8). Provisional, not wrong:
    an ink wash and a strong rule, under the hatch rather than instead of it
    (background-color only, so the stripes stay). */
 @keyframes tl-found-temp {
-  0%, 70% { background-color: var(--tl-press); box-shadow: inset 0 0 0 1px var(--tl-rule-strong); }
-  100%    { background-color: transparent; box-shadow: inset 0 -1px 0 var(--tl-rule-soft); }
+  0%, 55% { background-color: var(--tl-hover); }
+  100%    { background-color: transparent; }
 }
 .tl-lrow--temp.is-found { animation-name: tl-found-temp; }
 @media (prefers-reduced-motion: reduce) {
   .tl-lrow--temp.is-found {
-    background: repeating-linear-gradient(135deg, transparent 0 7px, var(--tl-hover) 7px 8px) var(--tl-press);
-    box-shadow: inset 0 0 0 1px var(--tl-rule-strong);
+    background: repeating-linear-gradient(135deg, transparent 0 7px, var(--tl-hover) 7px 8px) var(--tl-hover);
   }
 }
 .tl-ltemp {
   appearance: none; flex: none;
-  font: var(--tl-w-medium, 500) var(--tl-text-2xs)/1 var(--tl-font-ui);
-  color: var(--tl-ink);
-  background: var(--tl-surface);
-  border: var(--tl-border) solid var(--tl-rule-strong);
-  border-radius: var(--tl-radius-xs);
-  height: 18px; margin-top: 1px; padding: 0 6px;
+  font: 500 12px/20px var(--tl-font-ui);
+  color: var(--tl-ink-2);
+  background: none; border: 0; border-radius: 6px;
+  height: 20px; padding: 0 6px; margin-right: -8px;
   cursor: pointer;
 }
-.tl-ltemp:hover { background: var(--tl-hover); }
-.tl-ltemp--x { padding: 0 5px; color: var(--tl-ink-2); }
-.tl-ltemp--x:hover { color: var(--tl-accent); }
+.tl-ltemp:hover, .tl-ltemp:focus-visible { background: var(--tl-surface-2); color: var(--tl-ink); }
+.tl-lrow--temp .tl-licon { opacity: 1; }   /* its answers stay in view */
 
 /* ── THE BAR. Two verbs and a count — the whole chrome budget of this
    instrument, and the ONE place in the panel that is allowed to look like a
@@ -1863,8 +1877,8 @@ body.tl-dragging { cursor: grabbing; }
    the row reading as a name rather than as a toolbar. This is the general shape
    of the answer wherever hover carried information: on touch, show it. */
 @media (hover: none) {
-  .tl-ldetail, .tl-lx { opacity: .65; }
-  .tl-ldetail:active, .tl-lx:active { opacity: 1; }
+  .tl-licon { opacity: .55; }
+  .tl-licon:active { opacity: 1; }
 }
 
 /* ── 7. WHAT A FINGER CAN HIT IN THE PANEL ────────────────────────────────────
@@ -1876,9 +1890,8 @@ body.tl-dragging { cursor: grabbing; }
    which is the part of the target a thumb actually misses. The remaining
    shortfall in height is real, is reported upward, and is not solvable here. */
 @media (pointer: coarse) {
-  .tl-lx   { width: 26px; }
+  .tl-licon { width: 28px; }
   .tl-lchev { width: 22px; }
-  .tl-ldetail { padding: 0 var(--tl-space-3); }
 }
 
 /* ── 7b. THE PANEL CHEVRON IS A THUMB TARGET ──────────────────────────────────

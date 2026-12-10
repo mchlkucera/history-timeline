@@ -111,6 +111,9 @@ interface LaneLayout {
   pockets: LPocket[];
   // §6 round 2: the blocks standing on a header row of their own (see _hd)
   heads: LSpread[];
+  // SPEC-2 E: first lane of a region group (it carries the group's name), and
+  // a lane whose NEXT lane is in the same group (no rule between the two)
+  gFirst: boolean; gCont: boolean;
 }
 /** A pocket as the panel and the painter see it: drawn height `h`, target `hT`. */
 export interface LPocket {
@@ -369,7 +372,24 @@ const HIT_FLOOR = 0.34;     // below this a row is drawn but NOT hoverable (see 
    the one exception and it is not decoration: it is the height a panel row needs
    to hold a name and an eye, which is what makes "hide this layer" reversible,
    so it is a FLOOR in real pixels and does not move with the zoom. */
-const HEAD_PAD = 8;         // pad above the first row of a band that has content, at air 1
+const HEAD_PAD = 6;         // pad above the first row of a band that has content, at air 1
+// SPEC-2 E · TWO LEVELS. The first lane of a group ("Europe") carries the
+// group's name at its first row of marks, and the lane's own name ("Essentials")
+// on the line under it — both in the gutter (layerpanel.ts bundle()), so the
+// band spends no height on the group at all.
+/** "Europe · States & empires" → group "Europe", lane "States & empires". The
+ *  region is never repeated in a lane label, and the lanes read in parallel
+ *  across regions (Asia's "Dynasties" is its states & empires). A name with no
+ *  region ("Deep time") is a group of its own. Display only — the ids, the
+ *  catalogue and the card's place path are untouched. */
+export function laneParts(name: string): { group: string | null; lane: string } {
+  const i = name.indexOf(' · ');
+  if (i < 0) return { group: null, lane: name };
+  let g = name.slice(0, i), l = name.slice(i + 3);
+  if (g === 'MidEast & Africa') g = 'Middle East & Africa';
+  if (l === 'Dynasties') l = 'States & empires';
+  return { group: g, lane: l };
+}
 const MIN_LANE_H = 22;      // …and the floor for a band that is empty or hidden — NOT scaled
 const GRP_H = 16;           // a group's rule strip in the plot, at air 1
 const FOLD_H = 24;          // a FOLDED group: one row reading its contents — NOT scaled
@@ -388,7 +408,7 @@ const GAP_H = 6;            // spreads ↔ events separation, at air 1, faded in
    the label line, four for the air around it. Both splits are exact at air 1
    pitch 1, so the reference rung is untouched. */
 const ROW_AIR = 4;          // of SP_PITCH's 24, the part that is whitespace
-const EV_AIR = 4;           // …and of EV_PITCH's 17
+const EV_AIR = 4;           // …and of EV_PITCH's 16
 // The tick-label strip. It used to run along the BOTTOM of the canvas, under the plot,
 // with the set-year pill sliding about inside the lanes above it. His words: "Lets
 // remove the in-canvas orange date shower (which is sliding) altogether… Lets move the
@@ -585,6 +605,7 @@ const ND_LVL = 2;
 // sizes are constants, so there is no ratio and no floor left to keep.
 /** A bar under this drawn height names itself at 12/600 rather than 13/600. */
 const BAR_TALL = 15;
+const INSIDE_MIN_H = 11;
 /** THE THUMBNAIL SLOT (next round: a flag, an emblem or a portrait at the bar's
  *  left, before its name). An 18px square, radius 3, then 6px of air — only on
  *  a bar at least THUMB_MIN_H tall, and only when the mark HAS a thumbnail, so
@@ -872,7 +893,7 @@ export const TL = {
   // SPREAD_CAP / EVENT_CAP are gone with the density policy they were: a lane's
   // ceiling is what its detail dial asked for, and only the global height budget
   // can lower it. See `asks` in layout().
-  SP_PITCH: 24, EV_PITCH: 17,
+  SP_PITCH: 24, EV_PITCH: 16,           // SPEC-2 E: 12px event names + 4 of air
   // Lanes the reader has opened past their row cap by pressing "+N more".
   // Pressing it used to zoom one level of detail in, which could RAISE the
   // number it had just named: more items pass the LOD threshold while the rows
@@ -903,6 +924,20 @@ export const TL = {
     if (was && was !== this.pocket) this.pocketFolded(was);
     this._pkReveal = this.pocket;
     this.ease(); this.paint();
+  },
+  /** SPEC-2 F · LAND AN ENTITY WITH ITS CONTENTS OPEN — search's "with his
+   *  life, on its own row". Today's landing (home lane, selected, card open),
+   *  and the block's pocket opens the moment the block is drawn (a temporary
+   *  lane may still be arriving; it waits up to 4 s). Returns false, and lands
+   *  plainly, when the thing has no contents. */
+  _pkWant: null as null | { id: string; at: number },
+  landWithPocket(id: string): boolean {
+    const w = SelCard.wiring;
+    if (!kidsOf(id)) { if (w) w.showOnTimeline(id); return false; }
+    this._pkWant = { id, at: performance.now() };
+    if (w) w.showOnTimeline(id);
+    this.paint();
+    return true;
   },
   /** Header rows in lane `lane`, ascending by permanent row. */
   splitsIn(lane: string) {
@@ -1625,7 +1660,8 @@ export const TL = {
    *  STEPS. sqrt(1) === 1, so the reference rung is untouched. */
   spOf(p: number) { return (this.SP_PITCH - ROW_AIR) * p + ROW_AIR * Math.sqrt(p); },
   /** An event row's pitch, split the same way. */
-  epOf(p: number) { return (this.EV_PITCH - EV_AIR) * p + EV_AIR * Math.sqrt(p); },
+  // never under 14: event names are a constant 12px now, at every rung
+  epOf(p: number) { return Math.max(14, (this.EV_PITCH - EV_AIR) * p + EV_AIR * Math.sqrt(p)); },
   /* ── WHERE THE GLOBAL HEIGHT BUDGET USED TO BE, AND WHY IT IS GONE ────────
      There was a `budgetOf(air)` here and a pair of trim maps under it. The plot
      was held to a stage-height budget: every frame, the lane with the most rows
@@ -1980,7 +2016,7 @@ export const TL = {
         isRegion: def.isRegion, era, eraRow: -1, eraOut: [],
         top: 0, h: 0, evTop: 0,
         rowY: [], rowH: [], rowG: gRaw, evY: [], evH: [], evG: evRaw,
-        headH: 0, gapH: 0, dying, pockets: [], heads: [],
+        headH: 0, gapH: 0, dying, pockets: [], heads: [], gFirst: false, gCont: false,
       };
       drafts.push({
         L, vis, gRaw, spare, evRaw, evSpare, gS: [], gE: [], cumS: 0, cumE: 0, hT: 0,
@@ -2006,6 +2042,17 @@ export const TL = {
     //
     // A band's header height, as a continuous function of how much content it
     // holds. See the note on HEAD_PAD / MIN_LANE_H above the constants.
+    // the groups, read off the board's order: consecutive top-level lanes that
+    // share a region prefix are one group (no nesting in the data model)
+    for (let i = 0; i < drafts.length; i++) {
+      const L = drafts[i].L;
+      if (L.isGroupHead || L.grp || L.dying || L.temp) continue;   // a lane for now stands alone
+      const g = laneParts(L.label).group;
+      const prev = i > 0 ? drafts[i - 1].L : null, next = i + 1 < drafts.length ? drafts[i + 1].L : null;
+      const same = (o: LaneLayout | null) => !!o && !o.isGroupHead && !o.grp && !o.dying && !o.temp && g !== null && laneParts(o.label).group === g;
+      L.gFirst = g !== null && !same(prev);
+      L.gCont = same(next);
+    }
     const headTarget = (L: LaneLayout, cum: number) =>
       L.dying ? 0
         : L.isGroupHead ? (L.fold ? FOLD_H : GRP)    // a folded group is one ~24px row
@@ -3228,16 +3275,31 @@ export const TL = {
       // on its own, and not fine now that the SAME rule is continued through the
       // layer panel by CSS (app.css, .tl-lrow). Both have to land on the band's
       // last pixel row or the seam grows a two-pixel smudge.
-      ctx.strokeStyle = T.line; ctx.globalAlpha = .8; ctx.beginPath();
-      ctx.moveTo(0, Math.round(L.top + L.h) - .5); ctx.lineTo(cw, Math.round(L.top + L.h) - .5);
-      ctx.stroke(); ctx.globalAlpha = 1;
+      // SPEC-2 E: the only line on the board is the one BETWEEN GROUPS — two
+      // lanes of one group are parted by their own air, not by a rule
+      if (!L.gCont) {
+        ctx.strokeStyle = T.line; ctx.globalAlpha = .8; ctx.beginPath();
+        ctx.moveTo(0, Math.round(L.top + L.h) - .5); ctx.lineTo(cw, Math.round(L.top + L.h) - .5);
+        ctx.stroke(); ctx.globalAlpha = 1;
+      }
       if (solo && hs > 0.02) {
         const g2 = clamp(L.headH / MIN_LANE_H, 0, 1);
         ctx.globalAlpha = hs;
         ctx.fillStyle = L.si === null ? T.ink2 : T.s[L.si];
-        ctx.beginPath(); ctx.arc(10, L.top + 13 * g2, 4 * g2, 0, 7); ctx.fill();
-        ctx.fillStyle = T.ink2; ctx.font = fontUI(11, 600); ctx.textAlign = 'left';
-        ctx.fillText(L.label, 20, L.top + 17 * g2);
+        // one dot per GROUP, none per lane
+        if (!laneParts(L.label).group || L.gFirst || L.temp) { ctx.beginPath(); ctx.arc(10, L.top + 13 * g2, 4 * g2, 0, 7); ctx.fill(); }
+        // the phone's tags: the group in 600 ink, the lane after it in ink-3 —
+        // the region is said once per group, not on every lane
+        const pp = L.temp ? { group: null, lane: L.label } : laneParts(L.label);
+        let tx = 20;
+        ctx.textAlign = 'left';
+        if (!pp.group || L.gFirst) {
+          ctx.fillStyle = T.ink; ctx.font = fontUI(11, 600);
+          const gname = pp.group || pp.lane;
+          ctx.fillText(gname, tx, L.top + 17 * g2);
+          tx += ctx.measureText(gname).width + 6;
+        }
+        if (pp.group) { ctx.fillStyle = T.ink3; ctx.font = fontUI(11, 500); ctx.fillText(pp.lane, tx, L.top + 17 * g2); }
         ctx.globalAlpha = 1;
       }
       if (L.layerId && !L.dying && !Layers.visible(L.layerId) && hs > 0.5) {
@@ -3309,7 +3371,9 @@ export const TL = {
           const bh = (TIER_H[s.it.lvl] || 12) * pD;      // the settled height, so the size never flickers
           return {
             a: s.x0, b: s.x1 + (ci === 2 ? CHEV_W : 0), rx: s.x1 + 7 + (ci === 2 ? CHEV_W : 0), lx: s.x0 - 9,
-            ix: vx0 + 6 + thumbRoom(bh, s.it.id), iw: (s.x1 - vx0) - 12 - thumbRoom(bh, s.it.id) - (ci === 1 ? CHEV_W : 0),
+            ix: vx0 + 6 + thumbRoom(bh, s.it.id),
+            // a bar under INSIDE_MIN_H cannot hold 12px type: its name goes beside it
+            iw: bh < INSIDE_MIN_H ? 0 : (s.x1 - vx0) - 12 - thumbRoom(bh, s.it.id) - (ci === 1 ? CHEV_W : 0),
             lvl: s.it.lvl, name: s.it.name,
             ...(bh < BAR_TALL ? { fi: this._fInS, fo: this._fOutS } : {}),
           };
@@ -3709,7 +3773,17 @@ export const TL = {
     // then stops. this.render(), never this.paint(): the vertical projection has its
     // own layout and must not be dragged through 60 repaints for a band it does not
     // draw. A canvas with no width paints nothing, so a hidden tab parks the loop.
-    if (lay.anim) { if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = 0; this.render(); }); }
+    // a landing waiting to open its pocket (landWithPocket) keeps the frames coming
+    let want = false;
+    const pw = this._pkWant;
+    if (pw) {
+      if (performance.now() - pw.at > 4000) this._pkWant = null;
+      else if (this.markBox(pw.id)) {
+        this._pkWant = null;
+        if (this.pocket !== pw.id) requestAnimationFrame(() => { if (this.pocket !== pw.id) this.togglePocket(pw.id); });
+      } else want = true;
+    }
+    if (lay.anim || want) { if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = 0; this.render(); }); }
     else if (this._raf) { cancelAnimationFrame(this._raf); this._raf = 0; }
   },
 

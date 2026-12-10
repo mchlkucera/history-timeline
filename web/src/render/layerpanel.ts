@@ -88,7 +88,7 @@ import {
   type Detail, type GNode, type LayerDef,
 } from './layers';
 import { SelCard } from './selcard';
-import { TL } from './timeline';
+import { TL, laneParts } from './timeline';
 
 const el2 = (t: string, c?: string, h?: string) => el(t, c, h);
 const el = (t: string, c?: string, h?: string) => {
@@ -179,7 +179,7 @@ export const LayerPanel = {
         b.append(el('span', 'tl-lbtn__plus', verb), el('span', 'tl-lbtn__w', word));
         return b;
       };
-      const add = this.addBtn = mk('+', 'Add layer');
+      const add = this.addBtn = mk('+', 'Add lane');
       add.dataset.lbar = 'add';
       add.addEventListener('click', () => openLibrary(add));
       /* "+ GROUP IS HIDDEN, NOT GONE. "Also hide the + Group button for now" —
@@ -337,8 +337,9 @@ export const LayerPanel = {
       const nm = el('div', 'tl-lname tl-lname--group'); nm.textContent = g.name; nm.dataset.a = 'gdrag';
       if (isFold) gh.title = `${g.name}: ${folded.map(shortName).join(' · ')} — click to open`;
       const ct = el('div', 'tl-lcnt'); ct.textContent = String(g.kids.length);
-      const x = el('button', 'tl-lx', '×') as HTMLButtonElement;
+      const x = el('button', 'tl-lx tl-licon') as HTMLButtonElement;
       x.type = 'button'; x.dataset.a = 'ungroup'; x.title = 'Ungroup — the layers stay, the group goes';
+      x.innerHTML = ICON_X; x.setAttribute('aria-label', 'Ungroup ' + g.name);
       gh.append(chev, nm, ct, x);
       host.append(gh);
       this.rows.push({ el: gh, key: 'g:' + g.id, type: 'group', g });
@@ -381,8 +382,48 @@ export const LayerPanel = {
       add.title = left
         ? `Add one of ${left} more layers from the library`
         : 'Every layer in the library is already on the board — remove one and it comes back here';
+      // SPEC-2 E: one quiet "+ Add lane"; the count lives in its tooltip
+      add.title += ` · ${Layers.ids().length} lanes on the board`;
     }
+    const cntEl = document.getElementById('layerCount'); if (cntEl) cntEl.hidden = true;
+    this.bundle();
     if (this._lay) this.place(this._lay);
+  },
+
+  /* SPEC-2 E · TWO LEVELS, READ OFF THE BOARD. The owner: "Make the vertical
+     hierarchy simple, and grouping clear". Consecutive top-level lanes that
+     share a region ("Europe · Essentials", "Europe · States & empires") are one
+     GROUP: the first carries the group's name (13/600, ink, its dot) on a line
+     of its own, and every lane reads only its own part (12/500, ink-3,
+     indented) — the region is said once. Only the last lane of a group keeps
+     the rule under it; the canvas leaves the group line its room (GRP_LINE). */
+  bundle() {
+    const rows = this.rows.filter(r => r.type === 'layer' && !r.el.classList.contains('tl-lrow--in'));
+    let prev: string | null | undefined;
+    rows.forEach((r, i) => {
+      const d = layerDef(r.key); if (!d) return;
+      // a lane for now stands alone, so it keeps its whole name ("Europe · Science")
+      const p = r.el.classList.contains('tl-lrow--temp') ? { group: null, lane: d.name } : laneParts(d.name);
+      const nm = r.el.querySelector('.tl-lname') as HTMLElement | null;
+      const first = p.group === null || p.group !== prev;
+      const nx = rows[i + 1] && !rows[i + 1].el.classList.contains('tl-lrow--temp') ? layerDef(rows[i + 1].key) : null;
+      const cont = p.group !== null && !!nx && laneParts(nx.name).group === p.group;
+      r.el.classList.toggle('tl-lrow--b', p.group !== null);
+      r.el.classList.toggle('is-first', p.group !== null && first);
+      r.el.classList.toggle('is-cont', cont);
+      r.el.classList.toggle('tl-lrow--solo', p.group === null);
+      if (nm) nm.textContent = p.lane;
+      r.el.querySelector('.tl-lgrp')?.remove();
+      if (p.group !== null && first) {
+        const g = el('div', 'tl-lgrp');
+        const dot = r.el.querySelector('.tl-ldot') as HTMLElement | null;
+        const gd = el('span', 'tl-lgrp__dot'); if (dot) gd.style.background = dot.style.background;
+        g.append(gd, el('span', 'tl-lgrp__n', p.group));
+        r.el.prepend(g);
+        r.el.dataset.grp = p.group;
+      } else delete r.el.dataset.grp;
+      prev = p.group;
+    });
   },
 
   pushLayer(id: string, indent: boolean) {
@@ -394,24 +435,36 @@ export const LayerPanel = {
     dot.style.background = d.si === null ? 'var(--tl-ink-3)' : `var(--s${d.si + 1})`;
     const nm = el('div', 'tl-lname'); nm.textContent = d.name; nm.dataset.a = 'drag';
     nm.title = d.name + ' — drag to reorder';
-    const lv = el('button', 'tl-ldetail') as HTMLButtonElement;
+    /* QUIET ICON BUTTONS, NOT BOXED WORDS. The owner (10. 12. 2026) on the
+       lane row's boxed "detail" chip and its ×: "these are horrible design".
+       The two controls are 24px icons with no border and no fill at rest,
+       shown on the row's hover or focus (on touch: always, at reduced weight),
+       and the words live in their names and tooltips. */
+    const lv = el('button', 'tl-ldetail tl-licon') as HTMLButtonElement;
     lv.type = 'button'; lv.dataset.a = 'detail';
-    // IN WORDS, NOT A SETTING'S VALUE. A bare mono "normal" appearing on hover
-    // read as a status code; "detail" says what the button is about.
-    lv.textContent = DIAL_WORDS[Layers.detail(id)];
-    lv.title = `How much of this layer to show (now: ${DETAIL_WORDS[Layers.detail(id)]}) — click to choose`;
-    const x = el('button', 'tl-lx', '×') as HTMLButtonElement;
+    lv.innerHTML = ICON_DETAIL;
+    lv.title = `How much of this lane to show (now: ${DETAIL_WORDS[Layers.detail(id)]}) — click to choose`;
+    lv.setAttribute('aria-label', `${DIAL_WORDS[Layers.detail(id)]} — ${d.name}`);
+    const x = el('button', 'tl-lx tl-licon') as HTMLButtonElement;
     x.type = 'button'; x.dataset.a = 'remove'; x.title = 'Remove — it goes back to the library';
+    x.innerHTML = ICON_X; x.setAttribute('aria-label', 'Remove ' + d.name);
     if (Layers.tempOf(id)) {
-      // A TEMPORARY LANE answers with Keep and ✕, on the name's own line.
+      /* A TEMPORARY LANE CARRIES ITS OWN MESSAGE. The landing toast that used
+         to say "Opened Music for now" is gone, so the row says it, on one line
+         and in full view from the moment of the landing: "Music · for now",
+         then a quiet Keep and a ✕. */
       r.classList.add('tl-lrow--temp');
       nm.title = d.name + ' — opened for now. Keep it, or ✕ to let it go';
+      const fn = el('span', 'tl-lfor', '· for now');
       const keep = el('button', 'tl-ltemp', 'Keep') as HTMLButtonElement;
       keep.type = 'button'; keep.dataset.a = 'keep'; keep.title = 'Keep this lane on your board';
-      const no = el('button', 'tl-ltemp tl-ltemp--x', '✕') as HTMLButtonElement;
+      const no = el('button', 'tl-ltemp--x tl-licon') as HTMLButtonElement;
       no.type = 'button'; no.dataset.a = 'dismiss'; no.title = 'Dismiss — the board goes back to what it was';
+      no.innerHTML = ICON_X;
       no.setAttribute('aria-label', 'Dismiss ' + d.name);
-      r.append(dot, nm, keep, no);
+      // the three travel together: when the name is long they wrap as one line
+      const bar = el('span', 'tl-ltempbar'); bar.append(fn, keep, no);
+      r.append(dot, nm, bar);
     } else r.append(dot, nm, lv, x);
     host.append(r);
     this.rows.push({ el: r, key: id, type: 'layer' });
@@ -438,11 +491,36 @@ export const LayerPanel = {
       // the label line sits where the lane's FIRST row of marks sits, so the row
       // reads as that band's name rather than as a floating caption
       const pad = r.type !== 'layer' ? 0 : clamp(L.headH - 3, 0, Math.max(0, h - 20));
-      r.el.style.paddingTop = pad + 'px';
+      // a group's first lane: the GROUP's name sits at the first row of marks,
+      // the lane's own name on the line under it (SPEC-2 E)
+      if (r.el.dataset.grp) { r.el.style.setProperty('--gtop', pad + 'px'); r.el.style.paddingTop = (pad + 17) + 'px'; }
+      else r.el.style.paddingTop = pad + 'px';
       r.el.classList.toggle('is-thin', h < 26);
     }
     this.placePocket(lay, byKey);
     this.placeThemes(lay);
+    this.placeSel(lay);
+  },
+
+  /** SPEC-2 E: the selected thing's GROUP header carries a small cue, so the
+   *  reader knows where on the board they are. */
+  _selG: '' as string,
+  placeSel(lay: any) {
+    const id = SelStore.id;
+    let at = '';
+    if (id) for (const L of lay.lanes) {
+      if (L.isGroupHead || L.dying) continue;
+      if (L.spreads.some((v: any) => v.it.id === id) || L.events.some((e: any) => e.id === id)) { at = L.key; break; }
+    }
+    let g = '';
+    if (at) {
+      const i = this.rows.findIndex(r => r.key === at);
+      for (let j = i; j >= 0; j--) { const ds = this.rows[j].el.dataset.grp; if (ds) { g = this.rows[j].key; break; } if (!this.rows[j].el.classList.contains('tl-lrow--b')) break; }
+      if (!g && i >= 0 && !this.rows[i].el.classList.contains('tl-lrow--b')) g = at;
+    }
+    if (g === this._selG) return;
+    this._selG = g;
+    for (const r of this.rows) r.el.classList.toggle('is-selgrp', r.key === g);
   },
 
   /** Which groups have their row under the fold (the bar's top edge), from the
@@ -467,14 +545,14 @@ export const LayerPanel = {
     const th = this._themes; if (!th) return;
     const below = this.groupsBelow(lay);
     const names = below.map(b => b.g.name);
-    const key = names.join(' · ');
+    const key = names.join(', ');
     if (key === this._themesKey) return;            // nothing to write this frame
     this._themesKey = key;
     th.hidden = !names.length;
     if (!names.length) return;
     th.textContent = '';
-    // sentence case, the names first: "Culture · Ideas below ↓"
-    th.append(el('span', 'tl-lthemes__n', key), el('span', 'tl-lthemes__k', 'below'), el('span', 'tl-lthemes__a', '↓'));
+    // SPEC-2 E: the groups under the fold, named — "Culture, Ideas ↓"
+    th.append(el('span', 'tl-lthemes__n', key), el('span', 'tl-lthemes__a', '↓'));
     th.title = `Scroll down to ${key}`;
     th.setAttribute('aria-label', `Scroll down to ${key}`);
   },
@@ -645,6 +723,10 @@ export const LayerPanel = {
 
 /** The detail dial's own label, said as a phrase. */
 const DIAL_WORDS: readonly string[] = ['less detail', 'detail', 'more detail'];
+const svgI = (d: string) => `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">${d}</svg>`;
+/** three sliders: how much of the lane to show */
+const ICON_DETAIL = svgI('<path d="M3 4.5h10M3 8h10M3 11.5h10"/><circle cx="6" cy="4.5" r="1.6" fill="currentColor" stroke="none"/><circle cx="10.5" cy="8" r="1.6" fill="currentColor" stroke="none"/><circle cx="7.5" cy="11.5" r="1.6" fill="currentColor" stroke="none"/>');
+const ICON_X = svgI('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>');
 
 // ── opening and folding a group ─────────────────────────────────────────────
 /** The selection does not outlive the only lane that was drawing it — the

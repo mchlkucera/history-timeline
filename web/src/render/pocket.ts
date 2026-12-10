@@ -22,9 +22,10 @@
    the height under the block's row and calls paintPocket() in its plot clip.
    ============================================================================= */
 
-import { REL } from './relations';
+import { REL, relIndex } from './relations';
+import { layerDefs } from './layers';
 import { describe, registerSubject } from './subject';
-import { catColor, ellipsize, fontUI, textW, withA, type Tokens } from './shared';
+import { EVENTS, LANES, catColor, ellipsize, evId, fontUI, textW, withA, type Tokens } from './shared';
 import {
   packEventTiers, paintEvLabel, paintEvLink, paintEvTick, evTickH, evNameY,
   type EvPackItem, type EvPackSlot,
@@ -67,7 +68,7 @@ const slug = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^\w]+/g,
  *  pocket that does not hang from its block reads as a bug. A child must also
  *  OVERLAP its block's years; one that runs past an end is clipped there. */
 export function kidsOf(id: string): Kids | null {
-  const sig = CUR.size + '|' + REL.links.length;
+  const sig = CUR.size + '|' + REL.links.length + '|' + EVENTS.length + '|' + relIndex.size;
   if (sig !== _sig) { _sig = sig; MEMO.clear(); }
   if (MEMO.has(id)) return MEMO.get(id)!;
   let out: Kids | null = null;
@@ -95,8 +96,78 @@ export function kidsOf(id: string): Kids | null {
     });
     if (kids.length) out = { kind: e.kind || '', about: e.about || '', kids, groups };
   }
+  if (!out && !e) out = gathered(id);
   MEMO.set(id, out);
   return out;
+}
+
+/* ── THE FALLBACK: WHAT THE OLD QUERY LANE WOULD HAVE GATHERED (SPEC-2 F) ───
+   The owner (10. 12. 2026): "add new lane mozart is shitty - instead it should
+   be something like move to new line". The card no longer offers a lane per
+   thing; the Inside row is the one way to see an item's contents. Curated
+   children (children.json) win whenever they exist. Without them, a block's
+   pocket holds what a lane about it used to hold:
+     · its LIFE — the events of a curated lane that is a study of it (the
+       Mozart lane is band MZ; its label is the last word of his name);
+     · what is RELATED TO or ABOUT it, from the relation index, both ways;
+   inside the block's own years (a pocket hangs under its block), time-ordered,
+   at most POCKET_MAX of them — the most important first when it has to cut —
+   and only when there are at least two (one item is not a set of contents).
+   Memoised with everything else in MEMO; the lane table is built once. */
+const POCKET_MAX = 24;
+let _studyOf: Map<string, string> | null = null;
+let _studySig = -1;
+/** last word of a name, lowercased → the curated lane that studies it */
+function studyLanes(): Map<string, string> {
+  if (_studyOf && _studySig === LANES.length) return _studyOf;
+  _studyOf = new Map(); _studySig = LANES.length;
+  // only a lane that is a STUDY OF A PERSON ("Mozart") — never a theme lane
+  // that happens to share a word with a name ("Technology", "Music")
+  for (const d of layerDefs()) {
+    if (d.kind !== 'person') continue;
+    const L = LANES.find(x => x.key === d.subject); if (!L) continue;
+    _studyOf.set(L.label.trim().toLowerCase(), L.key);
+  }
+  return _studyOf;
+}
+function gathered(id: string): Kids | null {
+  const p = describe(id);
+  if (!p || !(p.end > p.start)) return null;                   // a moment has no inside
+  const a = p.start, b = p.end;
+  const seen = new Set<string>([id]);
+  const life: Kid[] = [], rel: Kid[] = [];
+  const asKid = (kid: string, g: number): Kid | null => {
+    if (seen.has(kid)) return null;
+    const d = describe(kid);
+    if (!d || !d.name || !Number.isFinite(d.start)) return null;
+    if (d.start > b || Math.max(d.start, d.end) < a) return null;
+    seen.add(kid);
+    return { id: kid, name: d.name, start: d.start, end: d.end > d.start ? d.end : null, cat: d.cat || 'power', note: d.note || '', g, lvl: d.lvl || 3 };
+  };
+  const words = p.name.trim().toLowerCase().split(/\s+/);
+  const band = studyLanes().get(words[words.length - 1]) ?? studyLanes().get(p.name.trim().toLowerCase());
+  if (band) for (const ev of EVENTS as any[]) {
+    if (ev[3] !== band) continue;
+    const k = asKid(evId(ev), 0); if (k) life.push(k);
+  }
+  for (const r of relIndex.get(id) || []) {
+    const k = asKid(r.other, 1); if (k) rel.push(k);
+  }
+  let all = [...life, ...rel];
+  if (all.length < 2) return null;
+  if (all.length > POCKET_MAX) {
+    const keep = new Set([...all].sort((x, y) => x.lvl - y.lvl || x.start - y.start).slice(0, POCKET_MAX));
+    all = all.filter(k => keep.has(k));
+  }
+  // groups in first-seen order, re-indexed so g is dense
+  const gs: { n: string; c: number }[] = [];
+  const gi = new Map<number, number>();
+  for (const k of all) {
+    if (!gi.has(k.g)) { gi.set(k.g, gs.length); gs.push({ n: k.g === 0 ? 'events' : 'related', c: 0 }); }
+    k.g = gi.get(k.g)!; gs[k.g].c++;
+  }
+  all.sort((x, y) => x.start - y.start);
+  return { kind: p.type === 'life' ? 'life' : p.type || '', about: p.note || '', kids: all, groups: gs };
 }
 
 /** Make a curated child selectable: the card describes it like any subject. */

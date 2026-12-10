@@ -37,6 +37,7 @@ const NOUNS: Record<string, [string, string]> = {
   travels: ['journey', 'journeys'],
   eras: ['era', 'eras'],
   dynasties: ['dynasty', 'dynasties'],
+  related: ['related', 'related'],
 };
 function counted(n: string, c: number): string {
   const key = n.trim().toLowerCase();
