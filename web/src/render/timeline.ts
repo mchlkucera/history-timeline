@@ -606,7 +606,8 @@ const ND_LVL = 2;
 // One step down the type ladder is now a fixed 12 (fonts(), below): the label
 // sizes are constants, so there is no ratio and no floor left to keep.
 /** A bar under this drawn height names itself at 12/600 rather than 13/600. */
-const EXP_MIN_H = 13;                 // a bar this tall holds "⌄ 22" inside it
+const EXP_MIN_H = 13;
+const THREAD_MAX = 12;                // related threads drawn at most (the nearest)                 // a bar this tall holds "⌄ 22" inside it
 const BAR_TALL = 15;
 const INSIDE_MIN_H = 11;
 /** THE THUMBNAILS (thumbs.ts) — "some tiny images for each" (the owner,
@@ -954,6 +955,110 @@ export const TL = {
      its name) when the bar is too short or too narrow. Only on the hovered or
      selected block. A 20px-tall hit box ('chev') that toggles the pocket, the
      same verb as the card's Inside row; the chevron points up when open. */
+  /* ── THE RELATED THREADS (the owner, 10. 12. 2026: "the "related" highlights
+     could be somehow connected by a very dim line") ──────────────────────
+     One 1px thread from the selected mark to each lit related mark on screen,
+     in the selection's own hue at about a fifth of its strength; a Related row
+     under the pointer in the card firms its thread up. Capped at the nearest
+     THREAD_MAX so a hub like Rome stays a fan, not a hairball; a related mark
+     off the window gets nothing.
+     UNDER THE MARKS, NEVER OVER TEXT: the threads are drawn on their own layer,
+     every mark's box (bar, tick, and the name each box holds) is erased from
+     that layer, and only then is it laid on the board — so a thread passes
+     under every bar and name it crosses and ends just short of its two marks.
+     The shape: between rows, a soft S with vertical ends at the facing edges;
+     in one row, a low arc between the near ends. */
+  _thCv: null as HTMLCanvasElement | null,
+  _relHov: null as string | null,
+  drawThreads(ctx: CanvasRenderingContext2D, T: any, sel: string, rels: Map<string, { w: number; kind: string }>,
+    G: number, cw: number, vTop: number, vBot: number, dpr: number, isLight: boolean) {
+    const top = vTop + AXIS_TOP, bot = vBot;
+    // each mark's place: a bar's own box (the way markBox picks it), and for
+    // a moment its tick AND its name together, so a thread arriving from above
+    // ends on the name rather than threading down past it
+    type R = { x0: number; x1: number; y0: number; y1: number; cx: number; cy: number; tick?: number };
+    const pick = new Map<string, any>(), evR = new Map<string, R>();
+    for (const b of this.boxes) {
+      if (b.kind !== 'spread' && b.kind !== 'ev') continue;
+      if (b.id !== sel && !rels.has(b.id)) continue;
+      if (b.kind === 'ev') {
+        const o = evR.get(b.id), t = b.w <= 8.5 ? b.x + 4 : undefined;
+        if (!o) evR.set(b.id, { x0: b.x + (t !== undefined ? 4 : 2), x1: b.x + b.w - (t !== undefined ? 4 : 2), y0: b.y + 2, y1: b.y + b.h - 2, cx: 0, cy: 0, tick: t });
+        else {
+          o.x0 = Math.min(o.x0, b.x + 2); o.x1 = Math.max(o.x1, b.x + b.w - 2);
+          o.y0 = Math.min(o.y0, b.y + 2); o.y1 = Math.max(o.y1, b.y + b.h - 2);
+          if (t !== undefined) o.tick = t;
+        }
+        continue;
+      }
+      const o = pick.get(b.id);
+      if (!o || b.y + b.h > o.y + o.h + 0.5 || (Math.abs(b.y + b.h - o.y - o.h) <= 0.5 && b.w < o.w)) pick.set(b.id, b);
+    }
+    const clip = (r: R): R | null => {
+      const x0 = Math.max(r.x0, G), x1 = Math.min(r.x1, cw);
+      if (x1 < x0 - 0.5 || r.y1 < top || r.y0 > bot) return null;
+      return { ...r, x0, x1, cx: r.tick ?? (x0 + x1) / 2, cy: (r.y0 + r.y1) / 2 };
+    };
+    const rectOf = (id: string): R | null => {
+      const b = pick.get(id);
+      if (b) return clip({ x0: b.bx0 ?? b.x + 2, x1: b.bx1 ?? b.x + b.w - 2, y0: b.y + 2, y1: b.y + b.h - 2, cx: 0, cy: 0 });
+      const e = evR.get(id);
+      return e ? clip(e) : null;
+    };
+    const S = rectOf(sel);
+    if (!S) return;
+    const sb = pick.get(sel) || this.boxes.find((b: any) => b.id === sel && b.kind === 'ev');
+    const cat = sb && sb.it ? sb.it.cat : sb && sb.ev ? sb.ev[6] : null;
+    const col = catColor(cat || 'power', T);
+    const cands: { id: string; r: R; d: number }[] = [];
+    for (const id of new Set([...pick.keys(), ...evR.keys()])) {
+      if (id === sel) continue;
+      const r = rectOf(id); if (!r) continue;
+      const dx = Math.max(0, r.x0 - S.x1, S.x0 - r.x1), dy = Math.max(0, r.y0 - S.y1, S.y0 - r.y1);
+      cands.push({ id, r, d: Math.hypot(dx, dy) - (rels.get(id)?.w || 0) * 0.01 });
+    }
+    if (!cands.length) return;
+    cands.sort((a, b) => a.d - b.d);
+    const keep = cands.slice(0, THREAD_MAX);
+    const hv = this._relHov && !keep.some(c => c.id === this._relHov) ? cands.find(c => c.id === this._relHov) : null;
+    if (hv) keep.push(hv);
+    // the layer: the window only, at device pixels
+    const W = Math.max(1, Math.ceil(cw * dpr)), Hh = Math.max(1, Math.ceil((vBot - vTop) * dpr));
+    const c = this._thCv || (this._thCv = document.createElement('canvas'));
+    if (c.width !== W || c.height !== Hh) { c.width = W; c.height = Hh; }
+    const x = c.getContext('2d')!;
+    x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, W, Hh);
+    x.setTransform(dpr, 0, 0, dpr, 0, -vTop * dpr);
+    x.save();
+    x.beginPath(); x.rect(G, top, cw - G, bot - top); x.clip();
+    x.strokeStyle = col; x.lineWidth = 1; x.lineCap = 'round';
+    const mid = (lo: number, hi: number, v: number) => (lo > hi ? (lo + hi) / 2 : clamp(v, lo, hi));
+    for (const k of keep) {
+      const R = k.r;
+      x.globalAlpha = k.id === this._relHov ? 0.55 : isLight ? 0.18 : 0.22;
+      x.beginPath();
+      if (R.y1 < S.y0 - 1 || R.y0 > S.y1 + 1) {      // another row: a gentle bow, never a gridline
+        const up = R.cy < S.cy;
+        const sx = mid(S.x0 + 3, S.x1 - 3, R.cx), sy = up ? S.y0 : S.y1;
+        const ex = R.tick ?? mid(R.x0 + 3, R.x1 - 3, sx), ey = up ? R.y1 : R.y0;
+        const dy = ey - sy, bow = (ex >= S.cx ? 1 : -1) * Math.min(26, Math.abs(dy) * 0.22);
+        x.moveTo(sx, sy); x.bezierCurveTo(sx + bow, sy + dy * 0.3, ex + bow, sy + dy * 0.7, ex, ey);
+      } else {                                       // the same row: a low arc between the near ends
+        const right = R.cx > S.cx;
+        const sx = right ? S.x1 : S.x0, ex = right ? R.x0 : R.x1, y = Math.min(S.y0, R.y0);
+        const lift = Math.min(14, Math.abs(ex - sx) * 0.25);
+        x.moveTo(sx, y + 1); x.bezierCurveTo(sx, y - lift, ex, y - lift, ex, y + 1);
+      }
+      x.stroke();
+    }
+    x.restore();
+    // under every mark and every name
+    for (const b of this.boxes) {
+      if (b.kind === 'dock' || b.y + b.h < vTop || b.y > vBot) continue;
+      x.clearRect(b.x - 1, b.y - 1, b.w + 2, b.h + 2);
+    }
+    ctx.drawImage(c, 0, 0, W, Hh, 0, vTop, W / dpr, Hh / dpr);
+  },
   /** the affordance's width: chevron, 4px of air, the count */
   expandW(ctx: CanvasRenderingContext2D, n: number) { return 12 + textW(ctx, String(n), fontUI(12, 500)); },
   paintExpand(ctx: CanvasRenderingContext2D, T: any, it: any, n: number, head: boolean,
@@ -3650,6 +3755,7 @@ export const TL = {
             this.boxes.push({
               x: bx0, y: yC - h / 2 - 2, w: bx1 - bx0,
               h: h + 4, kind: 'spread', id: it.id, it, band: L.label, isMatch: s.isMatch, row: r,
+              bx0: s.x0, bx1: s.x1,                    // the bar itself, without its name
             });
           }
           // THE GLYPH (flagged), after the block's own box so it wins the click
@@ -3877,6 +3983,8 @@ export const TL = {
       }
       ctx.restore();                                   // …end of the plot clip
     }
+    // THE RELATED THREADS, under the marks: before the affordances and the dock
+    if (sel && rels && rels.size) this.drawThreads(ctx, T, sel, rels, G, cw, vTop, vBot, dpr, isLight);
     if (expQ.length) {
       ctx.save();
       ctx.beginPath(); ctx.rect(G, AXIS_TOP, cw - G, H - AXIS_TOP - 26); ctx.clip();
@@ -4178,6 +4286,14 @@ export const TL = {
     // once per page, but a second init must not double the subscription
     this._thumbsOff?.();
     this._thumbsOff = onThumbsReady(() => this.paint());
+    // a Related row in the card under the pointer (or focus) firms up its thread
+    const relHov = (e: Event) => {
+      const t = e.target as Element | null;
+      const row = t && t.closest ? t.closest('.tl-selcard__rel[data-goid]') as HTMLElement | null : null;
+      const id = e.type === 'pointerout' || e.type === 'focusout' ? null : row ? row.dataset.goid || null : null;
+      if (id !== this._relHov) { this._relHov = id; if (SelStore.id) this.paint(); }
+    };
+    for (const ev of ['pointerover', 'pointerout', 'focusin', 'focusout']) document.addEventListener(ev, relHov);
     try {
       const rf = JSON.parse(localStorage.getItem(RFOLD_KEY) || '[]');
       if (Array.isArray(rf)) for (const g of rf) if (typeof g === 'string') this._rFold.add(g);
