@@ -337,9 +337,12 @@
    answers — Keep, ✕ — on the SAME line as the name: no second line, no tag. */
 /* AUDIT D19: a tint, not stripes — a second fill pattern for one idea */
 .tl-lrow--temp { background: var(--tl-hover); }
-.tl-lrow--temp { flex-wrap: wrap; column-gap: 6px; row-gap: 0; align-content: flex-start; }
-.tl-lrow--temp .tl-lname { flex: 0 1 auto; max-width: calc(100% - 20px); }
-.tl-ltempbar { flex: 1 0 auto; display: flex; align-items: center; gap: 6px; height: 20px; }
+/* ONE LINE, ALWAYS: a long name ("Europe · Art & culture") used to wrap Keep
+   and × onto a second line, right where an expanded person's detail starts
+   (11. 12. 2026). The name gives way with an ellipsis instead. */
+.tl-lrow--temp { flex-wrap: nowrap; column-gap: 6px; }
+.tl-lrow--temp .tl-lname { flex: 1 1 auto; min-width: 0; max-width: none; }
+.tl-ltempbar { flex: none; display: flex; align-items: center; gap: 6px; height: 20px; }
 /* …AND ITS "HERE IT IS" FLASH IS NEUTRAL. The found flash is the accent, and
    the accent is minium red: on a lane that is only here for now, a red wash in
    a red frame read as an error (review round 2, #8). Provisional, not wrong:
