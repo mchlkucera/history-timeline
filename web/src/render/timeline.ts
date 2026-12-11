@@ -1140,8 +1140,16 @@ export const TL = {
     }
     ctx.globalAlpha = 1;
     ctx.strokeStyle = ink; ctx.lineWidth = 1.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    const cx = ax + 4, cy = yC + 0.5, d = open ? -1 : 1;
-    ctx.beginPath(); ctx.moveTo(cx - 3.5, cy - 1.75 * d); ctx.lineTo(cx, cy + 1.75 * d); ctx.lineTo(cx + 3.5, cy - 1.75 * d); ctx.stroke();
+    // THE UNFOLD GLYPH, the card's Expand glyph (inside.ts): two stacked rows,
+    // the block, with an arrow out under them; open, the arrow turns back up.
+    const cx = ax + 4, cy = yC + 0.5, tip = open ? cy + 0.5 : cy + 5, d = open ? 1 : -1;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 3.75, cy - 4.5); ctx.lineTo(cx + 3.75, cy - 4.5);
+    ctx.moveTo(cx - 3.75, cy - 1.5); ctx.lineTo(cx + 3.75, cy - 1.5);
+    ctx.moveTo(cx, cy + 0.5); ctx.lineTo(cx, cy + 5);
+    ctx.moveTo(cx - 2.25, tip + 2.25 * d); ctx.lineTo(cx, tip); ctx.lineTo(cx + 2.25, tip + 2.25 * d);
+    ctx.stroke();
     ctx.fillStyle = ink; ctx.textAlign = 'left'; ctx.fillText(txt, ax + 12, yC + 4.5);
     ctx.restore();
     this.boxes.push({ x: ax - 4, y: yC - 10, w: Math.max(20, aw + 8), h: 20, kind: 'chev', id: it.id, it, band, isMatch: true, row });

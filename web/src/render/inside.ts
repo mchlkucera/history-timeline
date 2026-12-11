@@ -75,12 +75,33 @@ export function syncInside() {
     const open = port!.isOpen(b.dataset.id!);
     if (b.getAttribute('aria-expanded') !== String(open)) {
       b.setAttribute('aria-expanded', String(open));
-      b.title = open ? 'Fold it back' : 'Open it on the timeline, under the block';
+      const full = b.dataset.full ?? '';
+      b.title = hint(open, full);
+      b.setAttribute('aria-label', label(open, full));
       const k = b.querySelector('.tl-selcard__inside-k');
       if (k) k.textContent = open ? 'Collapse' : 'Expand';
     }
   });
 }
+
+/* WHERE IT HAPPENS, IN THE WORDS. The founder (11. 12. 2026): the control
+   opens the group on the Timeline board, not something inside the card, so it
+   says so — "Expand on the timeline · 8 inside" — and its glyph is the board
+   chip's (timeline.ts paintExpand): two stacked rows with an arrow out under
+   them; open, the same rows with the arrow turned back up into them. The
+   whole breakdown and every name go in the tooltip and the accessible name,
+   because the visible line is one line and ellipsizes. */
+const hint = (open: boolean, full: string) =>
+  `${open ? 'Fold it back on the timeline' : 'Open it on the timeline, under the block'}${full ? `: ${full}` : ''}`;
+const label = (open: boolean, full: string) =>
+  `${open ? 'Collapse' : 'Expand'} on the timeline${full ? `: ${full}` : ''}`;
+
+/** The glyph: rows (the block), an arrow out under them. `.tl-selcard__inside-a` flips when open. */
+const GLYPH =
+  `<svg class="tl-selcard__inside-i" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"` +
+  ` stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
+  `<path d="M3 2.75h10M3 6.25h10"/>` +
+  `<g class="tl-selcard__inside-a"><path d="M8 8.75v4.75M5.75 11.25 8 13.5l2.25-2.25"/></g></svg>`;
 
 /**
  * The card's row for subject `id`, or '' — only on the Timeline (`view` is
@@ -96,19 +117,17 @@ export function insideRow(id: string, view: string): string {
   // Carthage" says what opens; a long one counts by kind.
   const names = port.names?.(id);
   const total = g.reduce((n, x) => n + x.c, 0);
-  const what = names && names.length === total && total <= 3
-    ? names.join(' · ')
-    : g.map(x => counted(x.n, x.c)).join(' · ');
-  // ROUND 3 · EXPAND — "the Insied currently is hard to udnerstand … on the
-  // window make it more highlighted" (owner, 10. 12. 2026). The card's primary
-  // act: one full-width button, the verb the bar chip ("⌄ 22") and search
-  // ("Expand · 10 inside") already use, then what it holds. The parts sum to
-  // the bar's number (both count kidsOf(id).kids).
-  return `<button type="button" class="tl-selcard__inside" data-id="${esc(id)}" aria-expanded="${open}"` +
-    ` title="${open ? 'Fold it back' : 'Open it on the timeline, under the block'}">` +
-    `<svg class="tl-selcard__inside-i" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"` +
-    ` stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5"/></svg>` +
-    `<span class="tl-selcard__inside-k">${open ? 'Collapse' : 'Expand'}</span>` +
-    `<span class="tl-selcard__inside-v">${esc(what)}</span>` +
+  const named = !!names && names.length === total && total <= 3;
+  const what = named ? names!.join(' · ') : g.map(x => counted(x.n, x.c)).join(' · ');
+  // ONE QUIET LINE (11. 12. 2026): the verb and where it acts, then what it
+  // holds — a short pocket's names, else the count ("8 inside", the number the
+  // bar chip and search print). The breakdown by kind is in the tooltip.
+  const short = named ? what : `${total} inside`;
+  return `<button type="button" class="tl-selcard__inside" data-id="${esc(id)}" data-full="${esc(what)}"` +
+    ` aria-expanded="${open}" title="${esc(hint(open, what))}" aria-label="${esc(label(open, what))}">` +
+    GLYPH +
+    `<span class="tl-selcard__inside-t"><span class="tl-selcard__inside-k">${open ? 'Collapse' : 'Expand'}</span>` +
+    `<span class="tl-selcard__inside-w"> on the timeline</span></span>` +
+    `<span class="tl-selcard__inside-v">${esc(short)}</span>` +
     `</button>`;
 }
