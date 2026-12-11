@@ -1124,8 +1124,8 @@ export const WorldMap = {
   savePlace() {
     const d = this.size(); if (!d) return;
     const [lon, lat] = this.screenToLonLat(d.cw / 2, d.ch / 2);
-    if (this.k <= 1.0001) PlateView.home('map');
-    else PlateView.save('map', lon, lat, this.k * d.s0 * this.MW / 360);
+    // saved at k = 1 too: on a wide stage the home zoom still pans
+    PlateView.save('map', lon, lat, this.k * d.s0 * this.MW / 360);
     this._plateRev = PlateView.rev;
   },
   adoptPlace(d: { cw: number; ch: number; s0: number }) {
