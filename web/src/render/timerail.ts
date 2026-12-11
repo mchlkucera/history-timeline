@@ -234,7 +234,14 @@ export function railPaint(scale: HTMLElement) {
     const s = Math.abs(ticks[1].y - ticks[0].y);
     const ms = s >= 5 && s % 5 === 0 ? s / 5 : s % 2 === 0 ? s / 2 : 0;
     if (!(ms > 0) || (to - from) / ms > 400) return;
-    for (let k = Math.ceil(from / ms) * ms; k <= to; k += ms) html += `<i class="tl-scale__tick" data-minor style="left:${pct(at(k))}%"></i>`;
+    // counted, never `k += ms` until k > to: deep in time a small ms stops
+    // moving k in floating point, and that loop never ends
+    const k0 = Math.ceil(from / ms);
+    for (let i = 0; i <= 401; i++) {
+      const k = (k0 + i) * ms;
+      if (k > to) break;
+      html += `<i class="tl-scale__tick" data-minor style="left:${pct(at(k))}%"></i>`;
+    }
   };
   const lin = raw.filter(t => t.label === fmtY(t.y));
   minor(lin, Math.max(y0, SEAM), y1, y => y);

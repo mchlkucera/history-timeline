@@ -518,22 +518,28 @@ export function timeTicks(d0: number, d1: number, Wpx: number): { y: number; lab
       }
     }
     // A NARROW DEEP WINDOW (under a decade of years-ago) holds one 1·2·5
-    // decade tick or none — the bar on the
-    // Map at 250 Ma shows ~190–310 Ma, between 200 and 500. Over a span that
-    // short the log scale is nearly linear, so it is ticked in even steps of
-    // years-ago instead ("300 Mya", "290 Mya", …), bounded like the linear part.
-    if (YREF - d0 < 10 * (YREF - hi)) {
-      const aLo = YREF - hi, aHi = YREF - d0, spanA = aHi - aLo;
-      const nl = Math.max(2, Math.floor(14 * (tv(hi) - v0) / spanV));
-      if (spanA > 0) {
-        const p = Math.pow(10, Math.floor(Math.log10(spanA / nl)));
-        const step = [1, 2, 5].map(m => m * p).find(s => spanA / s <= nl) ?? 10 * p;
-        const unit = aHi >= 1e9 ? 1e9 : aHi >= 1e6 ? 1e6 : 1e3;
-        const sig = Math.min(6, Math.max(3, Math.ceil(Math.log10(aHi / step)) + 1));
-        const lab = (a: number) => a < unit ? fmtAgo(a)
-          : String(parseFloat((a / unit).toPrecision(sig))) + (unit === 1e9 ? ' Gya' : unit === 1e6 ? ' Mya' : ' kya');
-        out.length = n0;
-        for (let k = Math.ceil(aLo / step); k * step <= aHi; k++) out.push({ y: YREF - k * step, label: lab(k * step) });
+    // decade tick or none — the bar on the Map at 250 Ma shows ~100–450 Ma,
+    // between 200 and 500. Over a span that short the log scale is nearly
+    // linear, so it is ticked in even steps of years-ago instead ("300 Mya",
+    // "250 Mya", …). BOUNDED BY COUNT, not by `k * step <= aHi` alone: a deep
+    // stretch that is a sliver of the axis (the window's edge just past the
+    // seam) makes the step so small against aLo that k stops advancing in
+    // floating point — that loop hung the page. A sliver keeps its decade tick.
+    const aLo = YREF - hi, aHi = YREF - d0, spanA = aHi - aLo;
+    const nl = Math.max(2, Math.floor(14 * (tv(hi) - v0) / spanV));
+    if (aHi < 10 * aLo && spanA > aLo * 1e-6 && (tv(hi) - v0) / spanV > 0.02) {
+      const p = Math.pow(10, Math.floor(Math.log10(spanA / nl)));
+      const step = [1, 2, 5].map(m => m * p).find(s => spanA / s <= nl) ?? 10 * p;
+      const unit = aHi >= 1e9 ? 1e9 : aHi >= 1e6 ? 1e6 : 1e3;
+      const sig = Math.min(6, Math.max(3, Math.ceil(Math.log10(aHi / step)) + 1));
+      const lab = (a: number) => a < unit ? fmtAgo(a)
+        : String(parseFloat((a / unit).toPrecision(sig))) + (unit === 1e9 ? ' Gya' : unit === 1e6 ? ' Mya' : ' kya');
+      out.length = n0;
+      const k0 = Math.ceil(aLo / step);
+      for (let i = 0; i <= nl + 1; i++) {
+        const a = (k0 + i) * step;
+        if (a > aHi) break;
+        out.push({ y: YREF - a, label: lab(a) });
       }
     }
   }
