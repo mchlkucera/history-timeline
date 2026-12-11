@@ -117,6 +117,11 @@ interface LaneLayout {
   // a lane whose NEXT lane is in the same group (no rule between the two)
   gFirst: boolean; gCont: boolean;
 }
+/** Does this lane draw a mark (bar, moment, pocket, header bar) with this id? */
+function laneHolds(L: LaneLayout, id: string): boolean {
+  return L.spreads.some(s => s.it.id === id) || L.events.some(e => e.id === id)
+    || L.pockets.some(p => p.id === id) || L.heads.some(s => s.it.id === id) || L.era.some(s => s.it.id === id);
+}
 /** A pocket as the panel and the painter see it: drawn height `h`, target `hT`. */
 export interface LPocket {
   id: string; row: number; y: number; h: number; hT: number; geom: PocketGeom;
@@ -3456,6 +3461,26 @@ export const TL = {
   /** Stamps the reader's hand on the sheet. One stable function, so binding it
    *  again on a re-init (remount, HMR) is a no-op rather than a second listener. */
   _stamp: null as null | (() => void),
+  /* ── ONLY WHAT CAN BE SEEN IS PAINTED (perf, 11. 12. 2026) ──────────────
+     The sheet is one canvas as tall as the whole board — 7.6 MP at DPR 3 when
+     zoomed in — and every frame used to paint all of it, the ~60% a screen or
+     more away included. render() now skips any lane wholly outside the window
+     plus one screen above and below (the margin a fast scroll lands in before
+     the next frame paints). A skipped lane pushes no hit boxes, so a question
+     about a mark in one ("is it on the board?", "where is it?") paints one
+     frame whole and answers from that: the answer is what it always was. The
+     selection, the open pocket, a ring and a waiting landing are never
+     skipped — the dock lifts the selected row's own pixels from the sheet. */
+  _culled: [] as LaneLayout[],
+  _noCull: false,
+  _unculling: false,
+  /** a mark in a lane the last frame skipped: paint that frame whole. True if it did. */
+  uncull(id: string): boolean {
+    if (this._unculling || !this._culled.some(L => laneHolds(L, id))) return false;
+    this._unculling = true; this._noCull = true;
+    try { this.render(); } finally { this._noCull = false; this._unculling = false; }
+    return true;
+  },
   /**
    * THE MARK ITSELF, not its name. A spread has one box; a point event whose
    * name stepped up a tier has two — the name's, pushed FIRST, and the tick's —
@@ -3478,6 +3503,7 @@ export const TL = {
       if (inWant && b.band !== want) continue;
       if (!best || b.y + b.h > best.y + best.h + 0.5 || (Math.abs(b.y + b.h - best.y - best.h) <= 0.5 && b.w < best.w)) best = b;
     }
+    if (!best && this.uncull(id)) return this.markBox(id);
     return best;
   },
   /* ── THE MASTHEAD STAYS (audit D1, 10. 12. 2026) ──────────────────────
@@ -3708,8 +3734,14 @@ export const TL = {
     const expQ: (() => void)[] = [];
     // every name drawn this frame, for the cursor line to pass under (audit D6)
     const txt: [number, number, number, number][] = [];
+    // THE WINDOW PLUS A SCREEN EACH SIDE (see _culled): nothing further is painted
+    const cull = !this._noCull && sst.view > 0;
+    const cTop = vTop - sst.view, cBot = vBot + sst.view;
+    const keep = [sel, SelStore.id, this.pocket, this._pkWant?.id, this._flash?.id].filter((x): x is string => !!x);
+    this._culled = [];
 
     for (const L of lanes) {
+      if (cull && (L.top + L.h < cTop || L.top > cBot) && !keep.some(id => laneHolds(L, id))) { this._culled.push(L); continue; }
       // BAND FURNITURE, WITH THE NAME TAKEN OUT OF IT.
       //
       // The band used to paint its own name and swatch at x=10/20 inside a 118px
