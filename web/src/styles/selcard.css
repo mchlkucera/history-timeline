@@ -1310,7 +1310,9 @@
   cursor: pointer;
   transition: background var(--tl-dur-fast) var(--tl-ease), color var(--tl-dur-fast) var(--tl-ease);
 }
-.tl-selcard__ctx .tl-selcard__dot + .tl-selcard__cat.tl-sr + .tl-selcard__ctxbtn { margin-left: -4px; }
+.tl-selcard__ctxbtn .tl-selcard__dot { margin-right: 2px; }
+.tl-selcard__ctxbtn:focus:not(:focus-visible),
+.tl-selcard__ctxitem:focus:not(:focus-visible) { outline: none; box-shadow: none; }
 .tl-selcard__ctxbtn:hover,
 .tl-selcard__ctxbtn[aria-expanded="true"] { background: var(--tl-hover); color: var(--tl-ink); }
 .tl-selcard__ctxbtn:focus-visible { outline: 2px solid var(--tl-focus-ring); outline-offset: 1px; }

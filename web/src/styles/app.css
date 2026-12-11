@@ -1419,6 +1419,32 @@ body.tl-dragging { cursor: grabbing; }
 }
 .tl-sugg__row--view .tl-sugg__name { color: var(--tl-ink-2); }
 
+/* ── ONE ROW PER SUBJECT, ITS ACTIONS UNDER IT (Raycast-style, 11. 12. 2026) ──
+   The founder: "one main search result in the search, under it per-line like in
+   raycast i can open it in which view i like". The unfolded subject reads as
+   the head of a small group: its actions start under its NAME (row 8 + dot 7 +
+   gap 8 = 23px), one line each, a 12px glyph, the verb, a quiet count or place,
+   and ↵ on the one Enter runs. */
+.tl-sugg__row[data-open="true"] .tl-sugg__name { font-weight: 600; }
+.tl-sugg__act {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 8px 0 23px;
+  color: var(--tl-ink-2);
+}
+.tl-sugg__act[data-sel="true"] { color: var(--tl-ink); }
+.tl-sugg__act[data-default="true"] { color: var(--tl-ink); }
+.tl-sugg__glyph { display: inline-flex; flex: none; width: 12px; color: var(--tl-ink-3); }
+.tl-sugg__act[data-sel="true"] .tl-sugg__glyph { color: var(--tl-ink-2); }
+.tl-sugg__actl { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.tl-sugg__actm { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--tl-ink-3); font-variant-numeric: tabular-nums; }
+.tl-sugg__act .tl-sugg__enter { margin-left: auto; padding-left: 8px; }
+@media (pointer: coarse), (max-width: 759px) {
+  .tl-sugg__act { min-height: 36px; }
+}
+
 /* On a phone the panel is a bottom sheet, so the box's rect is already near the
    bottom of the screen and a list hanging off it would run off. It keeps the
    measured left/width but takes a shorter ceiling. */
