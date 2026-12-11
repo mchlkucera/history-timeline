@@ -353,8 +353,18 @@ export function searchCorpus(
       },
     });
   }
+  /* A NAMED PERSON OR STATE OUTRANKS AN EVENT THAT MERELY CONTAINS THE WORD.
+     "bach" put "Bach & Handel born" (the name STARTS with the word) above
+     Johann Sebastian Bach (a word of the name IS it): by the text tiers the
+     event wins, and nobody who types a surname means his birth notice. So a
+     life or a polity whose name answers the query is lifted one tier, short of
+     a name that IS the query. Sorting only: the fold below still reads the
+     text score. */
+  const NAMED = new Set(['life', 'polity']);
+  const rk = (x: { s: number; h: Hit }) =>
+    x.s >= S_NAME_IN && x.s < S_NAME_IS && NAMED.has(x.h.kind) ? Math.min(x.s + 11, S_NAME_IS - 1) : x.s;
   scored.sort((a, b) =>
-    b.s - a.s
+    rk(b) - rk(a)
     // A CURATED RECORD BEATS ONE KNOWN ONLY FROM THE MAP at equal match
     // strength: "lithuania" leads with the state, not "On our maps in 1938".
     || a.m - b.m

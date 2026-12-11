@@ -42,9 +42,9 @@ import { Pop, loadPopulation } from '@/render/population';
 import { buildGallery } from '@/render/gallery';
 import { Conn, initConn, loadRelations } from '@/render/connections';
 import { searchCorpus, searchLayers, queryMatch, setSearchAliases, yearOf, type Haystack, type Hit, type LayerHit } from '@/render/search';
-import { Layers, chooseContext, layerDef, lanesOf, pickLane, planReveal, reveal, type LaneCtx, type RevealPlan } from '@/render/layers';
+import { Layers, chooseContext, contextsOf, layerDef, openLaneAtTop, planReveal, reveal, type LaneCtx, type RevealPlan } from '@/render/layers';
 import { kidsOf } from '@/render/pocket';
-import { describe, perspectiveSpan, setPolityAliases, type Subject } from '@/render/subject';
+import { describe, perspectiveSpan, placeOf, setPolityAliases, type Subject } from '@/render/subject';
 import { bindReadingTooltip, Rail, railDragBegin, railDragEnd, railDragMove, railFollow, railPaint, railPos, railYear } from '@/render/timerail';
 import { ViewNotes, VIEW_NOTES, Welcome, type WelcomeState } from './Onboarding';
 import { AnchoredMenu } from './TopMenu';
@@ -600,8 +600,29 @@ type SRow =
      belief stream is never on the timeline and is the entire subject of the
      Beliefs view. */
   | { k: 'c'; h: Hit; p: RevealPlan; to: ViewId | null }
-  | { k: 'l'; l: LayerHit }
-  | { k: 'v'; v: ViewId };
+  /* `story`: a national-history lane answering a PLACE ("czechia"): it leads
+     the list and unfolds into actions like a subject does */
+  | { k: 'l'; l: LayerHit; story?: true }
+  | { k: 'v'; v: ViewId }
+  /* AN ACTION OF THE UNFOLDED SUBJECT (Raycast-style): "Timeline · in Music",
+     "in Europe · Art & culture", "expanded · 10 inside", "in their own lane",
+     "Flow", "Map · Salzburg, 1756". `of` is its subject row's key. */
+  | { k: 'a'; of: string; a: SAct };
+interface SAct { key: string; label: string; meta?: string; glyph: 'tl' | 'lane' | 'expand' | 'own' | 'flow' | 'map' | 'view'; act: () => void }
+/** The action rows' glyphs: 12px, currentColor, the card's own drawing language. */
+const G = (d: string) => <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+const ACT_GLYPH: Record<SAct['glyph'], React.ReactNode> = {
+  tl: G('M2 3.5h5M2 6h8M2 8.5h4'),
+  lane: G('M2 4h8M2 8h8M4 6h4'),
+  expand: G('M2.5 3h7M3.5 6.5l2.5 2.5 2.5-2.5'),
+  own: G('M2 2.5h8M3 5.5h6v3H3z'),
+  flow: G('M1.5 4c3 0 3 4 9 4M1.5 8c3 0 3-4 9-4'),
+  map: G('M1.5 3l3-1 3 1 3-1v7l-3 1-3-1-3 1z M4.5 2v7 M7.5 3v7'),
+  view: G('M2 6h7M6.5 3.5L9 6 6.5 8.5'),
+};
+const rowKey = (r: SRow): string => r.k === 'c' ? 'c:' + r.h.id : r.k === 'l' ? 'l:' + r.l.id : r.k === 'v' ? 'v:' + r.v : 'a:' + r.of + ':' + r.a.key;
+/** A row that unfolds into actions when the selection reaches it. */
+const unfolds = (r: SRow | undefined): boolean => !!r && ((r.k === 'c' && r.to !== null) || (r.k === 'l' && !!r.story));
 
 /* ── WHERE DO YOU WANT TO SEE IT? ─────────────────────────────────────────────
    The owner (10. 12. 2026): "only one result for mozart is shown - and i can
@@ -613,7 +634,6 @@ type SRow =
    does), then "on its own row" when the thing has curated contents, then the
    other lanes on the board that hold it, then Map and Flow when they can show
    it. Five at most. */
-interface Ctx { key: string; label: string; meta?: string; short: string; act: () => void; expand?: true }
 /** A lane's name, short enough to trail a row: the lane part when the region
  *  makes it long ("MidEast & Africa · States & empires" → "States & empires"). */
 const laneShort = (name: string) => (name.length > 22 && name.includes(' · ') ? name.split(' · ').pop()! : name);
@@ -2299,10 +2319,7 @@ export default function Lab() {
   const sOpen = (sRows.length > 0 || sQ.length >= 2) && !!sBox;
   const sRowsRef = useRef<SRow[]>([]);
   const sSelRef = useRef(0);
-  /** The selected row's context menu: -1 shut, else the highlighted place. */
-  const [sCtx, setSCtx] = useState(-1);
-  const sCtxRef = useRef(-1);
-  useEffect(() => { sRowsRef.current = sRows; sSelRef.current = sSel; sCtxRef.current = sCtx; });
+  useEffect(() => { sRowsRef.current = sRows; sSelRef.current = sSel; });
 
   const placeSearch = useCallback(() => {
     const box = document.getElementById('cmdk');
@@ -2331,7 +2348,7 @@ export default function Lab() {
     });
   }, []);
 
-  const closeSearch = useCallback(() => { setSRows([]); setSTotal(0); setSSel(0); setSQ(''); setSCtx(-1); }, [setSRows, setSTotal, setSSel, setSQ]);
+  const closeSearch = useCallback(() => { setSRows([]); setSTotal(0); setSSel(0); setSQ(''); }, [setSRows, setSTotal, setSSel, setSQ]);
 
   /* ── EMPTYING THE FIELD IS ONE ACT, AND IT IS THIS ONE ─────────────────────
      "Search bar is missing X to remove contents of search."
@@ -3008,9 +3025,15 @@ export default function Lab() {
       const sub = describe(h.id);
       return { k: 'c', h, p, to: sub ? (landingFor(view, sub, p)?.view ?? null) : null };
     });
-    const lRows: SRow[] = layers.map(l => ({ k: 'l', l }));
+    /* A PLACE'S STORY LEADS. "czechia" asks about a country, and the answer is
+       its history lane (Great Moravia … today), not the 1993 Czech Republic bar,
+       which stays one row down under "Also". A national-history lane is a
+       region-kind lane of its own subject (layers.ts LANE_KIND: CZ). */
+    const story = layers.find(l => { const d = layerDef(l.id); return !!d && d.kind === 'region' && d.facet === 'all' && d.subject !== 'CO'; });
+    const lRows: SRow[] = layers.filter(l => l !== story).map(l => ({ k: 'l', l }));
     const vRows: SRow[] = views.map(v => ({ k: 'v', v }));
-    const body = laneFirst ? [...lRows, ...cRows] : [...cRows, ...lRows];
+    const body: SRow[] = story ? [{ k: 'l', l: story, story: true }, ...cRows, ...lRows]
+      : laneFirst ? [...lRows, ...cRows] : [...cRows, ...lRows];
     return {
       rows: navFirst ? [...vRows, ...body] : [...body, ...vRows],
       total: total - hits.length,
@@ -3059,6 +3082,7 @@ export default function Lab() {
   }, [closeSearch]);
   const takeRow = useCallback((r: SRow) => {
     if (r.k === 'c' && r.to === null) return;            // the door is bolted here too
+    if (r.k === 'a') { leaveField(); r.a.act(); return; }
     if (r.k === 'c') {
       try {
         const prev = JSON.parse(localStorage.getItem('tl-recent') || '[]') as [string, string][];
@@ -3093,60 +3117,153 @@ export default function Lab() {
     land.act();
   }, [leaveField, landingFor, view, go, flashLayer]);
 
-  /** THE PLACES THE SELECTED ROW CAN LAND (see Ctx). Empty for anything but a
-   *  takeable content row; one entry means there is no choice to offer. */
-  const ctxOf = useCallback((r: SRow | undefined): Ctx[] => {
-    if (!r || r.k !== 'c' || r.to === null) return [];
-    const id = r.h.id;
+  /**
+   * ONE ROW PER SUBJECT, UNFOLDED INTO ITS ACTIONS (Raycast-style).
+   *
+   * The founder (11. 12. 2026): "one main search result in the search, under
+   * it per-line like in raycast i can open it in which view i like … so we have
+   * only one window for mozart, and I just choose where I view him" — and,
+   * correcting the first sketch: "We have three main views: timeline, flow, or
+   * map. When the timeline is selected, we either view it in context X, Y, Z,
+   * expanded (in whatever context) or choose to move him in his own lane."
+   *
+   * So the selected subject unfolds into: Timeline in its landing lane (the
+   * default, ↵), its other lane contexts (layers.ts contextsOf — the same list
+   * the card's context line opens), expanded when it has a pocket, its own
+   * lane, then Flow and Map when they can show it. Every action ends in the
+   * same single card. On Map or Flow, the view you are on leads instead, when
+   * it can show the subject: Enter never throws you out of the view you chose.
+   */
+  const remember = (h: Hit) => {
+    try {
+      const prev = JSON.parse(localStorage.getItem('tl-recent') || '[]') as [string, string][];
+      const next = [[h.id, h.name] as [string, string], ...prev.filter(([id]) => id !== h.id)].slice(0, 5);
+      localStorage.setItem('tl-recent', JSON.stringify(next));
+    } catch { /* private mode: no recents */ }
+  };
+  /** A lane's whole span, read off the corpus that draws it (Great Moravia … today). */
+  const laneSpan = (lane: string): [number, number] | null => {
+    const items = TL.ensureCorpus().get(lane) || [];
+    if (!items.length) return null;
+    let a = Infinity, b = -Infinity;
+    for (const it of items) { if (it.start < a) a = it.start; if (it.end > b) b = it.end; }
+    return Number.isFinite(a) && b > a ? [a, b] : null;
+  };
+  /** A PLACE'S STORY ON THE TIMELINE: its lane drawn (for now if it was not on
+   *  the board, or first when `top`), the window framed round all of it. */
+  const landStory = useCallback((lane: string, top: boolean) => {
+    const d = layerDef(lane); if (!d) return;
+    if (top) openLaneAtTop(lane);
+    else if (!Layers.has(lane)) reveal({ need: 'add', layer: lane, layerName: d.name, detail: null, detailWord: null, why: null });
+    else if (!Layers.visible(lane)) reveal({ need: 'show', layer: lane, layerName: d.name, detail: null, detailWord: null, why: null });
+    go('zoom');
+    const span = laneSpan(lane);
+    if (span) frameSettled(span[0], span[1]);
+    setNotice(null);
+    flashLayer(lane, true);
+  }, [go, flashLayer]);
+
+  const actionsOf = useCallback((r: SRow | undefined): SAct[] => {
+    if (!r) return [];
+    if (r.k === 'l') {
+      if (!r.story) return [];
+      const lane = r.l.id;
+      const span = laneSpan(lane);
+      return [
+        { key: 'tl', glyph: 'tl', label: `Timeline · ${r.l.name}`, meta: span ? fmtRange(span[0], span[1]) : undefined,
+          act: () => landStory(lane, false) },
+        { key: 'own', glyph: 'own', label: 'in its own lane', meta: Layers.has(lane) ? undefined : 'at the top',
+          act: () => landStory(lane, true) },
+      ];
+    }
+    if (r.k !== 'c' || r.to === null) return [];
+    const h = r.h, id = h.id;
     const sub = describe(id);
     if (!sub) return [];
     const plan = planReveal(id);
     const onTl = plan.need !== 'never';
     const tlTo: ViewId = view === 'vertical' ? 'vertical' : 'zoom';
-    const out: Ctx[] = [];
-    // 1. TODAY'S LANDING — the default, and exactly what Enter does.
-    if (r.to === 'zoom' || r.to === 'vertical') {
-      const name = (plan.layer && layerDef(plan.layer)?.name) || r.h.lane || 'Timeline';
-      out.push({ key: 'home', label: `In the ${laneShort(name)} lane`, short: `in the ${laneShort(name)} lane`, act: () => takeRow(r) });
+    const out: SAct[] = [];
+    const ctxs: LaneCtx[] = onTl ? contextsOf(id) : [];
+    const cur = plan.layer;
+    const own = ctxs.find(c => c.kind === 'own');
+    if (onTl) {
+      const curName = cur && own && cur === own.lane ? 'own lane' : laneShort((cur && layerDef(cur)?.name) || h.lane || 'its lane');
+      out.push({ key: 'tl', glyph: 'tl', label: `Timeline · in ${curName}`, act: () => { remember(h); goToSubject(id, tlTo, 'search'); } });
+      for (const c of ctxs) {
+        if (c.kind === 'own' || c.lane === cur) continue;
+        out.push({ key: 'ctx:' + c.lane, glyph: 'lane', label: `in ${laneShort(c.name)}`, act: () => { remember(h); landIn(id, c); } });
+      }
+      const K = kidsOf(id);
+      if (K) {
+        out.push({ key: 'expand', glyph: 'expand', label: 'expanded', meta: `${K.kids.length} inside`,
+          act: () => { remember(h); TL.landWithPocket(id, () => goToSubject(id, tlTo, 'search')); } });
+      }
+      if (own && cur !== own.lane) {
+        out.push({ key: 'own', glyph: 'own', label: `in ${sub.type === 'life' ? 'their' : 'its'} own lane`,
+          meta: Layers.has(own.lane) ? undefined : 'at the top', act: () => { remember(h); landIn(id, own); } });
+      }
     } else {
-      out.push({ key: 'here', label: `On ${destWord(r.to)}`, short: `on ${destWord(r.to)}`, act: () => takeRow(r) });
+      // NOT ON THE TIMELINE AT ALL (a belief stream): the landing the search
+      // has always made, named for where it goes
+      const land = landingFor(view, sub, plan);
+      if (land) out.push({ key: 'here', glyph: 'view', label: destWord(land.view).replace(/^the /, '').replace(/^./, c => c.toUpperCase()), act: () => { remember(h); land.act(); } });
     }
-    // 2. ON ITS OWN ROW, its contents open under it (the expand-in-place pocket).
-    const K = onTl ? kidsOf(id) : null;
-    if (K) {
-      // IT READS AS EXPANDING, NOT AS ANOTHER LANE (the owner: "when expansion
-      // is possible … when i highlight it then i see the option to expand it"):
-      // the verb, an expand glyph and the count — the card's own Inside row.
-      out.push({
-        key: 'row', label: 'Expand', short: 'expand', expand: true,
-        meta: `${K.kids.length} inside`,
-        // the canvas's own "land with the pocket open": the pocket opens the
-        // moment the block is drawn, however long the lane takes to arrive
-        act: () => { TL.landWithPocket(id, () => goToSubject(id, tlTo, 'search')); },
-      });
+    if (sub.polity && destOpen(sub, 'flow')) {
+      out.push({ key: 'flow', glyph: 'flow', label: 'Flow', act: () => { remember(h); SelCard.select(id, null, null, 'search'); SelCard.act('flow'); } });
     }
-    // 3. ANY OTHER LANE ON THE BOARD THAT HOLDS IT — the card's own lane pick.
-    if (onTl) for (const l of lanesOf(id)) {
-      if (l.id === plan.layer || !Layers.has(l.id)) continue;
-      out.push({
-        key: 'lane:' + l.id, label: `In the ${laneShort(l.name)} lane`, short: `in the ${laneShort(l.name)} lane`,
-        act: () => { pickLane(id, l.id); goToSubject(id, tlTo, 'search'); },
-      });
+    if (destOpen(sub, 'map') || (!sub.polity && !sub.minimal && Number.isFinite(sub.start))) {
+      const pl = placeOf(sub);
+      const meta = [pl && pl.label && pl.label !== sub.name ? pl.label : '', sub.polity ? '' : fmtYear(Math.round(sub.start))].filter(Boolean).join(', ');
+      out.push({ key: 'map', glyph: 'map', label: 'Map', meta: meta || undefined, act: () => { remember(h); SelCard.select(id, null, null, 'search'); SelCard.act('map'); } });
     }
-    // 4. THE OTHER VIEWS, when they can draw it — the card's own verdicts and acts.
-    if (r.to !== 'map' && destOpen(sub, 'map')) {
-      out.push({ key: 'map', label: 'On the map', short: 'on the map',
-        act: () => { SelCard.select(id, null, null, 'search'); SelCard.act('map'); } });
+    // THE VIEW YOU ARE ON LEADS when it can show it
+    const hereKey = view === 'map' ? 'map' : view === 'flow' ? 'flow' : null;
+    const hi = hereKey ? out.findIndex(x => x.key === hereKey) : -1;
+    if (hi > 0) out.unshift(...out.splice(hi, 1));
+    return out;
+  }, [view, goToSubject, landIn, landingFor, landStory]);
+
+  /** The rows on screen: the base list with the unfolded row's actions under it. */
+  const [sUnfold, setSUnfold] = useState<string | null>(null);
+  const expandRows = useCallback((base: SRow[], unfold: string | null): SRow[] => {
+    if (!unfold) return base;
+    const i = base.findIndex(r => rowKey(r) === unfold);
+    if (i < 0 || !unfolds(base[i])) return base;
+    const acts: SRow[] = actionsOf(base[i]).map(a => ({ k: 'a', of: unfold, a }));
+    return [...base.slice(0, i + 1), ...acts, ...base.slice(i + 1)];
+  }, [actionsOf]);
+  const sFlat = useMemo(() => expandRows(sRows, sUnfold), [sRows, sUnfold, expandRows]);
+  const sFlatRef = useRef<SRow[]>([]);
+  const sUnfoldRef = useRef<string | null>(null);
+  useEffect(() => { sFlatRef.current = sFlat; sUnfoldRef.current = sUnfold; });
+
+  /** RUN A ROW: an action runs; a subject runs its default (first) action; lanes and views as ever. */
+  const runRow = useCallback((r: SRow | undefined) => {
+    if (!r || !canTake(r)) return;
+    if (r.k === 'a') { leaveField(); r.a.act(); return; }
+    if (unfolds(r)) {
+      const first = actionsOf(r)[0];
+      if (first) { leaveField(); first.act(); return; }
     }
-    if (r.to !== 'flow' && sub.polity && destOpen(sub, 'flow')) {
-      out.push({ key: 'flow', label: 'In Flow', short: 'in Flow',
-        act: () => { SelCard.select(id, null, null, 'search'); SelCard.act('flow'); } });
+    takeRow(r);
+  }, [actionsOf, leaveField, takeRow]);
+
+  /** WALK THE ROWS. Reaching a subject unfolds it and folds the one before. */
+  const walk = useCallback((dir: number) => {
+    const base = sRowsRef.current, flat = sFlatRef.current;
+    if (!flat.length) return;
+    const i = stepSel(flat, sSelRef.current, dir);
+    const t = flat[i];
+    const k = t ? rowKey(t) : null;
+    if (t && unfolds(t) && k !== sUnfoldRef.current) {
+      const next = expandRows(base, k);
+      setSUnfold(k);
+      setSSel(Math.max(0, next.findIndex(r => rowKey(r) === k)));
+      return;
     }
-    return out.slice(0, 5);
-  }, [view, takeRow, goToSubject]);
-  const takeCtx = useCallback((c: Ctx) => { leaveField(); c.act(); }, [leaveField]);
-  /** The selected row's places, once per render of the open list. */
-  const selCtx = useMemo(() => (sRows.length ? ctxOf(sRows[sSel]) : []), [sRows, sSel, ctxOf]);
+    setSSel(i);
+  }, [expandRows]);
 
   /* THE FIELD SAYS WHICH OPTION IS ACTIVE. The cursor never leaves the input,
      so a screen reader learns the highlighted row — or the highlighted place in
@@ -3155,9 +3272,9 @@ export default function Lab() {
   useEffect(() => {
     const box = document.getElementById('cmdk');
     if (!box) return;
-    const act = !sRows.length ? '' : sCtx >= 1 ? `searchCtx-${sCtx}` : `searchRow-${sSel}`;
+    const act = !sFlat.length ? '' : `searchRow-${sSel}`;
     if (act) box.setAttribute('aria-activedescendant', act); else box.removeAttribute('aria-activedescendant');
-  }, [sRows, sSel, sCtx]);
+  }, [sFlat, sSel]);
 
   // The box is markup this file owns but timeline.ts wires; these listeners are
   // additional, never replacements, so nothing about the dimming changes.
@@ -3179,7 +3296,10 @@ export default function Lab() {
         total = 0;
       }
       setSRecent(recent);
-      setSRows(rows); setSTotal(total); setSSel(firstSel(rows)); setSCtx(-1);
+      // THE TOP RESULT ARRIVES UNFOLDED: its actions sit under it, ↵ on the default
+      const top = rows[firstSel(rows)];
+      setSRows(rows); setSTotal(total); setSSel(firstSel(rows));
+      setSUnfold(top && unfolds(top) ? rowKey(top) : null);
       setSQ(q);
       // Two characters is where a query begins — under that there is nothing to
       // answer and nothing to say about it, which is why the list stays shut
@@ -3204,24 +3324,6 @@ export default function Lab() {
       const k = ev.key;
       if ((k === 'k' || k === 'K') && (ev.metaKey || ev.ctrlKey)) return;   // ⌘K refocuses
       const rows = sRowsRef.current;
-      /* THE HIGHLIGHTED ROW'S PLACES ARE ALREADY ON SCREEN (the owner: "the
-         lane selection should be possible to reach by arrows"), so ← and → walk
-         them whatever the caret is doing — this is a search box, and Home/End
-         still move the caret. The default place (chip 0, ticked) is where the
-         row stands with nothing focused, so the first → reaches the next one:
-         Expand, when there is one. Tab and ⇧Tab walk them too, and let go at
-         the ends. Enter lands on the focused chip, Esc unfocuses it first. */
-      const ci = sCtxRef.current;
-      const opts = rows.length ? ctxOf(rows[sSelRef.current]) : [];
-      if (opts.length > 1) {
-        const n = opts.length, at = Math.max(ci, 0);
-        const fwd = k === 'ArrowRight' || (k === 'Tab' && !ev.shiftKey);
-        const back = k === 'ArrowLeft' || (k === 'Tab' && ev.shiftKey);
-        if (fwd && !(k === 'Tab' && at >= n - 1)) { ev.preventDefault(); setSCtx(Math.min(at + 1, n - 1)); return; }
-        if (back && !(k === 'Tab' && ci < 1)) { ev.preventDefault(); setSCtx(at - 1 >= 1 ? at - 1 : -1); return; }
-        if (k === 'Escape' && ci >= 1) { ev.preventDefault(); ev.stopPropagation(); setSCtx(-1); return; }
-        if (k === 'Enter' && ci >= 1) { ev.preventDefault(); const c = opts[ci]; if (c) takeCtx(c); return; }
-      }
       if (k === 'Escape') {
         // Escape in the field closes the LIST first and gives the field up
         // second — two meanings, in the order a person expects them. The
@@ -3237,12 +3339,13 @@ export default function Lab() {
         return;
       }
       if (!rows.length) return;
-      if (k === 'ArrowDown') { ev.preventDefault(); setSCtx(-1); setSSel(i => stepSel(rows, i, 1)); }
-      else if (k === 'ArrowUp') { ev.preventDefault(); setSCtx(-1); setSSel(i => stepSel(rows, i, -1)); }
+      // ↑ ↓ WALK EVERY ROW, actions included; reaching a subject unfolds it
+      if (k === 'ArrowDown') { ev.preventDefault(); walk(1); }
+      else if (k === 'ArrowUp') { ev.preventDefault(); walk(-1); }
       else if (k === 'Enter') {
         ev.preventDefault();
-        const pick = rows[sSelRef.current] || rows[firstSel(rows)];
-        if (pick && canTake(pick)) takeRow(pick);
+        const flat = sFlatRef.current;
+        runRow(flat[sSelRef.current] || flat[firstSel(flat)]);
       }
     };
     const onFocus = () => onInput();
@@ -3263,7 +3366,7 @@ export default function Lab() {
       box.removeEventListener('focus', onFocus);
       box.removeEventListener('blur', onBlurOut);
     };
-  }, [ready, placeSearch, closeSearch, takeRow, buildRows, clearField, ctxOf, takeCtx]);
+  }, [ready, placeSearch, closeSearch, buildRows, clearField, walk, runRow]);
 
   // The list hangs off a rect, so anything that moves the rect moves it too.
   useEffect(() => {
@@ -4948,16 +5051,36 @@ export default function Lab() {
               <small>Try a person, a place, an empire or a year</small>
             </div>
           )}
-          {sRows.map((r, i) => {
-            // A header wherever the KIND changes: the three groups are
-            // contiguous by construction, so this needs no grouping pass — it
-            // just notices the seam.
+          {sFlat.map((r, i) => {
+            // HEADERS: the top result stands alone; the other subjects go under
+            // "Also", then "Lanes" and "Views". Recents are one "Recent" group.
+            const prev = i > 0 ? sFlat[i - 1] : null;
+            const firstC = sFlat.findIndex(x => x.k === 'c' || (x.k === 'l' && x.story));
             const head = sRecent ? (i === 0 ? 'Recent' : null)
-              : i === 0 || sRows[i - 1].k !== r.k
-                ? (r.k === 'c' ? 'In history' : r.k === 'l' ? 'Lanes' : 'Views')
-                : null;
+              : r.k === 'a' ? null
+                : r.k === 'c' || (r.k === 'l' && r.story)
+                  ? (i !== firstC && !sFlat.slice(firstC + 1, i).some(x => x.k === 'c' || (x.k === 'l' && x.story)) ? 'Also' : null)
+                  : prev && (prev.k === r.k || (prev.k === 'l' && !prev.story && r.k === 'l')) ? null
+                    : r.k === 'l' ? 'Lanes' : r.k === 'v' ? 'Views' : null;
             const sel = i === sSel;
-            const key = r.k === 'c' ? r.h.id : r.k === 'l' ? 'l:' + r.l.id : 'v:' + r.v;
+            const key = rowKey(r);
+            const pick = () => { if (i !== sSel) setSSel(i); };
+            if (r.k === 'a') {
+              // ↵ sits on the selected action, or on the default while its subject is selected
+              const parentSel = sFlat[sSel] && rowKey(sFlat[sSel]) === r.of;
+              const isFirst = prev !== null && prev.k !== 'a';
+              const enter = sel || (parentSel && isFirst);
+              return (
+                <button key={key} id={`searchRow-${i}`} type="button" className="tl-sugg__row tl-sugg__act" role="option"
+                  aria-selected={sel} data-sel={String(sel)} data-default={isFirst ? 'true' : undefined}
+                  onMouseDown={e => e.preventDefault()} onMouseEnter={pick} onClick={() => runRow(r)}>
+                  <span className="tl-sugg__glyph" data-g={r.a.glyph} aria-hidden="true">{ACT_GLYPH[r.a.glyph]}</span>
+                  <span className="tl-sugg__actl">{r.a.label}</span>
+                  {r.a.meta && <span className="tl-sugg__actm">{r.a.meta}</span>}
+                  {enter && <span className="tl-sugg__enter" aria-hidden="true">↵</span>}
+                </button>
+              );
+            }
             return (
               <div key={key}>
                 {head && <div className="tl-sugg__group">{head}</div>}
@@ -4967,22 +5090,12 @@ export default function Lab() {
                   // the word) and says why, but it cannot be clicked, cannot
                   // be arrowed onto and cannot frame anything.
                   const dead = r.to === null;
-                  // THE HIGHLIGHTED ROW SHOWS ITS PLACES (the owner: "when i
-                  // highlight it then i see the option to expand it") as a
-                  // line of chips under it — only that row, so the list stays
-                  // one row per thing. The lane after the years and the second
-                  // line would say what the ticked chip says, so they step aside.
-                  // the selected row always carries its chip row (D18: a
-                  // fixed height, so the list never jumps under the arrows)
-                  const ctx = sel && selCtx.length > 0 ? selCtx : null;
-                  const note = ctx ? null : needLine(r, view);
+                  const open = sUnfold === key;
+                  const note = open ? null : needLine(r, view);
                   const yrs = r.h.end > r.h.start ? fmtRange(r.h.start, r.h.end) : fmtYear(r.h.start);
                   return (
-                    <div className="tl-sugg__item" data-sel={String(sel)} data-ctx={ctx ? 'true' : undefined}>
                     <button id={`searchRow-${i}`} className="tl-sugg__row" role="option" aria-selected={sel} data-sel={String(sel)}
-                      /* The row SAYS its places: where Enter lands, and what
-                         ← → reach. */
-                      aria-label={ctx && ctx.length > 1 ? `${r.h.name}, ${yrs}, ${ctx[0].label.toLowerCase()}. Left and right arrows: ${ctx.slice(1).map(c => c.label.toLowerCase() + (c.meta ? ', ' + c.meta : '')).join('; ')}.` : undefined}
+                      aria-expanded={dead ? undefined : open}
                       /* THE STYLING FOLLOWS THE LANDING, NOT THE TIMELINE'S
                          PLAN. `p.need === 'never'` only ever meant "no layer on
                          the timeline draws this", and on the Beliefs view — the
@@ -4993,11 +5106,12 @@ export default function Lab() {
                       data-need={dead ? 'never'
                         : r.to !== view ? 'elsewhere'
                           : r.p.need === 'never' ? 'ready' : r.p.need}
+                      data-open={open ? 'true' : undefined}
                       disabled={dead} aria-disabled={dead || undefined}
                       title={needTitle(r, r.h.name, view) || undefined}
                       onMouseDown={e => e.preventDefault()}
-                      onMouseEnter={() => { if (!dead && i !== sSel) { setSCtx(-1); setSSel(i); } }}
-                      onClick={() => takeRow(r)}>
+                      onMouseEnter={() => { if (!dead) pick(); }}
+                      onClick={() => runRow(r)}>
                       <i className="tl-sugg__dot" style={{ background: catColor(r.h.cat, tokens()) }} aria-hidden="true" />
                       <span className="tl-sugg__name">{r.h.name}</span>
                       <span className="tl-sugg__meta">
@@ -5005,40 +5119,17 @@ export default function Lab() {
                       </span>
                       {note && <span className="tl-sugg__need">{note}</span>}
                     </button>
-                    {ctx && (
-                      <div className="tl-sugg__chips" role="group" aria-label={`Where to see ${r.h.name}`}
-                        onMouseLeave={() => setSCtx(-1)}>
-                        {ctx.map((c, j) => (
-                          <button key={c.key} id={`searchCtx-${j}`} type="button" tabIndex={-1}
-                            className="tl-sugg__chip" role="option"
-                            aria-selected={j === Math.max(sCtx, 0)} data-sel={String(j === sCtx)}
-                            data-default={j === 0 ? 'true' : undefined}
-                            aria-label={c.label + (c.meta ? `, ${c.meta}` : '') + (j === 0 ? ', default' : '')}
-                            title={c.expand ? 'Land it with its contents open under it, on its own row'
-                              : j === 0 ? 'Enter lands it here' : undefined}
-                            onMouseDown={e => e.preventDefault()}
-                            onMouseEnter={() => setSCtx(j === 0 ? -1 : j)}
-                            onClick={() => takeCtx(c)}>
-                            {c.expand && (
-                              <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 3h7M3.5 6.5l2.5 2.5 2.5-2.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                            )}
-                            <span>{c.label}</span>
-                            {c.meta && <span className="tl-sugg__chip-n">{c.meta}</span>}
-                            {j === 0 && <span className="tl-sugg__enter" aria-hidden="true">↵</span>}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    </div>
                   );
                 })() : r.k === 'l' ? (
                   <button id={`searchRow-${i}`} className="tl-sugg__row tl-sugg__row--lane" role="option" aria-selected={sel} data-sel={String(sel)}
-                    title={r.l.on
-                      ? `“${r.l.name}” is on the board — find it in the panel.`
-                      : `Shows the “${r.l.name}” lane: ${r.l.n} things.`}
+                    data-open={r.story && sUnfold === key ? 'true' : undefined}
+                    title={r.story ? `The story of ${r.l.name.replace(/ history$/i, '')}: its lane, ${r.l.n} things.`
+                      : r.l.on
+                        ? `“${r.l.name}” is on the board — find it in the panel.`
+                        : `Shows the “${r.l.name}” lane: ${r.l.n} things.`}
                     onMouseDown={e => e.preventDefault()}
-                    onMouseEnter={() => { setSCtx(-1); setSSel(i); }}
-                    onClick={() => takeRow(r)}>
+                    onMouseEnter={pick}
+                    onClick={() => runRow(r)}>
                     <i className="tl-sugg__dot" aria-hidden="true"
                       style={{ background: r.l.si === null ? 'var(--tl-ink-3)' : `var(--s${r.l.si + 1})` }} />
                     <span className="tl-sugg__name">{r.l.name}</span>
@@ -5046,14 +5137,14 @@ export default function Lab() {
                       {/* `r.l.hidden` is gone from this line, not from search.ts's
                           tuple: a lane on the board is drawn, so the third
                           state it named cannot happen any more. */}
-                      {r.l.on ? 'on the board' : `lane · ${r.l.n}`}
+                      {r.story ? `lane · ${r.l.n}` : r.l.on ? 'on the board' : `lane · ${r.l.n}`}
                     </span>
                   </button>
                 ) : (
                   <button id={`searchRow-${i}`} className="tl-sugg__row tl-sugg__row--view" role="option" aria-selected={sel} data-sel={String(sel)}
                     onMouseDown={e => e.preventDefault()}
-                    onMouseEnter={() => { setSCtx(-1); setSSel(i); }}
-                    onClick={() => takeRow(r)}>
+                    onMouseEnter={pick}
+                    onClick={() => runRow(r)}>
                     <i className="tl-sugg__dot tl-sugg__dot--view" aria-hidden="true" />
                     <span className="tl-sugg__name">{VIEWS[r.v].name}</span>
                     <span className="tl-sugg__meta">

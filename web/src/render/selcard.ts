@@ -444,6 +444,7 @@ export const SelCard = {
   _noteOpen: false,
   /** the context line's menu is open (Timeline only) */
   _ctxOpen: false,
+  _kbdClick: false,
   _ro: null as ResizeObserver | null,
   _settle: 0,
 
@@ -463,12 +464,14 @@ export const SelCard = {
         // than [disabled] so its reason stays reachable by keyboard and by
         // pointer — which means the no-op has to live here, not in the DOM.
         if (act.getAttribute('aria-disabled') === 'true') return;
+        this._kbdClick = e.detail === 0;              // Enter/Space synthesise a detail-0 click
         this.act(act.dataset.act!);
         return;
       }
       // A row in the context line's menu — see pickCtx().
       const cx = t?.closest?.('[data-ctx]') as HTMLElement | null;
-      if (cx) { e.preventDefault(); this.pickCtx(Number(cx.dataset.ctx)); return; }
+      // e.detail is 0 for a click synthesised from Enter/Space: a keyboard pick
+      if (cx) { e.preventDefault(); this.pickCtx(Number(cx.dataset.ctx), e.detail === 0); return; }
       // A row in the Timeline disclosure — see chooseLane().
       const lane = t?.closest?.('[data-lane]') as HTMLElement | null;
       if (lane) { e.preventDefault(); this.chooseLane(lane.dataset.lane!); return; }
@@ -958,7 +961,8 @@ export const SelCard = {
       // dot (named in its tooltip and to a screen reader): "● Europe · States
       // & empires" fits the identity column where "Power & states · Europe ·
       // States & empires" wrapped mid-phrase. No place: the domain is the line.
-      `<span class="tl-selcard__dot" aria-hidden="true"${where ? ` title="${attr(catLabel(s))}"` : ''}></span>` +
+      // (the picker carries the dot INSIDE it — its hover fill holds the whole line)
+      (lane && where && ctxs.length ? '' : `<span class="tl-selcard__dot" aria-hidden="true"${where ? ` title="${attr(catLabel(s))}"` : ''}></span>`) +
       `<span class="tl-selcard__cat${where ? ' tl-sr' : ''}" title="${attr(typeLabel(s))}">${esc(catLabel(s))}${where ? ',' : ''}</span>` +
       // ONE PHRASE PER STEP (11. 12. 2026): "Middle East & Africa · States &
       // empires" wrapped mid-phrase ("States &" / "empires") and left the dot
@@ -972,7 +976,7 @@ export const SelCard = {
       (where
         ? (lane && ctxs.length
           ? `<button type="button" class="tl-selcard__ctxbtn" data-act="ctxmenu" aria-haspopup="menu" aria-expanded="${this._ctxOpen}"` +
-            ` title="Where to see it on the Timeline">${steps(where)}` +
+            ` title="Where to see it on the Timeline"><span class="tl-selcard__dot" aria-hidden="true" title="${attr(catLabel(s))}"></span>${steps(where)}` +
             `<svg class="tl-selcard__ctxchev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 3.75L5 6.25l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`
           : `<span class="tl-selcard__where">${steps(where)}</span>`)
         : '') +
@@ -1084,14 +1088,16 @@ export const SelCard = {
     return html + `</div>`;
   },
   /** A pick from the context menu: Lab lands it there; the line follows the pick. */
-  pickCtx(i: number) {
+  pickCtx(i: number, kbd = false) {
     const s = describe(SelStore.id); if (!s) return;
     const c = contextsOf(s.id)[i]; if (!c) return;
     this._ctxOpen = false;
     if (this.wiring?.landIn) this.wiring.landIn(s.id, c);
     else { pickLane(s.id, c.lane); this.wiring?.showOnTimeline(s.id); }
     this.paint(); this.placeSoon();
-    (this.el?.querySelector('.tl-selcard__ctxbtn') as HTMLElement | null)?.focus();
+    // the keyboard goes back to the line; a pointer pick leaves no focus behind
+    if (kbd) (this.el?.querySelector('.tl-selcard__ctxbtn') as HTMLElement | null)?.focus();
+    else (document.activeElement as HTMLElement | null)?.blur?.();
   },
 
   placePath(s: Subject): string | null {
@@ -1458,10 +1464,12 @@ export const SelCard = {
         this._ctxOpen = !this._ctxOpen;
         this.paint(); this.placeSoon();
         const el = this.el;
+        // focus moves into the menu (so the arrows walk it); the ring shows only
+        // for keyboard focus — selcard.css :focus-visible
         if (this._ctxOpen && el) {
           const it = (el.querySelector('.tl-selcard__ctxitem[aria-checked="true"]') || el.querySelector('.tl-selcard__ctxitem')) as HTMLElement | null;
-          it?.focus();
-        } else (el?.querySelector('.tl-selcard__ctxbtn') as HTMLElement | null)?.focus();
+          it?.focus(this._kbdClick ? undefined : ({ focusVisible: false } as FocusOptions));
+        }
         break;
       }
       case 'lane': {
