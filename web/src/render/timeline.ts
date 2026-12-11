@@ -4579,7 +4579,10 @@ export const TL = {
     });
     if (!this._storesBound) {
       this._storesBound = true;
-      TimeStore.subscribe(() => this.paint());
+      // ASKED, NOT PAINTED (schedule): during a pan Lab's rAF loop publishes the
+      // centre year every 90 ms, and a synchronous paint here was a SECOND full
+      // render inside a frame that was already painting the drag
+      TimeStore.subscribe(() => this.schedule());
       SelStore.subscribe(() => {
         // A CLOSED CARD TAKES THE CURSOR WITH IT (audit D2): the line came back
         // from a pointer that had not moved; the next move draws it again
