@@ -1781,6 +1781,66 @@ export const TL = {
     return byLayer;
   },
 
+  /* ══ THE REGION'S BARS, BEFORE ANY LANE IS LAID OUT (11. 12. 2026) ═══════
+     Two rules used to be answered inside ONE lane, and the region stopped
+     being one lane when it split into Essentials, States & empires and the
+     library facets:
+       · THE ZONE-CAP FOLD (fold.ts). "Qin unifies China" is a dot in Asia ·
+         Essentials; the Qin dynasty it caps is a bar in Asia · States &
+         empires. Asked of its own lane only, the fold never fired, so every
+         curated founding stood as a dot beside the bar it is the edge of.
+       · ESSENTIALS OWNS THE OVERVIEW (coordinator, 11. 12. 2026). "The
+         Renaissance" is a spread in Europe · Essentials and an era row in
+         Europe · Art & culture; "Industrial Revolution" the same with Science.
+         With both lanes on the board the library copy goes; with Essentials
+         folded or off, it shows.
+     So this runs once per frame, before PHASE A, over every region lane on
+     the board, with the SAME admission test PHASE A gives a bar (the dial,
+     the window, the rung, the selection) — keep the two in step. Keyed by
+     lane key; a region's lanes share one entry. */
+  regionBars(byLane: Map<string, SpreadItem[]>, sel: string | null, rels: ReturnType<typeof relOf> | null, q: string) {
+    type RB = { bars: Set<string>; essNames: Set<string>; matched: Set<string> };
+    const byRegion = new Map<string, RB>();
+    const out = new Map<string, { rb: RB; ess: boolean }>();
+    for (const def of this.laneDefs()) {
+      if (def.kind === 'group' || def.hidden || !def.layerId) continue;
+      const ld = layerDef(def.layerId);
+      if (!ld || !['EU', 'ME', 'AS', 'AM'].includes(ld.subject) || ld.facet === 'all') continue;
+      let rb = byRegion.get(ld.subject);
+      if (!rb) byRegion.set(ld.subject, rb = { bars: new Set(), essNames: new Set(), matched: new Set() });
+      out.set(def.key, { rb, ess: ld.facet === 'ess' });
+      for (const it of byLane.get(def.key) || []) {
+        if (this.off.has(it.cat)) continue;
+        const landed = Layers.landed.has(it.id);
+        if (!passesDetail(def.detail, def.kind as any, it.lvl, it.type, it.start, it.end) && !landed) continue;
+        if (this.winV(it.v0, it.v1) <= 0.02) continue;
+        if (!this.showsAt(it.lvl, def.detail, def.isCur) && !landed && !lit(it.id, sel, rels)) continue;
+        rb.bars.add(it.id);
+        // only a record that is not an EVENTS row claims the name, as in
+        // ensureCorpus's own per-layer dedupe — an adopted big war does not
+        if (ld.facet === 'ess' && !it.ev) rb.essNames.add(it.name.toLowerCase());
+      }
+    }
+    // a search for a folded founding lights its bar, in whichever lane it is
+    if (q) for (const t in FOLD) {
+      const ev = EVENTS.find(e => e[2] === t);
+      if (ev && queryMatch({ name: t, tags: ev[5] || '', start: ev[0], end: ev[1] }, this.q) > 0) {
+        for (const rb of byRegion.values()) rb.matched.add(FOLD[t].spread);
+      }
+    }
+    return {
+      /** the founding's bar is drawn somewhere in this lane's region */
+      folds: (laneKey: string, spreadId: string) => !!out.get(laneKey)?.rb.bars.has(spreadId),
+      /** a library lane's EVENTS copy of a bar its region's Essentials draws */
+      shadowed: (laneKey: string, it: SpreadItem) => {
+        const o = out.get(laneKey);
+        return !!o && !o.ess && !!it.ev && it.id !== sel && !Layers.landed.has(it.id)
+          && o.rb.essNames.has(it.name.toLowerCase());
+      },
+      matched: (laneKey: string, id: string) => !!out.get(laneKey)?.rb.matched.has(id),
+    };
+  },
+
   /**
    * THE DETAIL DIAL, WHERE THE RENDERER HONOURS IT.
    *
@@ -2084,6 +2144,7 @@ export const TL = {
       capS: number; capE: number;
     }
     const drafts: Draft[] = [];
+    const region = this.regionBars(byLane, sel, rels, q);   // the fold and Essentials' claim, across lanes
 
     // ══ PHASE A — what is visible, and how much height each row ASKS for ═════
     for (const def of this.laneDefs()) {
@@ -2112,6 +2173,7 @@ export const TL = {
       const wants: number[] = [];
       for (const it of corpus) {
         if (this.off.has(it.cat)) continue;
+        if (region.shadowed(laneId, it)) continue;            // Essentials draws it (regionBars)
         // THE DIAL IS ABSOLUTE AND COMES FIRST. It is a statement about content
         // ("only the turning points", "everything we hold"), so it is decided
         // before anything looks at the viewport or the zoom.
@@ -2222,7 +2284,7 @@ export const TL = {
         const title = ev[2];
         const isMatch = !!q && queryMatch({ name: title, tags: ev[5] || '', start: ev[0], end: ev[1] }, this.q) > 0;
         const fold = FOLD[title];
-        if (fold && drawn.has(fold.spread)) {
+        if (fold && (drawn.has(fold.spread) || region.folds(laneId, fold.spread))) {
           if (isMatch) foldedMatch.add(fold.spread);   // a search for it lands on its parent
           continue;
         }
@@ -2313,7 +2375,7 @@ export const TL = {
       const evRows = Math.max(Math.min(eventCap, nOn, maxT), pk.tiers, events.length ? 1 : 0);
       const evRaw = new Array<number>(evRows).fill(1);
       while (evSpare.length < evRows) evSpare.push(false);
-      if (foldedMatch.size) for (const v of vis) if (foldedMatch.has(v.it.id)) v.isMatch = true;
+      for (const v of vis) if (foldedMatch.has(v.it.id) || region.matched(laneId, v.it.id)) v.isMatch = true;
       // era-row candidates, gathered from everything VISIBLE (not just what
       // survived the budget) — whether they are already drawn is decided after
       // the global trim, which is the only point at which that is finally known.
