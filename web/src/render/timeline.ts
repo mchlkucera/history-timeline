@@ -8,9 +8,9 @@
 // old spreadsheets, live. One piecewise C1 scale (shared.ts tv/ty) runs the wheel from
 // a decade to the Big Bang with no mode switch; the old log toggle is dead.
 import {
-  $, BELIEFS, EVENTS, POLITIES, catColor, clamp, fitCanvas, fmtRange, fmtSpan, fmtY, fmtYear, fontUI,
+  $, BELIEFS, EVENTS, POLITIES, catColor, clamp, fitCanvas, fmtRange, fmtSpan, fmtYear, fontUI,
   hideTip, reduceMotion, repaintOnFonts, showTip, tokens,
-  tv, ty, VFULL, timeTicks, withA, hexHsl, varyColor, inkFor, clampV, clampDomain, mix, contrast,
+  tv, ty, VFULL, axisTicks, withA, hexHsl, varyColor, inkFor, clampV, clampDomain, mix, contrast,
   TimeStore, SelStore, evId, LANES, sharpnessOf,
   textW, ellipsize, clearTextCache,
 } from './shared';
@@ -608,16 +608,9 @@ const ND_LVL = 2;
 /** A bar under this drawn height names itself at 12/600 rather than 13/600. */
 const EXP_MIN_H = 13;
 const STUB_MIN = 5;
-/** The axis ticks in the one shared year form (fmtYear 'axis'), the era tick
- *  standing at year 1 — "1 CE", the rail's word — not at a year 0 that never was.
- *  Deep-time ticks ("12 kya") keep their own form. */
-export function axisTicks(d0: number, d1: number, px: number): { y: number; label: string }[] {
-  return timeTicks(d0, d1, px).map(t => {
-    if (t.label !== fmtY(t.y)) return t;
-    const y = t.y === 0 ? 1 : t.y;
-    return { y, label: fmtYear(y, 'axis') };
-  });
-}
+/** The axis ticks in the one shared year form — shared.ts axisTicks, which the
+ *  bottom bar draws with too, so the board and the bar both say "1 CE". */
+export { axisTicks };
 /* ONE INK PER THEME, NOT PER BAR (audit D30). In dark both candidate inks are
    near-equal on the mid-bright fills, so inkFor's per-bar winner flipped from
    bar to bar along one lane ("Spanish E…" dark, "Portuguese Empire" light).

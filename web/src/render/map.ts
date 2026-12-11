@@ -12,7 +12,6 @@ import {
 } from './gesture';
 import { SelCard } from './selcard';
 import { plateScale, stageHeight } from './frame';
-import { posOf } from './globe/eras';
 import { describe, featureLabel, interiorPoint, polityForFeature, registerSubject, territoryAt } from './subject';
 
 /* =============================================================================
@@ -258,37 +257,6 @@ const DEEP_NAMES: DeepName[] = [
   { name: 'Atlantic Ocean', sea: true, card: 'Opened as Pangaea broke up, first between North America and Africa about 180 million years ago, then between South America and Africa. It is still widening by a few centimetres a year.',
     at: { 66: [-35, 22], 50: [-38, 22], 35: [-40, 22], 20: [-42, 22], 10: [-42, 22] } },
 ];
-
-/**
- * ONE RAIL, TWO SCALES. On the Map the rail carries deep time too: a
- * compressed stub at the left (DEEP_RAIL % of the width) from 1 billion years
- * ago to 3000 BCE, then the shared history ruler (rail.ts) unchanged in the
- * rest. The stub is the globe's own piecewise scale (eras.ts posOf) down to
- * 10 Ma, then a short logarithmic tail to 3000 BCE so a moment between
- * (1 Ma, 100 ka) still has a place and is never pinned to an edge.
- */
-export const DEEP_RAIL = 26;
-const STUB_GEO = 0.84;                       // share of the stub the geological scale gets
-const P1000 = posOf(1000), P10 = posOf(10);
-const SEAM_MA = (YREF + 3000) / 1e6;         // 3000 BCE in Ma
-export function deepRailPos(ma: number): number {
-  const m = clamp(ma, SEAM_MA, 1000);
-  const f = m >= 10
-    ? (posOf(m) - P1000) / (P10 - P1000) * STUB_GEO
-    : STUB_GEO + (1 - STUB_GEO) * (Math.log10(10 / m) / Math.log10(10 / SEAM_MA));
-  return f * DEEP_RAIL;
-}
-export function mapRailPos(year: number, hist: (y: number) => number): number {
-  if (year >= -3000) return DEEP_RAIL + (100 - DEEP_RAIL) * hist(year) / 100;
-  return deepRailPos((YREF - year) / 1e6);
-}
-export function mapRailYear(pct: number, histInv: (p: number) => number): number {
-  if (pct >= DEEP_RAIL) return histInv((pct - DEEP_RAIL) / (100 - DEEP_RAIL) * 100);
-  // invert the stub by bisection — monotone, 40 halvings is far below a pixel
-  let lo = SEAM_MA, hi = 1000;
-  for (let i = 0; i < 40; i++) { const mid = Math.sqrt(lo * hi); if (deepRailPos(mid) > pct) lo = mid; else hi = mid; }
-  return maYear(Math.sqrt(lo * hi));
-}
 
 /** The reconstructions in hand, as one Path2D each in the deep world's units
  *  (1000 × 500, 90°N to 90°S), and the requests in flight. */

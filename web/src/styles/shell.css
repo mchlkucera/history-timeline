@@ -1249,7 +1249,6 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
 
 .tl-timerail {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: stretch;
   background: var(--tl-surface);
   border-top: var(--tl-border) solid var(--tl-rule);
@@ -1261,11 +1260,8 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
 .tl-timerail__year {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
   justify-content: center;
   gap: 1px;
-  min-width: 122px;
-  padding: 0 var(--tl-space-5);
   border-right: var(--tl-border) solid var(--tl-rule-soft);
 }
 .tl-year {
@@ -1283,54 +1279,11 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   color: var(--tl-ink-3);
 }
 
-/* A WINDOW IS NOT A MOMENT, AND IT IS NOT THE SAME SIZE OF TYPE.
-
-   "Lets instead of keeping the middle year in the counter keep FROM-TO years."
-   On a span view this cell holds two years and a dash instead of one year, and
-   at full zoom-out that is "13.8 billion yrs ago – 2026" — twenty-seven glyphs
-   where the moment views have four. At 32px it would take a third of a 1440px
-   rail and every pixel of a 390px one.
-
-   So the range takes the next step DOWN the type scale (18px) and is allowed to
-   wrap, right-aligned, at the space either side of its dash — which is exactly
-   where a range should break if it must. The cell's max-width is what protects
-   the scale: the ruler is the instrument here and the counter is the label, so
-   the counter yields first. Everything else about the cell — mono, tabular,
-   right-aligned, the caption underneath — is unchanged, because a range is
-   still a measurement and §4 governs measurements. */
-.tl-timerail__year[data-range="true"] { max-width: 30vw; }
-.tl-timerail__year[data-range="true"] .tl-year {
-  font-size: var(--tl-text-lg);
-  letter-spacing: 0;
-  text-align: right;
-  text-wrap: balance;
-}
-/* ON A PHONE THE RAIL IS 56px AND THE CELL MAY NOT EXCEED IT. Measured at 390:
-   an 18px range wrapped to two lines and the caption to a third, and the cell
-   came out 68px inside a 56px rail — 12px of readout hanging below the bottom
-   of the window. So the range takes one more step down (13px, ~14px a line, so
-   even a three-line deep-time range clears it), the caption is held to one line,
-   and the cell may take almost half the rail's width before it wraps at all. */
-@media (max-width: 759px) {
-  .tl-timerail__year[data-range="true"] { max-width: 46vw; overflow: hidden; }
-  .tl-timerail__year[data-range="true"] .tl-year { font-size: var(--tl-text-base); }
-  .tl-timerail__year[data-range="true"] .tl-year__era { white-space: nowrap; }
-}
-
 /* The ruled scale */
 .tl-scale {
   position: relative;
   overflow: hidden;
   min-width: 0;
-}
-.tl-scale__era {
-  position: absolute;
-  top: var(--tl-space-3);
-  transform: translateX(-50%);
-  font-size: var(--tl-text-2xs);
-  color: var(--tl-ink-3);
-  white-space: nowrap;
-  pointer-events: none;
 }
 .tl-scale__label {
   position: absolute;
@@ -1343,28 +1296,8 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   white-space: nowrap;
   pointer-events: none;
 }
-/* End-cap labels name the EXTENT of the scale rather than one tick, so they
-   are anchored to its ends. Centring them on a percentage makes them hang off
-   the end and get clipped by the readout as soon as the scale gets short. */
-/* thinned by Lab.tsx when it would come within 12px of a stronger label (N4) */
-.tl-scale .tl-scale__label[data-thin] { visibility: hidden; }
 .tl-scale .tl-scale__label { line-height: 14px; }
-.tl-scale__label--start { left: var(--tl-space-4); transform: none; }
-.tl-scale__label--end   { left: auto; right: var(--tl-space-4); transform: none; }
 
-/* Minor ticks every 2%, major every 10%. Both anchored to the bottom edge. */
-.tl-scale__ticks {
-  position: absolute;
-  left: 0; right: 0;
-  bottom: var(--tl-scale-base, 16px);
-  height: 6px;
-  background-image: repeating-linear-gradient(90deg, var(--tl-tick) 0 1px, transparent 1px 2%);
-  pointer-events: none;
-}
-.tl-scale__ticks--major {
-  height: 12px;
-  background-image: repeating-linear-gradient(90deg, var(--tl-tick-major) 0 1px, transparent 1px 10%);
-}
 /* The rule the ticks are engraved on. */
 .tl-scale::after {
   content: "";
@@ -1828,14 +1761,10 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
 
   .tl-readout { display: none; }
 
-  .tl-timerail__year { min-width: 86px; padding: 0 var(--tl-space-4); }
   .tl-year { font-size: var(--tl-text-xl); }
   .tl-scale { --tl-scale-base: 14px; }
-  .tl-scale__era { display: none; }
   .tl-scale__label { top: 9px; }
   .tl-index { --tl-index-gap0: 7px; --tl-index-gap1: 25px; }
-  /* Only two anchors survive; the year readout carries the rest. */
-  .tl-scale__label[data-minor], .tl-scale__label[data-edge] { display: none; }
   .tl-index__flag { display: none; }
   .tl-transport { gap: var(--tl-space-2); }
 
@@ -2090,8 +2019,7 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
   color: var(--tl-ink-3);
   white-space: nowrap;
 }
-.tl-timerail__year { gap: 2px; min-width: 112px; padding: 0 12px; }
-.tl-timerail__year[data-range="true"] .tl-year { font-size: var(--tl-text-title); }
+.tl-timerail__year { gap: 2px; }
 .tl-scale__label { font-family: var(--tl-font-ui); font-size: var(--tl-text-meta); color: var(--tl-ink-3); }
 /* A panel's chevron is expanded at rest — so its open state is not a pressed box. */
 .tl-panel__hd .tl-iconbtn[aria-expanded] { background: transparent; color: var(--tl-ink-3); }

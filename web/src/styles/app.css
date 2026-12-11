@@ -1097,19 +1097,6 @@ body.tl-dragging { cursor: grabbing; }
 .tl-app[data-rail="off"] { grid-template-rows: auto minmax(0, 1fr) 0; }
 .tl-app[data-rail="off"] .tl-timerail { display: none; }
 
-/* Snapshot engraving — the 18 world snapshots as 1px marks at railPos(year).
-   The generic 2% / 10% ruling stays underneath as the ruler. */
-.tl-scale__stop {
-  position: absolute;
-  bottom: var(--tl-scale-base, 16px);
-  width: 1px;
-  height: 9px;
-  background: var(--tl-tick-major);
-  pointer-events: none;
-  z-index: 1;
-}
-.tl-scale__stop[data-here="true"] { background: var(--tl-ink); height: 12px; }
-
 /* The visible zoom window, for the views whose canvas axis IS time. */
 .tl-scale__span {
   position: absolute;
@@ -1172,13 +1159,8 @@ body.tl-dragging { cursor: grabbing; }
 .tl-scale__sel[data-open~="r"] { mask-image: linear-gradient(270deg, transparent, #000 24px); }
 
 /* Cube's rail is a legend, not a control: no thumb, no index, no transport.
-   It must look inert rather than like a control that ignores you — including
-   the readout, which at 32px would read as "the current year". */
+   It must look inert rather than like a control that ignores you. */
 .tl-scale[data-inert="true"] { cursor: default; }
-.tl-timerail__year[data-legend="true"] .tl-year {
-  font-size: var(--tl-text-md);
-  color: var(--tl-ink-2);
-}
 
 /* ── Search suggestions ───────────────────────────────────────────────────────
    The founder: "When searching add a dropdown with the listed options so that I
@@ -2115,77 +2097,6 @@ body.tl-dragging { cursor: grabbing; }
    narrow-width layers (two-row rail, folded panel bars) left on the plot.
    ═════════════════════════════════════════════════════════════════════════════ */
 
-/* ── ONE RAIL LAYOUT (audit 10 Dec 2026, D12 / N11 / D8) ───────────────────
-   "One layout: left cluster in fixed slots · fixed-width readout · track ·
-   Reading cell." The four columns are the same on every view and at every
-   readout text, so the track starts at the same x whether the rail reads
-   "1783", "77 – 157" or "2246 BCE – 2780" (measured before: x=217 vs x=185),
-   and a view switch never slides it. Slots, left to right:
-     1 · transport   ‹ ▶ › — Borders and Habitation; empty elsewhere
-     2 · options     View options — wherever the view has any
-   An empty slot keeps its width: that is the whole point. */
-.tl-timerail {
-  --tl-rail-ico: var(--tl-ctl, 28px);
-  --tl-rail-tools: calc(var(--tl-space-4) + 3 * var(--tl-rail-ico) + 4px + 9px + var(--tl-rail-ico) + var(--tl-space-2));
-  --tl-rail-readout: 176px;
-  grid-template-columns: var(--tl-rail-tools) var(--tl-rail-readout) minmax(0, 1fr) auto;
-}
-.tl-timerail__tools {
-  display: grid;
-  grid-template-columns: calc(3 * var(--tl-rail-ico) + 4px) var(--tl-rail-ico);
-  column-gap: 9px;
-  align-items: center;
-  justify-content: start;
-  min-width: 0;
-  width: var(--tl-rail-tools);
-  padding: 0 var(--tl-space-2) 0 var(--tl-space-4);
-  overflow: hidden;
-}
-.tl-timerail__tools > .tl-railctl { grid-column: 1; grid-row: 1; }
-.tl-timerail__tools > .tl-timerail__opts { grid-column: 2; grid-row: 1; }
-/* the hairline between the two slots, drawn only when both are filled */
-.tl-timerail__tools:has(> .tl-railctl:not([hidden]) .tl-transport) > .tl-timerail__opts {
-  box-shadow: -5px 0 0 -4px var(--tl-rule-soft);
-}
-
-/* Explicit columns, so a cell can be dropped without the rest re-flowing. */
-.tl-timerail > .tl-timerail__tools { grid-column: 1; grid-row: 1; }
-.tl-timerail > .tl-timerail__year  { grid-column: 2; grid-row: 1; }
-.tl-timerail > .tl-scale           { grid-column: 3; grid-row: 1; }
-.tl-timerail > .tl-timerail__read  { grid-column: 4; grid-row: 1; }
-/* A VIEW WITH NOTHING TO PLAY OR SET (Timeline, Vertical) does not show two
-   blank slots: the readout takes their width and starts at the rail's left
-   edge. The column widths are unchanged, so the track does not move. Phones
-   keep the slots: the folded layers button sits there. */
-@media (min-width: 760px) {
-  .tl-timerail:not(:has(> .tl-timerail__tools > .tl-railctl:not([hidden]) .tl-transport, > .tl-timerail__tools > .tl-timerail__opts)) > .tl-timerail__tools { display: none; }
-  .tl-app .tl-timerail:not(:has(> .tl-timerail__tools > .tl-railctl:not([hidden]) .tl-transport, > .tl-timerail__tools > .tl-timerail__opts)) > .tl-timerail__year {
-    grid-column: 1 / 3;
-    width: auto;
-    align-items: flex-start;
-    text-align: left;
-    padding-left: var(--tl-space-5);
-  }
-}
-
-/* The transport, as icons in slot 1. Ids and handlers are unchanged. */
-.tl-railctl { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.tl-railctl[hidden] { display: none; }
-.tl-railctl :is(.tl-cluster, .tl-transport) { display: flex; align-items: center; gap: 2px; flex-wrap: nowrap; }
-
-/* THE READOUT IS A FIXED WIDTH (D8). Right-aligned against the track, so a
-   shorter range grows leftwards into its own cell and never moves the track. A
-   long deep-time range wraps onto a second line inside the cell instead. */
-.tl-app .tl-timerail__year {
-  width: var(--tl-rail-readout);
-  min-width: 0;
-  max-width: none;
-  overflow: hidden;
-  text-align: right;
-}
-.tl-app .tl-timerail__year .tl-year,
-.tl-app .tl-timerail__year .tl-year__era { max-width: 100%; }
-
 /* HORIZON IN ONE ROW (D4): city · year (64px) · presets, in View options. */
 .tl-hzrow { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .tl-hzrow > #hzCity { flex: 1 1 auto; min-width: 0; }
@@ -2210,69 +2121,6 @@ body.tl-dragging { cursor: grabbing; }
    is not drawn at all — at every width now, not only on a phone. */
 .tl-panel[data-panel="views"][data-collapsed="true"] { display: none; }
 
-/* ── Step 4: READING, one line of the rail's right cell ─────────────────── */
-.tl-timerail__read {
-  position: relative;
-  width: 340px;
-  min-width: 0;
-  border-left: var(--tl-border) solid var(--tl-rule-soft);
-}
-.tl-timerail__read[hidden], .tl-timerail__read > .tl-panel[hidden] { display: none !important; }
-.tl-timerail__read > .tl-panel[data-collapsed="true"] {
-  position: static;
-  width: auto;
-  height: 100%;
-  max-height: none;
-  display: flex;
-  flex-direction: row-reverse;
-  align-items: center;
-  gap: 4px;
-  margin: 0;
-  padding: 0 6px 0 12px;
-  background: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  cursor: pointer;
-}
-.tl-timerail__read > .tl-panel[data-collapsed="true"]:hover { background: var(--tl-hover); }
-.tl-timerail__read > .tl-panel[data-collapsed="true"] .tl-panel__hd { height: auto; padding: 0; flex: none; }
-.tl-timerail__read > .tl-panel[data-collapsed="true"] .tl-panel__title,
-.tl-timerail__read > .tl-panel[data-collapsed="true"] .tl-cube-stats { display: none; }
-.tl-timerail__read > .tl-panel[data-collapsed="true"] .tl-panel__bd {
-  display: block;
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 0;
-  overflow: hidden;
-}
-.tl-timerail__read > .tl-panel[data-collapsed="true"] .caption {
-  margin: 0;
-  font-size: var(--tl-text-meta);
-  line-height: 1.35;
-  color: var(--tl-ink-2);
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-/* opened: the same panel, rising out of the rail as a sheet */
-.tl-timerail__read > .tl-panel:not([data-collapsed="true"]) {
-  position: absolute;
-  /* PINNED 12px FROM THE EDGE (audit D5). .tl-panel--bl also sets left, and
-     with left + right + width over-constrained the left won: the open panel
-     ran 1113–1453 at 1440, its chevron half off-screen. */
-  left: auto;
-  max-width: calc(100vw - 2 * var(--tl-space-5));
-  right: var(--tl-space-5);
-  bottom: calc(100% + var(--tl-space-4));
-  width: 340px;
-  max-height: min(50vh, 440px);
-  overflow-y: auto;
-}
-
 /* The modes, the switcher, search and the app menu: styles/topbar.css. */
 
 /* ── One top bar, 44px, at every width below the desktop ──────────────────── */
@@ -2291,44 +2139,20 @@ body.tl-dragging { cursor: grabbing; }
   .tl-rail__mid > .tl-seg { margin-right: 0; }
 }
 
-/* THE RAIL ON A TABLET (760–1023): same columns, tighter cells, so the track
-   keeps room for its labels between the slots and the Reading line. */
-@media (min-width: 760px) and (max-width: 1023px) {
-  .tl-timerail { --tl-rail-readout: 136px; }
-  .tl-timerail__read { width: 232px; }
-}
-
 @media (max-width: 759px) {
   .tl-rail { column-gap: 6px; padding: 0 6px 0 4px; }
   .tl-rail > .tl-mark { padding-left: 0; }
   .tl-rail > .tl-rail__end { padding-right: 0; gap: 2px; }
   .tl-rail__mid { gap: 4px; }
-  /* ── The year rail: icon controls on the left, then the moment ───────── */
-  /* a finger drags the scale and pinches the map: the steppers stay on the
-     desktop, so slot 1 is Play alone — the same two slots, narrower */
-  .tl-railctl .tl-transport > .tl-iconbtn:not(.tl-play):not([aria-label="Reset view"]) { display: none; }
-  .tl-timerail {
-    --tl-rail-tools: calc(4px + 2 * var(--tl-rail-ico) + 4px + 2px);
-    --tl-rail-readout: 104px;
-  }
-  .tl-timerail__tools {
-    grid-template-columns: var(--tl-rail-ico) var(--tl-rail-ico);
-    column-gap: 4px;
-    padding: 0 2px 0 4px;
-  }
-  .tl-timerail__tools:has(> .tl-railctl:not([hidden]) .tl-transport) > .tl-timerail__opts { box-shadow: none; }
-  .tl-timerail__read { display: none; }
-  .tl-app .tl-timerail__year { padding: 0 var(--tl-space-3) 0 var(--tl-space-2); }
-
   /* ── The view's options: a sheet you open, never a bar left on the plot ── */
   .tl-panel[data-panel="views"] { max-height: 46dvh; }
   /* one sheet at a time: a selection takes the bottom of the screen */
   body:has(#selCard:not([hidden])) .tl-panel { display: none; }
 
   /* THE LAYERS CHIP DOCKS TOO. Folded, it was a 36px chip on the plot's
-     bottom-left corner, over the last lane; on a phone it is the second icon
-     of the rail's left cluster (the column it opens is unchanged). The rail
-     keeps a slot for it only while it is there to show. */
+     bottom-left corner, over the last lane; on a phone it docks at the rail's
+     left edge (the column it opens is unchanged), in the slot timerail.css
+     keeps for it on every view (--tl-rail-lead). */
   .tl-layers__bar[data-open="false"] {
     position: fixed;
     /* the rail's first icon on the Timeline: the reset went to the readout */
@@ -2357,9 +2181,6 @@ body.tl-dragging { cursor: grabbing; }
   /* the stage stops being a stacking context of its own here, or a fixed
      child of it could never be painted above the rail */
   .tl-stage { z-index: auto; }
-  .tl-app:has(.tl-layers__bar[data-open="false"]:not([hidden])) .tl-timerail__tools {
-    padding-right: calc(var(--tl-tap) + 2px);
-  }
 }
 
 /* 36px targets wherever a finger is the pointer */
