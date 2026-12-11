@@ -7,9 +7,7 @@ import {
   fmtRange, fmtYear, featureAt, fontUI, hasAtlas, hexHsl, hexOklch, hslHex, maxChroma, mix, oklchHex,
   onAtlas, repaintOnFonts, showTip, hideTip, sovColor, textW, tokens, YREF,
 } from './shared';
-import {
-  bindPinch, slopFor, armSafariGestureGuard, refuseSafariGestures,
-} from './gesture';
+import { bindMapNav, BTN_STEP, PlateView, type MapNav } from './mapnav';
 import { SelCard } from './selcard';
 import { plateScale, stageHeight } from './frame';
 import { posOf } from './globe/eras';
@@ -631,7 +629,8 @@ export const WorldMap = {
     // The world is now bigger than the frame, so the pan is load-bearing: it is
     // re-fitted on every paint (cheap, and idempotent) so a resize or a theme
     // repaint can never leave the viewport parked off the edge of the world.
-    this.fitPan(dim, !this._placed); this._placed = true;
+    if (!this.adoptPlace(dim)) this.fitPan(dim, !this._placed);
+    this._placed = true;
     const { cw, ch, ctx, s0 } = dim; const T = tokens(); const y = this.year();
     const hsl = hexHsl(T.sea); const lightGround = (hsl ? hsl[2] : 92) > 50;
     ctx.fillStyle = T.sea; ctx.fillRect(0, 0, cw, ch);
@@ -959,222 +958,78 @@ export const WorldMap = {
     const sl = $('#yearSlider') as HTMLInputElement;
     sl.max = String(MAP_STEPS.length - 1);
     sl.addEventListener('input', () => { this.stop(); this.go(+sl.value); });
-    $('#btnReset')!.addEventListener('click', () => { this.k = 1; this.centrePan(); this.render(); });
-    // +/− zoom about the centre of the frame — the wheel belongs to time now
+    // THE FRAMING IS THE SHARED CLUSTER'S (mapnav.ts): +, −, reset on the
+    // stage, the same three on every Map mode. The old View options trio is
+    // still honoured if the shell renders it.
+    $('#btnReset')?.addEventListener('click', () => this.resetView());
     const zoomBtn = (id: string, f: number) => $(id)?.addEventListener('click', () => {
       const d = this.size(); if (d) this.zoomAt(d.cw / 2, d.ch / 2, f);
     });
-    zoomBtn('#mapZoomIn', 1.6); zoomBtn('#mapZoomOut', 1 / 1.6);
+    zoomBtn('#mapZoomIn', BTN_STEP); zoomBtn('#mapZoomOut', 1 / BTN_STEP);
     $('#btnPlay')!.addEventListener('click', () => { this.playing ? this.stop() : this.play(); });
     this.setPlayLabel(false);                        // strips the shell's placeholder glyph on mount
     repaintOnFonts(() => this.render());
-    armSafariGestureGuard();
     /**
-     * THE WHEEL ZOOMS; SHIFT-WHEEL MOVES TIME — the Timeline's grammar (see
-     * the handler). The time axis keeps the rules it had as the plain wheel:
-     *
-     *   · A MOUSE NOTCH IS ONE STEP. A discrete wheel (line/page deltas, or a
-     *     pixel delta that is a whole notch) steps once per event.
-     *   · A TRACKPAD ACCUMULATES. Every STEP_PX of travel is one step, at most
-     *     PAD_CAP per gesture (momentum included), STEP_MS apart; a pause of
-     *     IDLE_MS or a change of direction starts fresh.
-     *   · ONE GESTURE, ONE SIDE OF THE SEAM. History and deep time are joined
-     *     at 3000 BCE / 10 Ma; a gesture stops on the first step across it.
-     *   · PINCH ZOOMS too (a ctrlKey wheel in Chrome and Firefox; Safari's
-     *     gesture events just below), as do +/−, double-click and two fingers.
+     * EVERY INPUT IS THE SHARED CONTROLLER'S (mapnav.ts) — scroll and pinch
+     * zoom, drag pans with inertia, double-click / double-tap zooms (shift:
+     * out), + − 0 R and Shift-arrows on the keyboard, Shift-scroll or a
+     * sideways swipe steps time. What stays here is what those inputs MEAN on
+     * the atlas, and the one rule only this mode has: ONE GESTURE, ONE SIDE OF
+     * THE SEAM — a Shift-scroll stops on the first step across 3000 BCE / 10 Ma.
      */
-    const STEP_PX = 110, STEP_MS = 70, IDLE_MS = 220, PAD_CAP = 3;
-    let acc = 0, lastWheel = 0, lastStep = 0, seamLock = false, padSteps = 0;
-    cv.addEventListener('wheel', e => {
-      e.preventDefault();
-      const r = cv.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
-      const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? cv.clientHeight : 1;
-      const dx = e.deltaX * unit, dy = e.deltaY * unit;
-      this.closeEraCard(); hideTip();
-      if (e.ctrlKey) {                                   // pinch, or the zoom chord
-        this.zoomAt(sx, sy, Math.pow(1.01, -clamp(dy, -60, 60)));
-        return;
-      }
-      /* SCROLL ZOOMS, SHIFT-SCROLL MOVES THROUGH TIME — the Timeline's own
-         grammar. "keep the zooming on map as it was before (zoom is to zoom in
-         in both and shift scroll is move around (shift scroll should move map
-         in time)" (Michal, 10. 12. 2026). macOS hands a Shift-scroll over as
-         deltaX, so a sideways event — a horizontal trackpad swipe too — is the
-         time axis as well. Panning is the drag's. */
-      const sideways = Math.abs(dx) > Math.abs(dy);
-      if (!e.shiftKey && !sideways) {
-        if (dy) this.zoomAt(sx, sy, Math.pow(1.0015, -clamp(dy, -300, 300)));
-        return;
-      }
-      const d = sideways ? dx : dy, raw = sideways ? e.deltaX : e.deltaY;
-      if (!d) return;
-      const now = performance.now();
-      const idle = now - lastWheel > IDLE_MS;
-      lastWheel = now;
-      if (idle) { acc = 0; seamLock = false; padSteps = 0; }   // a new gesture
-      const legacy = (sideways ? (e as any).wheelDeltaX : (e as any).wheelDeltaY) as number | undefined;
-      // the trackpad's signature: legacy wheelDelta ≈ −3 × delta (rounded
-      // separately, so compared with a tolerance)
-      const pad = !!legacy && Math.abs(legacy + 3 * raw) <= 3;
-      // A NOTCH: a whole line or page; or the legacy wheelDelta in 120ths that
-      // is not the trackpad's signature; or, where the browser cannot tell
-      // (no legacy delta), the first event of a gesture — how a macOS mouse
-      // notch of ~4px is told from a stream. An identified trackpad never
-      // steps on its first event: it accumulates from the start. Fractional
-      // line deltas (Firefox, Windows) are pixels by another name and
-      // accumulate the same way.
-      const notch = (e.deltaMode === 1 && Math.abs(raw) >= 1) || e.deltaMode === 2
-        || (!!legacy && legacy % 120 === 0 && !pad)
-        || (idle && !pad && e.deltaMode === 0 && Math.abs(d) >= 3);
-      const stepBy = (dir: number) => {
-        // ONE GESTURE NEVER CROSSES THE SEAM between history and deep time:
-        // it may land on the first step past it, then it stops — the next
-        // gesture carries on. A flick cannot throw 1994 into the Jurassic.
-        if (seamLock) return;
+    this.nav = bindMapNav(cv, {
+      zoomAt: (sx, sy, f) => this.zoomAt(sx, sy, f),
+      panBy: (dx, dy) => this.panBy(dx, dy),
+      reset: () => this.resetView(),
+      stepTime: dir => {
         const was = this.deep();
-        lastStep = now;
         this.stop(); this.go(this.ix + dir);
-        if (this.deep() !== was) seamLock = true;
-      };
-      if (notch) { acc = 0; stepBy(Math.sign(d)); return; }
-      if (Math.sign(acc) !== Math.sign(d)) acc = 0;
-      acc = clamp(acc + d, -STEP_PX * 2, STEP_PX * 2);
-      // A TRACKPAD GESTURE, momentum included, moves at most PAD_CAP steps:
-      // a flick is "a few snapshots", never a fling across five millennia.
-      if (Math.abs(acc) >= STEP_PX && now - lastStep >= STEP_MS && padSteps < PAD_CAP) {
-        const dir = Math.sign(acc);
-        acc -= dir * STEP_PX;
-        padSteps++;
-        stepBy(dir);
-      }
-    }, { passive: false });
-    // SAFARI'S PINCH. WebKit sends gesture events, not ctrl-wheels; the guard
-    // above already stops them zooming the page, and this turns them into the
-    // map's own zoom about the fingers.
-    let gs = 1;
-    // ON iOS/iPadOS the same two fingers ALSO arrive as pointers, which
-    // bindPinch already turns into a zoom — so a gesture with two pointers down
-    // is the pinch's, and only a trackpad's (no pointers) is handled here.
-    cv.addEventListener('gesturestart', (e: any) => { if (P.multi) return; e.preventDefault(); gs = 1; }, { passive: false } as any);
-    cv.addEventListener('gesturechange', (e: any) => {
-      if (P.multi) return;
-      e.preventDefault();
-      const r = cv.getBoundingClientRect(), f = (e.scale || 1) / gs; gs = e.scale || 1;
-      this.zoomAt((e.clientX ?? r.left + r.width / 2) - r.left, (e.clientY ?? r.top + r.height / 2) - r.top, f);
-    }, { passive: false } as any);
-    // double-click zooms in about the point; shift+double-click zooms out
-    cv.addEventListener('dblclick', e => {
-      e.preventDefault();
-      const r = cv.getBoundingClientRect();
-      this.zoomAt(e.clientX - r.left, e.clientY - r.top, e.shiftKey ? 1 / 2 : 2);
-    });
-    let drag: any = null;
-    const startDrag = (p: { clientX: number; clientY: number }) => {
-      drag = { x: p.clientX, y: p.clientY, tx: this.tx, ty: this.ty, moved: false };
-    };
-    /* TWO FINGERS DOLLY THE ATLAS, one drags it — the same division the cube has
-       always had (CubeControls: ONE rotate, TWO dolly-pan) and the same one every
-       other view now uses. The zoom is the wheel's own arithmetic with the wheel's
-       factor swapped for the finger ratio: k is multiplied, clamped to the same
-       [kMin, 9], and the anchor keeps the point under the fingers under the
-       fingers. `pow(1.0015, -deltaY)` and `now.d / prev.d` are the same number in
-       two currencies, so there is one zoom path here, not two. */
-    refuseSafariGestures(cv);
-    const P = bindPinch(cv, {
-      onStart: () => { drag = null; hideTip(); },
-      onPinch: (now, prev) => {
-        const r = cv.getBoundingClientRect();
-        const nk = clamp(this.k * (now.d / prev.d), this.kMin(), 9);
-        const sx = prev.cx - r.left, sy = prev.cy - r.top;
-        this.tx = sx - (sx - this.tx) * (nk / this.k);
-        this.ty = sy - (sy - this.ty) * (nk / this.k);
-        this.k = nk;
-        // then carry the sheet with the midpoint, so the fingers HOLD the map
-        this.tx += now.cx - prev.cx; this.ty += now.cy - prev.cy;
-        this._fade = null; this.clampPan(); this.render();
+        return this.deep() !== was;
       },
-      onRebase: p => startDrag(p),
+      onGesture: () => { this.closeEraCard(); hideTip(); this._fade = null; },
+      state: () => ({ k: this.k, tx: this.tx, ty: this.ty, ix: this.ix }),
+    }, {
+      onTap: e => this.clickAt(e),
+      onHover: e => this.hoverAt(e),
     });
     cv.addEventListener('pointerdown', e => {
-      if (P.multi) { drag = null; hideTip(); return; }   // second finger: a pinch, not a pan
+      if (this.nav!.P.multi) { hideTip(); return; }
       if (!this._eraPinned) { hideTip(); this._tipQuiet = { x: e.clientX, y: e.clientY }; }
-      startDrag(e);
-      // A pointer that has already ended — or a synthetic one — has no active
-      // id, and setPointerCapture THROWS on it rather than returning false.
-      // Uncaught, that aborts the handler and the pan never starts.
-      try { cv.setPointerCapture(e.pointerId); } catch { /* uncaptured, still panning */ }
-    });
-    cv.addEventListener('pointermove', e => {
-      if (P.multi) { drag = null; return; }              // the pinch owns the gesture
-      if (drag) {
-        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-        if (Math.abs(dx) + Math.abs(dy) > slopFor(e)) drag.moved = true;
-        this.tx = drag.tx + dx; this.ty = drag.ty + dy; this._fade = null; this.clampPan(); this.render();
-      } else if (e.pointerType === 'mouse') {
-        // hover is a mouse affordance; on touch the tap opens the card instead
-        const q = this._tipQuiet;
-        if (q) { if (Math.hypot(e.clientX - q.x, e.clientY - q.y) < TIP_QUIET) return; this._tipQuiet = null; }
-        if (this.deep()) {                               // before history: only the deep names
-          if (this._eraPinned) return;
-          const r0 = cv.getBoundingClientRect();
-          const dn = this.deepNameAt(e.clientX - r0.left, e.clientY - r0.top);
-          if (dn) showTip(e.clientX, e.clientY, `<div class=t>${dn.name}</div><div class=m>${fmtMapYear(this.year())} · click to read</div>`);
-          else hideTip();
-          cv.style.cursor = dn ? 'pointer' : '';
-          return;
-        }
-        const r = cv.getBoundingClientRect();
-        const [lon, lat] = this.screenToLonLat(e.clientX - r.left, e.clientY - r.top);
-        // over a name, the tip names what a click will select: that name's country
-        const f = this.labelAt(e.clientX - r.left, e.clientY - r.top)
-          || ((lon >= -180 && lon <= 180 && lat >= -60 && lat <= 85) ? featureAt(this.year(), lon, lat) : null);
-        // The hover name is the SAME name the card will show — nameless ground
-        // says so here too rather than hovering a bare "?".
-        if (f) {
-          const nm = featureLabel(f, this.year());
-          const of = nm.named && f.sov !== f.name && f.sov && f.sov !== '?' ? `<div class=m>part of <b>${f.sov}</b></div>` : '';
-          showTip(e.clientX, e.clientY, `<div class=t>${nm.title}</div>${of}<div class=m>${fmtYear(this.year())}${nm.named ? ' · click to select' : ''}</div>`);
-        } else hideTip();
-      }
-    });
-    /**
-     * A CLICK ON THE MAP SELECTS WHAT IS UNDER IT — and the card that comes up
-     * beside the cursor is the same card the timeline shows, because it IS the
-     * same selection: SelStore is global, so the highlight, the cube's trace
-     * and the Related panel all follow one click.
-     *
-     * Clicking the map used to drill a core sample outright. That move is not
-     * gone, it has become the card's "Drill down here" — one click further
-     * away, and now at the exact spot the cursor was on rather than at whatever
-     * the view decided was the middle of the thing.
-     *
-     * OPEN OCEAN CLEARS, exactly like empty canvas on the timeline. That is the
-     * other half of "Once I click see on map theres no way to un-click the
-     * highlight."
-     */
-    /* A DOUBLE-CLICK ZOOMS AND SELECTS NOTHING. A click's selection waits
-       DBL_MS for a second click at the same spot; if one comes it is a
-       double-click, the pending selection is dropped, and the dblclick
-       handler above zooms. A single click selects DBL_MS later — the price
-       of the gesture, and under the threshold where a card feels late. */
-    const DBL_MS = 240;
-    let pend: { t: number; x: number; y: number; timer: number } | null = null;
-    cv.addEventListener('pointerup', e => {
-      const wasDrag = drag && drag.moved; drag = null;
-      if (wasDrag || P.tapBlocked) return;               // a pinch's last lift is not a click
-      const now = performance.now();
-      if (pend && now - pend.t < DBL_MS && Math.hypot(e.clientX - pend.x, e.clientY - pend.y) < 10) {
-        clearTimeout(pend.timer); pend = null; return;   // the second click of a double-click
-      }
-      if (pend) clearTimeout(pend.timer);
-      const ev = { clientX: e.clientX, clientY: e.clientY };
-      pend = { t: now, x: e.clientX, y: e.clientY, timer: window.setTimeout(() => { pend = null; this.clickAt(ev); }, DBL_MS) };
     });
     cv.addEventListener('pointerleave', () => { if (!this._eraPinned) hideTip(); });
     // a pinned era card closes on the next press anywhere else
     document.addEventListener('pointerdown', e => { if (this._eraPinned && e.target !== cv) this.closeEraCard(); }, true);
   },
-  /** What a single click on the map selects — see the pointerup above. */
+  nav: null as MapNav | null,
+  /** The mouse's hover: the tooltip naming what a click would select. */
+  hoverAt(e: PointerEvent) {
+    const cv = this.cv;
+    const q = this._tipQuiet;
+    if (q) { if (Math.hypot(e.clientX - q.x, e.clientY - q.y) < TIP_QUIET) return; this._tipQuiet = null; }
+    if (this.deep()) {                               // before history: only the deep names
+      if (this._eraPinned) return;
+      const r0 = cv.getBoundingClientRect();
+      const dn = this.deepNameAt(e.clientX - r0.left, e.clientY - r0.top);
+      if (dn) showTip(e.clientX, e.clientY, `<div class=t>${dn.name}</div><div class=m>${fmtMapYear(this.year())} · click to read</div>`);
+      else hideTip();
+      cv.style.cursor = dn ? 'pointer' : '';
+      return;
+    }
+    const r = cv.getBoundingClientRect();
+    const [lon, lat] = this.screenToLonLat(e.clientX - r.left, e.clientY - r.top);
+    // over a name, the tip names what a click will select: that name's country
+    const f = this.labelAt(e.clientX - r.left, e.clientY - r.top)
+      || ((lon >= -180 && lon <= 180 && lat >= -60 && lat <= 85) ? featureAt(this.year(), lon, lat) : null);
+    // The hover name is the SAME name the card will show — nameless ground
+    // says so here too rather than hovering a bare "?".
+    if (f) {
+      const nm = featureLabel(f, this.year());
+      const of = nm.named && f.sov !== f.name && f.sov && f.sov !== '?' ? `<div class=m>part of <b>${f.sov}</b></div>` : '';
+      showTip(e.clientX, e.clientY, `<div class=t>${nm.title}</div>${of}<div class=m>${fmtYear(this.year())}${nm.named ? ' · click to select' : ''}</div>`);
+    } else hideTip();
+  },
+  /** What a single click on the map selects — a tap the controller did not
+   *  claim for a double (mapnav.ts onTap). */
   clickAt(e: { clientX: number; clientY: number }) {
     const cv = this.cv;
     {
@@ -1251,7 +1106,39 @@ export const WorldMap = {
     const nk = clamp(this.k * f, this.kMin(), 9);
     if (nk === this.k) return;
     this.tx = sx - (sx - this.tx) * (nk / this.k); this.ty = sy - (sy - this.ty) * (nk / this.k);
-    this.k = nk; this._fade = null; this.clampPan(); this.render();
+    this.k = nk; this._fade = null; this.clampPan(); this.savePlace(); this.render();
+  },
+  /** Move the sheet with the hand — the one pan path for drag, fling, pinch and keys. */
+  panBy(dx: number, dy: number) {
+    if (!dx && !dy) return;
+    this.tx += dx; this.ty += dy; this._fade = null; this.clampPan(); this.savePlace(); this.render();
+  },
+  resetView() { this.k = 1; this.centrePan(); PlateView.home('map'); this._plateRev = PlateView.rev; this.render(); },
+  /**
+   * ONE PLACE FOR THE FLAT MAPS. Borders, Habitation and Horizon draw the same
+   * plate, so the place you were looking at travels between them (mapnav.ts
+   * PlateView): saved after every move here, adopted on the next paint after
+   * another mode moved it.
+   */
+  _plateRev: -1,
+  savePlace() {
+    const d = this.size(); if (!d) return;
+    const [lon, lat] = this.screenToLonLat(d.cw / 2, d.ch / 2);
+    if (this.k <= 1.0001) PlateView.home('map');
+    else PlateView.save('map', lon, lat, this.k * d.s0 * this.MW / 360);
+    this._plateRev = PlateView.rev;
+  },
+  adoptPlace(d: { cw: number; ch: number; s0: number }) {
+    if (this._plateRev === PlateView.rev) return false;
+    this._plateRev = PlateView.rev;
+    if (PlateView.by === 'map') return false;
+    if (!PlateView.ppd) { this.k = 1; this.fitPan(d, true); return true; }
+    this.k = clamp(PlateView.ppd / (d.s0 * this.MW / 360), this.kMin(), 9);
+    const lat = clamp(PlateView.lat, -90, 90);
+    this.tx = d.cw / 2 - this.px(PlateView.lon) * this.k * d.s0;
+    this.ty = d.ch / 2 - this.py(lat) * this.k * d.s0;
+    this.fitPan(d);
+    return true;
   },
   centrePan() { const d = this.size(); if (d) this.fitPan(d, true); },
   /** The scale at which the whole world fits: 1 under a square-ish stage, less

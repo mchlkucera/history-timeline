@@ -3540,7 +3540,7 @@ export default function Lab() {
      its renderer's binding, so all three doors press that one button. False
      when this view has no framing to put back (Habitation, Horizon…). */
   const resetView = (): boolean => {
-    const b = document.querySelector<HTMLButtonElement>('.tl-railctl:not([hidden]) button[aria-label="Reset view"], .tl-panel[data-panel="views"]:not([hidden]) button[aria-label="Reset view"]');
+    const b = document.querySelector<HTMLButtonElement>('.tl-railctl:not([hidden]) button[aria-label="Reset view"], .tl-panel[data-panel="views"]:not([hidden]) button[aria-label="Reset view"], .tl-view[data-active="true"] .tl-mapnav button[aria-label="Reset view"]');
     if (!b) return false;
     b.click();
     return true;
@@ -3711,7 +3711,8 @@ export default function Lab() {
      appearance, this view's notes, where the data comes from, reset, and the
      keys. Two sub-pages (sources, shortcuts) open in place with a way back, so
      the menu never grows a second popover. */
-  const canReset = !(['pop', 'horizon', 'globe', 'concepts'] as ViewId[]).includes(view);
+  // every Map mode zooms now, so every one has a framing to put back (render/mapnav.ts)
+  const canReset = view !== 'concepts';
   const appMenu = (): React.ReactNode => {
     const row = (icon: React.ReactNode, text: string, act: () => void, extra?: React.ReactNode, dis?: boolean) => (
       <button type="button" role="menuitem" className="tl-menu__item" disabled={dis} onClick={act}>
@@ -4267,20 +4268,11 @@ export default function Lab() {
             {ctrlPanel(['map'], {
               /* ONE RAIL LAYOUT (audit 10 Dec, D12): the rail's left cluster is
                  the same fixed slots on every view — ‹ ▶ › then View options —
-                 so the readout and the track never move. The map's zoom pair
-                 and its reset are framing, not time: they live in View options
-                 (reset also in the ⋯ menu and R). Ids and bindings unchanged. */
+                 so the readout and the track never move. The zoom pair and the
+                 reset are framing, not time: they are the stage's own cluster
+                 now, the same on all four Map modes (render/mapnav.ts). */
               where: <Transport prevId="railPrev" playId="btnPlay" nextId="railNext" unit="snapshot"
                 onPrev={() => step(-1)} onNext={() => step(1)} />,
-              how: field('Zoom', (
-                <div className="tl-cluster">
-                  <button type="button" className="tl-iconbtn" id="mapZoomOut" aria-label="Zoom out"
-                    title="Zoom out · or scroll, or pinch">{I.minus}</button>
-                  <ResetBtn id="btnReset" title="Frame the whole world again" />
-                  <button type="button" className="tl-iconbtn" id="mapZoomIn" aria-label="Zoom in"
-                    title="Zoom in · or scroll, double-click, or pinch">{I.plus}</button>
-                </div>
-              )),
               help: coarse
                 ? 'Pinch to zoom · drag the time rail to move through time · drag to pan · tap a territory to select it'
                 : 'Scroll to zoom · Shift-scroll to move through time · drag to pan · click a territory to select it',
@@ -4296,8 +4288,7 @@ export default function Lab() {
                 field is drawn, Names says WHAT is on it. population.ts binds
                 them and paints them, exactly as cube.ts has always done. */}
             {ctrlPanel(['pop'], {
-              /* No reset: this view has no zoom and no pan, so there is no
-                 framing to put back. The row is omitted, not faked. */
+              /* Zoom, pan and reset are the stage's cluster (render/mapnav.ts). */
               where: <Transport prevId="railPrevP" playId="popPlay" nextId="railNextP" unit="slice"
                 onPrev={() => step(-1)} onNext={() => step(1)} />,
               how: (
