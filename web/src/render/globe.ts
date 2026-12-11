@@ -71,7 +71,10 @@ export const Globe = {
     const ro = el('div', 'tl-globe__readout');
     const big = el('div', 'tl-globe__age'), sub = el('div', 'tl-globe__sub');
     const mo = el('div', 'tl-globe__moment'), moT = el('div', 'tl-globe__mtitle'), moN = el('div', 'tl-globe__mnote');
-    mo.append(moT, moN); ro.append(big, sub, mo);
+    mo.append(moT, moN); ro.append(mo);
+    // ONE BAR: the age is the bar's readout, in the same cell, type and
+    // padding as every other view's year (timerail.css); the moment's note
+    // stays on the film, top left.
     const busy = el('div', 'tl-globe__busy'); busy.setAttribute('role', 'status'); busy.hidden = true;
 
     // the deep-time scrubber
@@ -106,7 +109,9 @@ export const Globe = {
     const into = el('button', 'tl-globe__into', 'Into history →') as HTMLButtonElement;
     into.type = 'button'; into.title = 'Open the historical map — borders from 3000 BCE';
     into.addEventListener('click', () => { this.stopPlay(); gotoTab('map'); });
-    bar.append(play, track, into);
+    const read = el('div', 'tl-globe__read');
+    read.append(big, sub);
+    bar.append(read, play, track, into);
 
     const credit = el('div', 'tl-globe__credit');
     credit.textContent = `Coastlines to ${DATA_MAX / 1000} Ga: Merdith et al. 2021 via GPlates Web Service (EarthByte), CC BY 4.0. Older worlds are illustrative.`;
