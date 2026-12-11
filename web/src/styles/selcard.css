@@ -1063,20 +1063,18 @@
    the head everything starts at the card's edge; one hairline, before Related.
 
    A PICTURE IS 44px; NO PICTURE IS A SMALL QUIET GLYPH, not a grey tile. The
-   column widens only when a real image lands (a cached one lands in the same
-   frame, so only a first fetch moves the title, and it eases). */
+   column widens the moment a picture is known, before it has loaded, and
+   nothing eases: no grow, no fade (owner, 11. 12. 2026). */
 .tl-selcard__id {
   grid-template-columns: 20px minmax(0, 1fr);
   column-gap: 10px;
   align-items: start;
-  transition: grid-template-columns var(--tl-dur-fast) var(--tl-ease), column-gap var(--tl-dur-fast) var(--tl-ease);
 }
 .tl-selcard__id:has(> .tl-selcard__media[data-img]) { grid-template-columns: 44px minmax(0, 1fr); column-gap: 12px; }
 .tl-selcard__media {
   width: 20px; height: 20px; margin-top: 1px;
   background: none; border: 0; border-radius: 6px;
   color: var(--tl-ink-3);
-  transition: width var(--tl-dur-fast) var(--tl-ease), height var(--tl-dur-fast) var(--tl-ease);
 }
 .tl-selcard__media svg { width: 18px; height: 18px; }
 .tl-selcard__media[data-img] {

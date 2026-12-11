@@ -1049,11 +1049,13 @@ export const SelCard = {
       }, { once: true });
       img.src = url;
       box.appendChild(img);
-      if (img.complete && img.naturalWidth) {
-        img.dataset.instant = ''; img.dataset.on = ''; box.dataset.img = '';
-      } else {
-        img.addEventListener('load', () => { img.dataset.on = ''; box.dataset.img = ''; }, { once: true });
-      }
+      // NO ENTRANCE (owner, 11. 12. 2026: "the initial animation of the image
+      // of the window is useless"). The 44px slot is taken the moment we know
+      // there is a picture, so the title never slides, and the picture simply
+      // appears in it when it has loaded: no grow, no fade.
+      img.dataset.instant = ''; box.dataset.img = '';
+      if (img.complete && img.naturalWidth) img.dataset.on = '';
+      else img.addEventListener('load', () => { img.dataset.on = ''; }, { once: true });
     };
     const known = thumbKnown(id);
     if (known !== undefined) put(known);
