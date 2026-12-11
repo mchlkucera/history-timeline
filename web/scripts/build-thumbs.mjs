@@ -256,7 +256,8 @@ const FILE = {
   'polity:french-empire': ['Flag of France.svg', 'flag'],
   'polity:holy-roman-empire': ['Banner of the Holy Roman Emperor with haloes (1430-1806).svg', 'flag'],
   // ── swaps ──
-  'polity:ottoman-empire': ['Tughra of Suleiman I the Magnificent.svg', 'coa'],      // was Flag of the Ottoman Empire (1844–1922)
+  // the illuminated tughra: a black-ink one (Suleiman's SVG) reads as nothing on a dark bar (thumbs.ts isDim)
+  'polity:ottoman-empire': ['Tughra of Murad III (retouched).png', 'coa'],         // was Flag of the Ottoman Empire (1844–1922)
   'polity:russian-empire': ['Lesser coat of arms of the Russian Empire.svg', 'coa'], // was Flag of Russia (today's tricolour)
   'polity:spanish-empire': ['Flag of Cross of Burgundy.svg', 'flag'],               // was Flag of Spain (1785–1873, 1875–1931)
   'polity:rattanakosin-kingdom': ['Flag of Siam (1855).svg', 'flag'],               // was Flag of Thailand (the 1917 Trairanga)
@@ -381,7 +382,7 @@ const MARK_YEARS = {
   'Flag of Bosnia and Herzegovina.svg': [[1998, null]], 'Flag of North Macedonia.svg': [[1995, null]],
   'Flag of Slovakia.svg': [[1992, null]],
   // ── the Middle East and Africa ──
-  'Tughra of Suleiman I the Magnificent.svg': [[1324, 1922]], // every sultan's tughra, from Orhan to Mehmed VI
+  'Tughra of Murad III (retouched).png': [[1324, 1922]],      // every sultan's tughra, from Orhan to Mehmed VI
   'Safavid Flag.svg': [[1576, 1666]],
   'Flag of Iran.svg': [[1907, null]],                         // the tricolour; lion and sun until 1979
   'Flag of Turkey.svg': [[1844, null]], 'Flag of Saudi Arabia.svg': [[1932, null]], 'Flag of Israel.svg': [[1948, null]],
