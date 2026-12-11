@@ -1578,7 +1578,12 @@ export const SelCard = {
     const w = el.offsetWidth;
     let h = el.offsetHeight;
     const vw = innerWidth;
-    const minX = Math.max(MARGIN, this.dockRight());
+    // THE LANE PANEL IS NOT FLOOR (owner via the pocket detail, 11. 12. 2026):
+    // an expanded person's detail, with its collapse button, lives in that
+    // column, and the card parked at the stage's left edge covered it.
+    const lp = document.querySelector<HTMLElement>('.tl-layers');
+    const lr = lp && lp.getBoundingClientRect();
+    const minX = Math.max(MARGIN, this.dockRight(), lr && lr.width > 0 ? lr.right + 8 : 0);
     const maxX = Math.max(minX, vw - MARGIN - w);
     const st = document.getElementById('stage');
     const sr = st ? st.getBoundingClientRect() : null;

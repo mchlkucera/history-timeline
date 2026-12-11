@@ -778,7 +778,7 @@
     margin: calc((var(--tl-tap) - 28px) / -2);
     margin-right: calc((var(--tl-tap) - 28px) / -2 - 6px);
   }
-  .tl-selcard__id { grid-template-columns: 40px minmax(0, 1fr) 28px; }
+  .tl-selcard__id { grid-template-columns: 44px minmax(0, 1fr) 28px; }
   /* "All N →" is 18.5px tall at rest — the same fingertip problem, and the same
      fix: the label is unchanged, the box around it reaches the floor. */
   .tl-selcard__all { min-height: var(--tl-tap); padding-inline: var(--tl-space-3); }
@@ -1065,22 +1065,24 @@
    A PICTURE IS 44px; NO PICTURE IS A SMALL QUIET GLYPH, not a grey tile. The
    column widens the moment a picture is known, before it has loaded, and
    nothing eases: no grow, no fade (owner, 11. 12. 2026). */
+/* ONE TILE, PICTURE OR NOT (owner, 11. 12. 2026: "if only an icon is shown,
+   make sure the background is always still the same size … some dim
+   background that covers the same area as when the image is there"). The
+   glyph sits centred on the same 44px dim tile a picture fills, so every
+   card's title starts at the same x and the head is the same height. */
 .tl-selcard__id {
-  grid-template-columns: 20px minmax(0, 1fr);
-  column-gap: 10px;
+  grid-template-columns: 44px minmax(0, 1fr);
+  column-gap: 12px;
   align-items: start;
 }
-.tl-selcard__id:has(> .tl-selcard__media[data-img]) { grid-template-columns: 44px minmax(0, 1fr); column-gap: 12px; }
 .tl-selcard__media {
-  width: 20px; height: 20px; margin-top: 1px;
-  background: none; border: 0; border-radius: 6px;
+  width: 44px; height: 44px; margin-top: 0;
+  /* a wash of ink, not a surface token: surface-2 is the card's own colour in
+     dark, and the tile vanished there */
+  background: color-mix(in srgb, var(--tl-ink) 7%, transparent); border: 0; border-radius: 8px;
   color: var(--tl-ink-3);
 }
-.tl-selcard__media svg { width: 18px; height: 18px; }
-.tl-selcard__media[data-img] {
-  width: 44px; height: 44px; margin-top: 0; border-radius: 8px;
-  background: var(--tl-surface-2);
-}
+.tl-selcard__media svg { width: 20px; height: 20px; }
 @media (prefers-reduced-motion: reduce) {
   .tl-selcard__id, .tl-selcard__media { transition: none; }
 }
