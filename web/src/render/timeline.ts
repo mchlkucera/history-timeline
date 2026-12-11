@@ -12,7 +12,7 @@ import {
   hideTip, reduceMotion, repaintOnFonts, showTip, tokens,
   tv, ty, VFULL, timeTicks, withA, hexHsl, varyColor, inkFor, clampV, clampDomain, mix, contrast,
   TimeStore, SelStore, evId, LANES, sharpnessOf,
-  textW, ellipsize, clearTextCache,
+  textW, ellipsize, clearTextCache, setText,
 } from './shared';
 import {
   REL, SPREADCAT, peakOf, lvlOfWeight, regionOf, relOf, dimAlpha, lit, renderRelatedPanel,
@@ -3250,7 +3250,6 @@ export const TL = {
      would be a readout you cannot read), and a selection card anchored to a mark
      that has just moved. */
   onScroll() {
-    this.updateRail();
     /* THE ANCHOR'S OWN WRITE IS NOT NEWS. Setting scrollTop queues a native
        `scroll` event, which lands here, which repaints — and applyYAnchor writes
        scrollTop on EVERY frame of a settle, so without this the settle would run
@@ -3258,16 +3257,20 @@ export const TL = {
        slew limiter once per call, so the limiter would be stepped twice per frame
        and the eased crossing the founder asked for would run at double speed. The
        frame that caused the scroll has already painted at that offset, so the echo
-       needs nothing but the rail (done above) and the card. */
+       needs nothing but the rail (done below) and the card. */
     const sc = this.scroller();
     const echo = !!sc && this._yEcho >= 0 && Math.abs(sc.scrollTop - this._yEcho) < 0.5;
     this._yEcho = -1;
+    // the rail now, only when no paint follows: render() places it itself
+    if (echo) this.updateRail();
     // THE SELECTION RIDES THE WINDOW TOO (see drawDock), so a scroll with
     // something selected is a repaint even when the pointer is not over the plot.
     // …and THE MASTHEAD is pinned to the window (drawMast), so every real
     // scroll repaints. The thing under a still pointer has changed as well: the
     // old hover goes (audit D9) rather than keep describing a mark that left.
-    if (!echo) { hideTip(); this._hovId = null; this.render(); }
+    // ASKED, NOT PAINTED (see schedule): a drag's scrollTop write, the
+    // browser's echo of it and the drag's own paint are one frame's work
+    if (!echo) { hideTip(); this._hovId = null; this._reanchor = true; this.schedule(false); return; }
     // no repaint, but the gutter still follows the window: its group names stick
     // under the axis (layerpanel.ts placeGroups) — the same geometry, re-placed
     else if (this._lay) for (const f of LAYOUTS) f(this._lay);
@@ -3282,6 +3285,36 @@ export const TL = {
   reveal(bandKey: string) { for (const f of REVEALS) f(bandKey); },
   /** The state changed — repaint every projection of it, not just this one. */
   paint() { this.render(); for (const f of PROJECTIONS) f(); },
+  /* ── ONE PAINT PER FRAME, WHATEVER ASKED FOR IT ─────────────────────────────
+     The owner: "on phone it's pretty laggy to move around". Measured (390x844,
+     DPR 3, 4x CPU throttle, a diagonal one-finger drag): 3.1 full renders per
+     input frame. One pointermove wrote scrollTop and called onScroll() (render
+     #1), then paint() (render #2); the browser's own `scroll` event for that
+     write landed in onScroll() again (render #3). A pinch was the same story
+     with two fingers: two pointermoves a frame, a paint each. Every one of those
+     renders lays out and draws the whole sheet, and only the last is ever seen.
+
+     So the gesture paths (drag, pinch, wheel, a real scroll) no longer paint;
+     they ASK, and the frame paints once. Input in both engines is dispatched
+     at the top of the frame, before rAF callbacks, so the one paint lands in the
+     same frame the finger moved in: no added latency, two thirds less work.
+     It rides the follower's own rAF slot (render()'s tail), so a settle that is
+     already ticking and a gesture that wants a frame share one render too.
+     `proj` is sticky for the frame: if anything in it asked for the
+     projections, they are painted.
+     Before → after, same bench: 3.1 → 1.0 renders per input frame.  */
+  _wantProj: false,
+  schedule(proj = true) {
+    if (proj) this._wantProj = true;
+    if (this._raf) return;
+    this._raf = requestAnimationFrame(() => {
+      this._raf = 0;
+      const p = this._wantProj; this._wantProj = false;
+      if (p) this.paint(); else this.render();
+      if (this._reanchor) { this._reanchor = false; SelCard.reanchor(); }
+    });
+  },
+  _reanchor: false,
   /**
    * "Do not snap the next frame." The continuous height function needs no help
    * during a gesture, because a gesture paints every frame and the slew limiter is
@@ -4177,9 +4210,10 @@ export const TL = {
        it sits at the fold, beside the rail it describes, and it goes the moment
        the reader has scrolled once. This strip is a measurement of the rung and
        stays one. */
-    if (rd) rd.textContent = `importance ≤ ${baseL} of 5 · span ${fmtSpan(this.span())}`
-      + ` · step ${this.step + 1}/${STEPS.length} · ${STEPS[this.step].name}`;
-    const sc = $('#searchCnt'); if (sc) sc.textContent = q ? `${hitCount} hits` : '';
+    // guarded (shared.ts setText): a same-text write is still a DOM mutation
+    if (rd) setText(rd, `importance ≤ ${baseL} of 5 · span ${fmtSpan(this.span())}`
+      + ` · step ${this.step + 1}/${STEPS.length} · ${STEPS[this.step].name}`);
+    setText($('#searchCnt'), q ? `${hitCount} hits` : '');
     /* ── THE SET YEAR HAS NO LINE ON THIS CANVAS ─────────────────────────────
        There used to be a minium stub rising off the axis at x(TimeStore.year).
        It was honest when the set year was something you set — a click on the
@@ -4261,8 +4295,13 @@ export const TL = {
         if (this.pocket !== pw.id) requestAnimationFrame(() => { if (this.pocket !== pw.id) this.togglePocket(pw.id); });
       } else want = true;
     }
-    if (lay.anim || want || flashing) { if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = 0; this.render(); }); }
-    else if (this._raf) { cancelAnimationFrame(this._raf); this._raf = 0; }
+    // the follower's tick and a gesture's request share one slot (schedule)
+    if (lay.anim || want || flashing) this.schedule(false);
+    else if (this._raf && !this._wantProj) {
+      // this render IS the frame that was asked for: drop the duplicate, keep its card move
+      cancelAnimationFrame(this._raf); this._raf = 0;
+      if (this._reanchor) { this._reanchor = false; SelCard.reanchor(); }
+    }
   },
 
   // eased in V-SPACE: year-space easing would spend 99.9% of the Big Bang preset's run
@@ -4604,7 +4643,7 @@ export const TL = {
       // markYAnchor is the band under the cursor and applyYAnchor holds that.
       this.markYAnchor(e.clientY);
       this.zoomBy(yc, Math.pow(1.0018, e.deltaY));
-      this.paint();
+      this.schedule();                  // a trackpad sends several per frame
     }, { passive: false });
     // The reader may also reach the scroller by every ordinary route the browser
     // already gives them — the rail, a two-finger scroll over the PANEL, a
@@ -4680,7 +4719,7 @@ export const TL = {
         const dv = (now.cx - prev.cx) / Wp * (tv(this.d1) - tv(this.d0));
         const [nv0, nv1] = clampV(tv(this.d0) - dv, tv(this.d1) - dv);
         this.d0 = ty(nv0); this.d1 = ty(nv1);
-        this.paint();
+        this.schedule();                  // both fingers' moves are one frame: one paint
       },
       onRebase: p => startDrag(p),      // second finger left; the survivor keeps panning
     });
@@ -4731,9 +4770,11 @@ export const TL = {
            every press, mouse included, so a settle still running from an earlier
            wheel cannot fight these writes — the same rule scrollBy() and the
            rail's press-and-hold follow. */
+        // ONE PAINT FOR THE FRAME (schedule): the scroll this write causes
+        // arrives as the browser's own `scroll` event and joins the same frame
         const sc2 = this.scroller();
-        if (sc2) { const was = sc2.scrollTop; sc2.scrollTop = drag.top - dy; if (sc2.scrollTop !== was) this.onScroll(); }
-        this.paint(); return;
+        if (sc2) { const was = sc2.scrollTop; sc2.scrollTop = drag.top - dy; if (sc2.scrollTop !== was) { hideTip(); this._hovId = null; this._reanchor = true; } }
+        this.schedule(); return;
       }
       // NO HOVER ON A FINGER. A touch pointermove that reaches here is the tail
       // of a tap, and a tooltip pinned under the fingertip covers the thing it

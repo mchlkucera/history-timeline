@@ -1104,6 +1104,21 @@ export function showTip(x: number, y: number, html: string) {
 }
 export function hideTip() { const tip = getTip(); if (tip) tip.style.display = 'none'; }
 
+/* ── WRITE THE DOM ONLY WHEN IT CHANGES ─────────────────────────────────────
+   Things placed from the canvas's geometry every frame (the layer panel's group
+   heads and pocket detail) used to re-set the same `hidden`, `aria-*`, `title`
+   and text on every paint. An attribute write is a mutation even when the value
+   is the same, and this app has `:has()` rules anchored on html, body and
+   .tl-app whose arguments name `[hidden]` — so each of those no-op writes
+   re-matched the document root and re-styled every panel under it, and the
+   next layout read in the paint (drawMast's scrollTop) paid for it
+   synchronously. Measured at 390x844 DPR 3, 4x CPU throttle, diagonal one-finger
+   pan: 764 forced style recalcs over 120 input frames, ~1.9 s of 7 s. Inline
+   style writes need no guard (both engines skip an unchanged declaration).  */
+export function setHidden(el: HTMLElement, v: boolean) { if (el.hidden !== v) el.hidden = v; }
+export function setAttr(el: Element, name: string, v: string) { if (el.getAttribute(name) !== v) el.setAttribute(name, v); }
+export function setText(el: Element | null, v: string) { if (el && el.textContent !== v) el.textContent = v; }
+
 export function fitCanvas(cv: HTMLCanvasElement, h: number) {
   const cw = cv.clientWidth || cv.parentElement!.clientWidth; if (!cw) return null;
   const dpr = devicePixelRatio || 1;
