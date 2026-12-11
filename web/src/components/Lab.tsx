@@ -23,7 +23,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  catColor, clampDomain, fmtBig, fmtRange, fmtSpan, fmtYear, GEO, hideTip, initData, onAtlas, setGotoTab, setLanes, SelStore,
+  catColor, clampDomain, fmtBig, fmtRange, fmtSpan, fmtYear, GEO, hideTip, initData, onAtlas, setGotoTab, setHidden, setLanes, setText, SelStore,
   TimeStore, tokens, tv, ty, warmAtlas, YMAX, YMIN, YREF,
   type Datasets,
 } from '@/render/shared';
@@ -1883,7 +1883,7 @@ export default function Lab() {
       app.style.setProperty('--tl-index-pos', pct + '%');
       app.style.setProperty('--tl-index-x', (scale.offsetLeft + pct / 100 * scale.offsetWidth) + 'px');
     };
-    const txt = (id: string, s: string) => { const el = document.getElementById(id); if (el && el.textContent !== s) el.textContent = s; };
+    const txt = (id: string, s: string) => setText(document.getElementById(id), s);   // per frame: shared.ts setText
 
     const span = document.getElementById('railSpan');
     const index = document.getElementById('railIndex');
@@ -1915,35 +1915,39 @@ export default function Lab() {
     const selEl = document.getElementById('railSel');
     if (selEl) {
       const sub = SelStore.id ? describe(SelStore.id) : null;
-      if (!sub || !Number.isFinite(sub.start) || !Number.isFinite(sub.end)) selEl.hidden = true;
+      // syncRail runs on every frame the window moves; an unchanged `hidden` or
+      // data-open re-set still re-matches this app's root :has() rules and
+      // re-styles every panel (shared.ts setHidden) — so every write is guarded
+      if (!sub || !Number.isFinite(sub.start) || !Number.isFinite(sub.end)) setHidden(selEl, true);
       else {
         const a0 = rp(Math.min(sub.start, sub.end));
         const b0 = rp(Math.max(sub.start, sub.end));
-        selEl.hidden = false;
+        setHidden(selEl, false);
         selEl.style.left = a0 + '%';
         // A MOMENT IS NOT A ZERO-WIDTH SPAN ON A 5,000-YEAR RULER. Anything
         // narrower than this is invisible, so an event gets a mark rather than
         // nothing at all — the same floor #railSpan uses.
         selEl.style.width = Math.max(0.5, b0 - a0) + '%';
         selEl.style.setProperty('--tl-sel-hue', dotVar(sub.cat));
-        selEl.dataset.open = (tv(Math.min(sub.start, sub.end)) < Rail.a ? 'l' : '') + (tv(Math.max(sub.start, sub.end)) > Rail.b ? 'r' : '');
+        const open = (tv(Math.min(sub.start, sub.end)) < Rail.a ? 'l' : '') + (tv(Math.max(sub.start, sub.end)) > Rail.b ? 'r' : '');
+        if (selEl.dataset.open !== open) selEl.dataset.open = open;
       }
     }
 
     if (mode === 'off') return;
 
     if (mode === 'legend') {                     // cube: read-only. No index, no thumb.
-      if (span) span.hidden = true;
-      if (index) index.hidden = true;
-      if (line) line.hidden = true;
+      if (span) setHidden(span, true);
+      if (index) setHidden(index, true);
+      if (line) setHidden(line, true);
       txt('railYear', fmtRange(-3000, 1994)); txt('railEra', 'the block’s third axis');
       return;
     }
-    if (index) index.hidden = false;
-    if (line) line.hidden = false;
+    if (index) setHidden(index, false);
+    if (line) setHidden(line, false);
 
     if (mode === 'live') {
-      if (span) span.hidden = true;
+      if (span) setHidden(span, true);
       let year = 0, era = '';
       if (v === 'map') {
         // The index sits at the GLOBAL moment, the same rule spelled out for
@@ -2014,9 +2018,8 @@ export default function Lab() {
     const at = heldCursor.current ?? TimeStore.year;
     const pct = railPos(at);
     setIndex(pct);
-    if (span) { span.hidden = false; span.style.left = a + '%'; span.style.width = Math.max(0.4, b - a) + '%'; }
-    const flag = document.getElementById('railFlag');
-    if (flag) flag.textContent = fmtYear(at);
+    if (span) { setHidden(span, false); span.style.left = a + '%'; span.style.width = Math.max(0.4, b - a) + '%'; }
+    txt('railFlag', fmtYear(at));
     txt('railYear', fmtRange(d0, d1, { ongoing: false }));
     // The era word is gone from this caption: the range above carries BCE/CE on
     // each end already, and the one it used to print was the CENTRE's — the very

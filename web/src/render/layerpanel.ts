@@ -80,7 +80,7 @@
    phone; one press makes the choice this device's own and keeps it.
    ============================================================================= */
 
-import { $, SelStore, clamp, fmtRange, fmtYear } from './shared';
+import { $, SelStore, clamp, fmtRange, fmtYear, setAttr, setHidden, setText } from './shared';
 import { TAP_SLOP } from './gesture';
 import {
   DETAIL_TEXT, DETAIL_WORDS, Layers, lanesOf, layerDef, planReveal, resetCatalogue, shortName,
@@ -487,10 +487,12 @@ export const LayerPanel = {
       const folded = TL.regionFolded(G.g);
       const head = byKey.get('rg:' + G.g);
       const n = G.keys.length;
-      G.el.setAttribute('aria-expanded', String(!folded));
-      G.el.title = folded ? `${G.g}: ${n} lanes — open` : `Fold ${G.g} to one row`;
-      (G.el.querySelector('.tl-lgrp__c') as HTMLElement).textContent = folded ? String(n) : '';
-      (G.el.querySelector('.tl-lgrp__chev') as HTMLElement).textContent = folded ? '›' : '⌄';
+      // every write below is guarded (shared.ts, setHidden): this runs on every
+      // paint, and an unchanged attribute re-set re-styled the document root
+      setAttr(G.el, 'aria-expanded', String(!folded));
+      setAttr(G.el, 'title', folded ? `${G.g}: ${n} lanes — open` : `Fold ${G.g} to one row`);
+      setText(G.el.querySelector('.tl-lgrp__c'), folded ? String(n) : '');
+      setText(G.el.querySelector('.tl-lgrp__chev'), folded ? '›' : '⌄');
       let y: number | null = null, stuck = false;
       if (folded && head) y = head.top + Math.max(0, (head.h - 20) / 2);
       else if (!folded) {
@@ -502,7 +504,7 @@ export const LayerPanel = {
           stuck = y > y0 + 0.5;
         }
       }
-      G.el.hidden = y === null;
+      setHidden(G.el, y === null);
       if (y !== null) G.el.style.top = y + 'px';
       G.el.classList.toggle('is-stuck', stuck);
     }
@@ -682,9 +684,9 @@ export const LayerPanel = {
     let P: any = null, L0: any = null;
     for (const L of lay.lanes) for (const p of (L.pockets || [])) if (p.id === TL.pocket && p.h > 0.5) { P = p; L0 = L; }
     const el = this._pk || (this._pk = this.makePocket());
-    if (!P || !byKey.has(L0.key)) { el.hidden = true; return; }
+    if (!P || !byKey.has(L0.key)) { setHidden(el, true); return; }   // every paint: guarded
     if (el.parentNode !== host) host.append(el);
-    el.hidden = false;
+    setHidden(el, false);
     const row = this.rows.find(r => r.key === L0.key);
     el.classList.toggle('tl-lpocket--in', !!row && row.el.classList.contains('tl-lrow--in'));
     const nameFoot = L0.top + Math.max(0, L0.headH - 3) + 20;  // the lane name row (place(): pad + 20px line)
