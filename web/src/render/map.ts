@@ -11,6 +11,7 @@ import { bindMapNav, BTN_STEP, PlateView, type MapNav } from './mapnav';
 import { SelCard } from './selcard';
 import { plateScale, stageHeight } from './frame';
 import { describe, featureLabel, interiorPoint, polityForFeature, registerSubject, territoryAt } from './subject';
+import { MapLayers } from './maplayers';
 
 /* =============================================================================
    THE ATLAS TINT — why 1492 was a soup, and what it is now.
@@ -646,6 +647,7 @@ export const WorldMap = {
     ctx.globalAlpha = 1;
     this.labels(ctx, paths, dim, T);
     ctx.restore(); ctx.textAlign = 'left';
+    MapLayers.paint(ctx, this, dim);                 // people, ideas, tech — and Borders off (maplayers.ts)
     // THE BIG NUMBER IS WHERE YOU ARE, NOT WHAT IS DRAWN. Everywhere else the
     // 32px readout is TimeStore — "where you are" app-wide, the same rule the
     // span views state outright about the red index. The map answered with the
@@ -1010,6 +1012,7 @@ export const WorldMap = {
         if (dn) { this.openEraCard(dn, e.clientX, e.clientY); return; }
         SelCard.select(null, null); return;
       }
+      if (MapLayers.click(this, e)) return;          // a person, an idea, a spread — asked first
       const r = cv.getBoundingClientRect();
       let [lon, lat] = this.screenToLonLat(e.clientX - r.left, e.clientY - r.top);
       const inWorld = lon >= -180 && lon <= 180 && lat >= -60 && lat <= 85;

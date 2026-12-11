@@ -1,0 +1,73 @@
+/* ── MAP LAYERS — what the Map shows (render/maplayers.ts) ─────────────────────
+   One row of toggle chips floating in the map's top-left corner: Borders,
+   People, Ideas, Tech & trade. Any combination. The float-over-the-canvas
+   treatment (--tl-surface-over + blur) that .tl-readout and the closed Layers
+   chip already use, so it reads as chrome over the map, not part of it.
+
+   A pressed chip carries THREE cues in both themes, as .tl-seg__item does: the
+   raised plate with its hairline, full ink, and its swatch filled. Weight does
+   not change — this face is proportional, and a bolder label would shove its
+   neighbours sideways under the finger. */
+.tl-maplayers {
+  position: absolute;
+  top: var(--tl-space-4, 8px);
+  left: var(--tl-space-4, 8px);
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: calc(100% - 2 * var(--tl-space-4, 8px));
+  padding: 2px;
+  background: var(--tl-surface-over);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border: var(--tl-border) solid var(--tl-rule);
+  border-radius: var(--tl-radius-sm);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .06);
+}
+.tl-maplayers[hidden] { display: none; }
+.tl-maplayers__chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--tl-tap);
+  padding: 0 var(--tl-space-4, 8px);
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--tl-ink-3);
+  font: 500 var(--tl-text-xs)/1 var(--tl-font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--tl-dur-fast) var(--tl-ease), color var(--tl-dur-fast) var(--tl-ease);
+}
+/* the swatch: a ring at rest, a filled dot when the layer is on */
+.tl-maplayers__chip::before {
+  content: "";
+  flex: none;
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  box-sizing: border-box;
+  border: 1.5px solid var(--sw, currentColor);
+}
+.tl-maplayers__chip:hover { color: var(--tl-ink-2); background: var(--tl-surface-2); }
+.tl-maplayers__chip:focus-visible { outline: 2px solid var(--tl-focus, var(--tl-ink)); outline-offset: -2px; }
+.tl-maplayers__chip[aria-pressed="true"] {
+  background: var(--tl-surface);
+  color: var(--tl-ink);
+  box-shadow: inset 0 0 0 var(--tl-border) var(--tl-rule), 0 1px 1px rgba(0, 0, 0, .07);
+}
+.tl-maplayers__chip[aria-pressed="true"]::before { background: var(--sw, currentColor); }
+/* how many of that layer exist in this year, anywhere on the map: a count, so mono */
+.tl-maplayers__n {
+  font-family: var(--tl-font-mono);
+  font-size: 10px;
+  color: var(--tl-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.tl-maplayers__n:empty { display: none; }
+@media (max-width: 520px) {
+  .tl-maplayers { top: var(--tl-space-3, 6px); left: var(--tl-space-3, 6px); }
+  .tl-maplayers__chip { padding: 0 var(--tl-space-3, 6px); gap: 4px; }
+}
