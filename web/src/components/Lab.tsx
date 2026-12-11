@@ -3471,6 +3471,17 @@ export default function Lab() {
       // T cycles the theme — the keyboard half of taking its button off the rail.
       // Bare key only: ⌘T / Ctrl+T are the browser's and must stay the browser's.
       if ((e.key === 't' || e.key === 'T') && !e.metaKey && !e.ctrlKey && !e.altKey) { cycleTheme(); return; }
+      /* ← → PAN THE TIMELINE, 10% of the window; with ⇧, half of it. Only on
+         the Timeline, never in a field (typing returned above; contenteditable
+         too), and never while the search list or a menu is open — the list
+         walks its rows on the arrows. The map/pop/horizon `step()` below is
+         untouched: the Timeline's rail is 'span', so it never reached it. */
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && viewRef.current === 'zoom'
+        && !e.metaKey && !e.ctrlKey && !e.altKey && !sOpen && !menu && !(t && t.isContentEditable)) {
+        e.preventDefault();
+        TL.panFrac((e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 0.5 : 0.1));
+        return;
+      }
       const m = VIEWS[viewRef.current].rail;
       if (m !== 'live') return;
       if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
@@ -4143,7 +4154,7 @@ export default function Lab() {
                  the masthead, and its contents are the layer board — a whole
                  instrument in its own column, which a duplicate filter row in
                  this panel could only disagree with. */
-              help: 'Scroll to zoom · drag or swipe sideways to pan · click anything to select it',
+              help: 'Scroll to zoom · drag, swipe sideways, ⌥ + scroll or ← → to move through time · click anything to select it',
             })}
             {/* map */}
             {ctrlPanel(['map'], {

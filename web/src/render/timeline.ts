@@ -2833,6 +2833,22 @@ export const TL = {
   scroller(): HTMLElement | null {
     return this.cv ? this.cv.closest('.tl-view') as HTMLElement | null : null;
   },
+  /** Pan time by `px` plot pixels at the current scale: the drag's arithmetic,
+   *  in v-space, with the sign of a page scroll (positive brings later years
+   *  in from the right). The sideways swipe, ⌥+wheel and ← → all land here. */
+  panPx(px: number) {
+    if (!this.cv || !px) return;
+    const Wp = this.cv.clientWidth - this.gutter() - 10; if (Wp <= 0) return;
+    const v0 = tv(this.d0), v1 = tv(this.d1), dv = px / Wp * (v1 - v0);
+    const [nv0, nv1] = clampV(v0 + dv, v1 + dv);
+    this.d0 = ty(nv0); this.d1 = ty(nv1);
+    this.paint();
+  },
+  /** Pan time by a fraction of the window (← → 10%, ⇧← ⇧→ 50%). */
+  panFrac(f: number) {
+    if (!this.cv) return;
+    this.panPx(f * (this.cv.clientWidth - this.gutter() - 10));
+  },
   /** Move down the sheet. The browser clamps at both ends; nothing here needs to. */
   scrollBy(dy: number) {
     const sc = this.scroller(); if (!sc) return;
@@ -4496,6 +4512,8 @@ export const TL = {
        choose again. A mouse notch carries 100px on one axis, so it locks on its
        first event and zooms exactly as it always did. */
     const WHEEL_QUIET = 150;
+    // line- and page-mode wheels (Firefox, some mice) speak in rows, not pixels
+    const unit = (e: WheelEvent, Wp: number) => e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? Wp : 1;
     const wg = { axis: null as 'x' | 'y' | null, sx: 0, sy: 0, n: 0, at: 0, locked: false };
     cv.addEventListener('wheel', e => {
       e.preventDefault();
@@ -4505,6 +4523,14 @@ export const TL = {
       // it on deltaY, and a trackpad sends both — so take whichever is carrying
       // it. Shift is its own gesture: it neither reads nor sets the lock below.
       if (e.shiftKey) { wg.axis = null; this.scrollBy(e.deltaY || e.deltaX); return; }
+      // OPTION / ALT IS THE SIDEWAYS SWIPE FOR A MOUSE WITHOUT A TILT WHEEL: its
+      // ordinary vertical wheel pans time, through the same arithmetic. deltaY
+      // drives it; deltaX only when a browser has moved the magnitude there.
+      if (e.altKey) {
+        wg.axis = null;
+        const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+        this.panPx(d * unit(e, cv.clientWidth - this.gutter() - 10)); return;
+      }
       const now = performance.now();
       if (!wg.axis || now - wg.at > WHEEL_QUIET) { wg.sx = 0; wg.sy = 0; wg.n = 0; wg.locked = false; }
       wg.at = now;
@@ -4515,16 +4541,7 @@ export const TL = {
         if (wg.n >= 3 || wg.sx + wg.sy >= 12) wg.locked = true;
       }
       const r = cv.getBoundingClientRect(); const G = this.gutter(), Wp = cv.clientWidth - G - 10;
-      if (wg.axis === 'x') {
-        // line- and page-mode wheels (Firefox, some mice) speak in rows, not pixels
-        const px = e.deltaX * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? Wp : 1);
-        if (!px || Wp <= 0) return;
-        // the drag's arithmetic, in v-space, with the sign of a page scroll
-        const v0 = tv(this.d0), v1 = tv(this.d1), dv = px / Wp * (v1 - v0);
-        const [nv0, nv1] = clampV(v0 + dv, v1 + dv);
-        this.d0 = ty(nv0); this.d1 = ty(nv1);
-        this.paint(); return;
-      }
+      if (wg.axis === 'x') { this.panPx(e.deltaX * unit(e, Wp)); return; }
       const yc = this.ix(e.clientX - r.left, G, Wp);
       // BOTH AXES ARE LATCHED BEFORE THE ZOOM, off the same event, off the layout
       // that is on screen. `yc` is the year under the cursor and zoomBy holds it;

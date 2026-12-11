@@ -269,7 +269,7 @@ export function ViewNotes({ view }: { view: string }) {
 // sees. Each verb now carries one short visible line; the full sentence stays
 // as the tooltip and the screen reader's text.
 const MOVES: { g: GlyphId; verb: ReactNode; short: ReactNode; what: string }[] = [
-  { g: 'pan', verb: 'Drag', short: 'through time', what: 'Drag or swipe sideways to move through time; scroll or pinch to zoom from a decade to deep time' },
+  { g: 'pan', verb: 'Drag', short: 'through time', what: 'Drag, swipe sideways, ⌥ + scroll or ← → to move through time; scroll or pinch to zoom from a decade to deep time' },
   { g: 'click', verb: <ClickTap />, short: 'opens its card', what: 'Click anything — its card opens, with what it touches' },
   { g: 'views', verb: 'Views', short: 'timeline, map, flow', what: 'The same moment as a timeline, a map or a flow' },
   { g: 'search', verb: <><Fine><kbd className="tl-kbd">⌘K</kbd> Search</Fine><Coarse>Search</Coarse></>, short: 'any name', what: 'Find any person, place or empire' },
