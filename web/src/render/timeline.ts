@@ -3414,7 +3414,9 @@ export const TL = {
     const vt = st.view ? st.top : 0;
     const vb = st.view ? Math.min(H, st.top + st.view) : H;
     const BOT_PAD = 30;                       // the bottom 30px are the cursor pill's
-    const topEdge = Math.max(vt, AXIS_TOP + 1);
+    // UNDER THE MASTHEAD, which is pinned to the window now (audit D1): a bar
+    // behind it is out of view, and a docked copy over it hid the year scale
+    const topEdge = vt + AXIS_TOP + 1;
     // the mark's own footprint, without the hit box's 2px margin or its label;
     // a docked event is a tick standing in a 14px line, the size of its row's
     const isEv = real.kind === 'ev';
@@ -3431,81 +3433,87 @@ export const TL = {
     const mid = by + bh / 2;
     const side: '' | 'top' | 'bot' = !armed || yBot <= yTop ? ''
       : mid < topEdge ? 'top' : mid > vb - BOT_PAD ? 'bot' : '';
+    const was = D.side;
     D.side = side;
     if (!side) return;
     const y = side === 'top' ? yTop : yBot;
-    const bgHsl = hexHsl(T.panel); const isLight = (bgHsl ? bgHsl[2] : 92) > 50;
-    let x0: number, x1: number, name: string, col: string, sharp = 0.85;
-    if (isEv) {
-      const ev = real.ev;
-      x0 = x1 = this.x(ev[0], G, Wp);
-      name = String(ev[2]); col = catColor(ev[6], T);
+    // the first docked frame painted the row before it knew: one more, with the picture
+    if (side !== was && !isEv) requestAnimationFrame(() => this.render());
+    /* V11 — THE ROW ITSELF, STUCK TO THE EDGE. The founder (11. 12. 2026):
+       "there should be no white background and no disappearing of picture —
+       should be like the exact lane just got sticked." V10a lifted a redrawn
+       copy onto a panel-coloured cut-out with a shadow, an outline and an
+       accent ring, and redrew it without the picture (rows off the window ask
+       for none). Now there is nothing to redraw: the row has already painted
+       the bar — rows off the window are painted too, the sheet scrolls — and,
+       while it is docked, with its picture (see `docked` above). So a BAR's
+       dock is those pixels, clipped to the bar's ring and its name, moved to
+       the edge: the same fill, height, radius, name, picture and ink ring as
+       in the lane. No plate, no shadow, no outline. An EVENT has no picture;
+       its tick, ring and name are drawn as its strip draws them. */
+    ctx.save();
+    ctx.beginPath(); ctx.rect(G, Math.max(vt, AXIS_TOP), cw - G, Math.max(0, vb - Math.max(vt, AXIS_TOP))); ctx.clip();
+    let hx0: number, hx1: number, hy: number, hh: number;
+    if (!isEv) {
+      const bx0 = real.bx0 ?? real.x + 2, bx1 = real.bx1 ?? real.x + real.w - 2;
+      const S = this._dockSnap, dy = y - (real.y + 2);
+      const mid = y + bh / 2;
+      hx0 = Math.max(G, real.x - 2); hx1 = Math.max(hx0 + 8, Math.min(cw, real.x + real.w + 2)); hy = y - 3; hh = bh + 6;
+      if (S && S.id === id) {
+        ctx.beginPath();
+        ctx.roundRect(bx0 - 3, y - 3, bx1 - bx0 + 6, bh + 6, 5);           // the bar and its ring
+        if (real.x < bx0 - 3) ctx.rect(real.x, mid - 9, bx0 - 3 - real.x, 17);                  // a name to its left
+        if (real.x + real.w > bx1 + 3) ctx.rect(bx1 + 3, mid - 9, real.x + real.w - bx1 - 3, 17); // …or right
+        ctx.clip();
+        ctx.drawImage(S.c, 0, 0, S.c.width, S.c.height, S.x, S.y + dy, S.w, S.h);
+      }
     } else {
-      const it = real.it;
-      x0 = this.x(it.start, G, Wp); x1 = this.x(Math.max(it.end, it.start), G, Wp);
-      name = it.name; sharp = it.sharpness; col = varyColor(catColor(it.cat, T), it.id, isLight)[0];
-    }
-    // an event's tick is the strip's, at the drawn pitch (evTickW/evTickH)
-    const W = isEv ? evTickW(this._pDraw) : Math.max(x1 - x0, 3);
-    const mx0 = isEv ? x0 - 5 : x0, mx1 = isEv ? x0 + 5 : x0 + W;   // the mark's extent
-    // ITS OWN NAME, the way its row prints it: inside the bar when it fits,
-    // else beside it — and both sit on the same cut-out, so no halo of its own.
-    // the SAME type as the mark it stands for: a bar's 13/600, an event's 12
-    this.fonts();
-    const f = isEv ? fontUI(12, 600) : this._fIn;
-    ctx.save();
-    ctx.font = f;
-    const vx0 = Math.max(x0, G), vx1 = Math.min(x0 + W, cw);
-    const inside = !isEv && vx1 - vx0 - 12 >= ctx.measureText(name).width;
-    let tx: number, label = name;
-    if (inside) tx = vx0 + 6;
-    else {
-      label = ellipsize(ctx, name, 220, f);
+      const ev = real.ev;
+      const x0 = this.x(ev[0], G, Wp), col = catColor(ev[6], T);
+      const W = evTickW(this._pDraw);
+      this.fonts();
+      const f = fontUI(12, 600);
+      ctx.font = f;
+      let label = ellipsize(ctx, String(ev[2]), 220, f);
       const labW = ctx.measureText(label).width;
-      const after = mx1 + 5;
-      tx = after + labW <= cw - 24 ? after : Math.max(G + PAD + 2, mx0 - 5 - labW);
-      if (mx1 < G) { label = '◂ ' + label; tx = G + PAD + 2; }
-      else if (mx0 > cw) { label = label + ' ▸'; tx = cw - 24 - ctx.measureText(label).width; }
-    }
-    const lw = ctx.measureText(label).width;
-    /* V10a — FLOATING, WITH NO BAND UNDER IT. The owner: "we dont need to show
-       background under it". A docked bar drawn straight onto the sheet half-
-       covered the row beneath it and read as part of that row. So the mark and
-       its name sit on ONE tight cut-out of the page — 5px round their own
-       footprint, never the width of the plot — lifted by a soft shadow, with
-       the accent ring on the mark. It hides only what it physically covers, and
-       the edge of the cut-out is what says "above the sheet". */
-    const ix0 = inside ? mx0 : Math.min(mx0, tx), ix1 = inside ? mx1 : Math.max(mx1, tx + lw);
-    const hx0 = Math.max(G + 1, ix0 - PAD - 2), hx1 = Math.min(cw - 1, ix1 + PAD + 2);
-    const hy = y - PAD, hh = bh + 2 * PAD;
-    ctx.beginPath(); ctx.rect(G, hy - 24, cw - G, hh + 48); ctx.clip();
-    ctx.save();
-    ctx.shadowColor = isLight ? 'rgba(20,24,32,.22)' : 'rgba(0,0,0,.65)';
-    ctx.shadowBlur = 16; ctx.shadowOffsetY = 4;
-    ctx.fillStyle = T.panel; ctx.beginPath(); ctx.roundRect(hx0, hy, Math.max(hx1 - hx0, 8), hh, 7); ctx.fill();
-    ctx.restore();
-    ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.globalAlpha = 0.9;
-    ctx.beginPath(); ctx.roundRect(hx0 + 0.5, hy + 0.5, Math.max(hx1 - hx0, 8) - 1, hh - 1, 6.5); ctx.stroke();
-    ctx.globalAlpha = 1;
-    if (isEv) {
-      // the SAME tick the strip paints (paintEvTick), standing on the line's
-      // baseline, with the row's own selection ring round it in the accent
+      let tx = x0 + 10 + labW <= cw - 24 ? x0 + 10 : Math.max(G + 7, x0 - 10 - labW);
+      if (x0 + 5 < G) { label = '◂ ' + label; tx = G + 7; }
+      else if (x0 - 5 > cw) { label = label + ' ▸'; tx = cw - 24 - ctx.measureText(label).width; }
+      const lw = ctx.measureText(label).width;
+      // the SAME tick the strip paints (paintEvTick), on the line's baseline,
+      // with the row's own selection ring round it, in the row's own ink
       const tk = evTickH(this._pDraw, 1), base = y + bh - 2;
       paintEvTick(ctx, x0, base, tk, col, 1, W);
-      ctx.globalAlpha = 1; ctx.strokeStyle = T.accent; ctx.lineWidth = 1.5;
+      ctx.globalAlpha = 1; ctx.strokeStyle = T.ink; ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.roundRect(x0 - 4.5, base - tk - 3, 9, tk + 5, 4.5); ctx.stroke();
-    } else {
-      this.drawSpread(ctx, x0, x0 + W, y + bh / 2, bh, col, 0.95, Math.max(sharp, 0.6), W);
-      ctx.strokeStyle = T.accent; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.roundRect(x0 - 2, y - 2, W + 4, bh + 4, 4); ctx.stroke();
+      ctx.textAlign = 'left';
+      haloText(ctx, label, tx, y + bh / 2 + 4, T.panel);
+      ctx.fillStyle = T.ink; ctx.fillText(label, tx, y + bh / 2 + 4);
+      hx0 = Math.max(G + 1, Math.min(x0 - 5, tx) - 2); hx1 = Math.min(cw - 1, Math.max(x0 + 5, tx + lw) + 2);
+      hy = y - 3; hh = bh + 6;
     }
-    ctx.textAlign = 'left';
-    ctx.fillStyle = inside ? inkFor(col, T.panel, 0.95, 0.95, T.ink, T.panel) : T.ink;
-    ctx.fillText(label, tx, y + bh / 2 + 4);
     ctx.restore();
     // LAST IN, FIRST HIT — the copy over whatever it covers. isMatch so a live
     // search's match-first rule cannot reach under it.
     this.boxes.push({ x: hx0, y: hy, w: Math.max(8, hx1 - hx0), h: hh, kind: 'dock', id, side, isMatch: true, it: real.it, ev: real.ev, band: real.band });
+  },
+  /** The selected bar's row pixels, taken BEFORE the masthead, the flash ring
+   *  and the dock paint over the sheet — a bar half under the masthead would
+   *  otherwise lift the masthead with it. drawDock lays this down at the edge. */
+  _dockSnap: null as null | { c: HTMLCanvasElement; x: number; y: number; w: number; h: number; id: string },
+  grabDock(G: number, cw: number) {
+    const id = SelStore.id, real = id ? this.markBox(id) : null;
+    if (!id || !real || real.kind !== 'spread' || !this.cv) { if (this._dockSnap) this._dockSnap.id = ''; return; }
+    const k = this.cv.width / (this.cv.clientWidth || 1);
+    const x = Math.max(G, real.x - 2), x1 = Math.min(cw, real.x + real.w + 2), y = real.y - 2, h = real.h + 4;
+    if (x1 <= x || h <= 0) { if (this._dockSnap) this._dockSnap.id = ''; return; }
+    const c = this._dockSnap?.c || document.createElement('canvas');
+    const pw = Math.ceil((x1 - x) * k), ph = Math.ceil(h * k);
+    if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; }
+    const g = c.getContext('2d'); if (!g) return;
+    g.clearRect(0, 0, pw, ph);
+    g.drawImage(this.cv, x * k, y * k, pw, ph, 0, 0, pw, ph);
+    this._dockSnap = { c, x, y, w: pw / k, h: ph / k, id };
   },
   /** Back to its row: the sheet scrolls until the real mark sits mid-window. */
   undock(id: string) {
@@ -3758,7 +3766,10 @@ export const TL = {
           const bh = (TIER_H[s.it.lvl] || 12) * pD;      // the settled height, so the size never flickers
           // a thumbnail only for a bar that is on screen (rows off the window are
           // painted too — the sheet scrolls — but ask for no picture)
-          const onScr = yC + bh / 2 > vTop && yC - bh / 2 < vBot && s.x1 > G && s.x0 < cw;
+          // …and for the SELECTED bar while it waits docked at the edge: the dock
+          // is this row's own pixels lifted (drawDock), so the picture must be in them
+          const docked = s.it.id === sel && !!this._dock.side;
+          const onScr = (docked || (yC + bh / 2 > vTop && yC - bh / 2 < vBot)) && s.x1 > G && s.x0 < cw;
           const tr = thumbRm[i] = onScr ? thumbRoom(bh, s.it.id, Math.min(s.x1, cw) - vx0) : 0;
           // a bar under INSIDE_MIN_H cannot hold 12px type: its name goes beside it
           let iw = bh < INSIDE_MIN_H ? 0 : (s.x1 - vx0) - 12 - tr - (ci === 1 ? CHEV_W : 0);
@@ -4210,6 +4221,7 @@ export const TL = {
     if (this._pkSynced !== this.pocket) { this._pkSynced = this.pocket; syncInside(); }
     // …and the SELECTION'S DOCK, after the anchor and for the same reason: it is
     // held to the WINDOW, and the window is only known once the anchor has written.
+    this.grabDock(G, cw);                             // the selected bar, before anything covers it
     const flashing = this.drawFlash(ctx, T, G, cw);   // under the masthead and the dock
     this.drawMast(ctx, T, cw, G, Wp);
     this.drawDock(ctx, T, cw, H, G, Wp);
