@@ -35,7 +35,7 @@ import { SelCard } from './selcard';
 import { registerInside, syncInside } from './inside';
 import { drawThumb, onThumbsReady, thumbImage, thumbInfo } from './thumbs';
 import {
-  Layers, layerDef, layerDefs, layerIdFor, layerIdOfEvent, lanesOf, passesDetail, polityLvl, regionName, shortName,
+  Layers, guestEntries, guestVer, layerDef, layerDefs, layerIdFor, layerIdOfEvent, lanesOf, passesDetail, pickedLane, polityLvl, regionName, shortName,
   type Detail, type GNode,
 } from './layers';
 import { beliefLifeEnd } from './subject';
@@ -1669,7 +1669,7 @@ export const TL = {
   ensureCorpus() {
     const defs = layerDefs();
     const nBel = (BELIEFS.systems || []).reduce((n: number, sy: any) => n + (sy.streams || []).length, 0);
-    const sig = EVENTS.length + '|' + POLITIES.length + '|' + REL.spreads.length + '|' + defs.length + '|' + nBel;
+    const sig = EVENTS.length + '|' + POLITIES.length + '|' + REL.spreads.length + '|' + defs.length + '|' + nBel + '|' + guestVer();
     if (this._corpus && this._corpus.sig === sig) return this._corpus.byLayer;
     const byLayer = new Map<string, SpreadItem[]>();
     for (const d of defs) byLayer.set(d.id, []);
@@ -1680,9 +1680,16 @@ export const TL = {
     for (const d of defs) for (const a of d.anchors || []) {
       const arr = anchor.get(a) || []; arr.push(d.id); anchor.set(a, arr);
     }
+    // …and a GUEST is an anchor for the session: a subject the reader asked to
+    // see in a lane that does not file it (layers.ts contextsOf/chooseContext)
+    for (const [lane, ids] of guestEntries()) for (const a of ids) {
+      const arr = anchor.get(a) || []; if (!arr.includes(lane)) arr.push(lane); anchor.set(a, arr);
+    }
     const push = (id: string | null, it: SpreadItem) => {
       if (!id) return; const arr = byLayer.get(id); if (arr) arr.push(it);
     };
+    // anchors reach polities, spreads and belief streams too (an own lane can hold any span)
+    const adopt = (it: SpreadItem) => { for (const id of anchor.get(it.id) || []) push(id, { ...it }); };
     for (const e of EVENTS) {
       if (!e[1]) continue;                             // moments belong to the event stratum
       const it: SpreadItem = {
@@ -1699,24 +1706,28 @@ export const TL = {
     }
     for (const p of POLITIES) {
       const band = p.region === 'AF' ? 'ME' : p.region;
-      push(layerIdFor(band, 'power', 'polity'), {
+      const pit: SpreadItem = {
         id: 'polity:' + p.id, name: p.name, start: p.start, end: p.end, cat: 'power',
         type: 'polity', lvl: polityLvl(p), sharpness: 0.85,
         note: p.note || '', tags: '', peak: peakOf(p.weight), row: -1, ev: null,
         v0: tv(p.start), v1: tv(p.end),
-      });
+      };
+      push(layerIdFor(band, 'power', 'polity'), pit);
+      adopt(pit);
     }
     for (const sp of REL.spreads) {
       const fp = sp.footprint && sp.footprint.length ? sp.footprint[0] : null;
       const band = fp ? regionOf(fp.lat, fp.lon) : null;
       if (!band) continue;
       const cat = SPREADCAT[sp.kind] || 'society';
-      push(layerIdFor(band, cat, 'spread'), {
+      const sit: SpreadItem = {
         id: 'spread:' + sp.id, name: sp.name, start: sp.start, end: sp.end,
         cat, type: 'spread', lvl: lvlOfWeight(peakOf(sp.weight)), sharpness: sp.sharpness ?? 0.25,
         note: sp.note || '', tags: '', peak: peakOf(sp.weight), row: -1, ev: null,
         v0: tv(sp.start), v1: tv(sp.end),
-      });
+      };
+      push(layerIdFor(band, cat, 'spread'), sit);
+      adopt(sit);
     }
     // THE BELIEF STREAMS. layers.ts has always said where one lives — the
     // ideology system's streams in Political ideologies, every other system's
@@ -1729,12 +1740,14 @@ export const TL = {
       if (!st || !st.id || !Number.isFinite(st.start)) continue;
       const end = beliefLifeEnd(st.id) || st.end;
       if (!(end > st.start)) continue;
-      push(sys.id === 'ideology' ? 'pi' : 'rl', {
+      const bit: SpreadItem = {
         id: 'belief:' + st.id, name: st.name || st.id, start: st.start, end,
         cat: 'belief', type: 'belief', lvl: lvlOfWeight(peakOf(st.weight || [])), sharpness: 0.3,
         note: st.note || '', tags: '', peak: peakOf(st.weight || []), row: -1, ev: null,
         v0: tv(st.start), v1: tv(end),
-      });
+      };
+      push(sys.id === 'ideology' ? 'pi' : 'rl', bit);
+      adopt(bit);
     }
     for (const entry of byLayer) {
       const items = entry[1];
@@ -3364,8 +3377,14 @@ export const TL = {
    */
   markBox(id: string): any {
     let best: any = null;
+    // A SUBJECT DRAWN IN TWO LANES (its home and a guest or own lane) is found
+    // in the one the reader picked: that is where the landing scrolls and rings.
+    const pick = pickedLane(id);
+    const want = pick && Layers.has(pick) ? layerDef(pick)?.name : null;
+    const inWant = want ? this.boxes.some((b: any) => b.id === id && b.band === want && (b.kind === 'spread' || b.kind === 'ev')) : false;
     for (const b of this.boxes) {
       if (b.id !== id || (b.kind !== 'spread' && b.kind !== 'ev')) continue;
+      if (inWant && b.band !== want) continue;
       if (!best || b.y + b.h > best.y + best.h + 0.5 || (Math.abs(b.y + b.h - best.y - best.h) <= 0.5 && b.w < best.w)) best = b;
     }
     return best;

@@ -1279,3 +1279,75 @@
   .tl-selcard { padding: 8px 16px 16px; }
   .tl-selcard__grip { margin-top: -8px; }
 }
+
+/* =============================================================================
+   THE CONTEXT LINE IS THE PICKER (11. 12. 2026)
+   "Maybe it's about being able to click 'Europe · Essentials' and pick where we
+   see it" (founder). On the Timeline the line under the title is a quiet
+   button: the same words and dot, a chevron, a hover fill. It opens the lane
+   contexts the subject can be drawn in, the current one ticked, Own lane last.
+   The menu sits in the card's flow, under the line: the card clips its own
+   overflow, so a popover could be cut off on a short card or the phone sheet.
+   Card system: 32px rows, 1px hairline, radius 6, the 12px gap scale.
+   ============================================================================= */
+.tl-selcard__ctxbtn {
+  appearance: none;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 4px;
+  min-height: 22px;
+  margin: 0 -6px;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: var(--tl-radius-control);
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--tl-dur-fast) var(--tl-ease), color var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-selcard__ctx .tl-selcard__dot + .tl-selcard__cat.tl-sr + .tl-selcard__ctxbtn { margin-left: -4px; }
+.tl-selcard__ctxbtn:hover,
+.tl-selcard__ctxbtn[aria-expanded="true"] { background: var(--tl-hover); color: var(--tl-ink); }
+.tl-selcard__ctxbtn:focus-visible { outline: 2px solid var(--tl-focus-ring); outline-offset: 1px; }
+.tl-selcard__ctxchev { flex: none; color: var(--tl-ink-3); transition: transform var(--tl-dur-fast) var(--tl-ease); }
+.tl-selcard__ctxbtn[aria-expanded="true"] .tl-selcard__ctxchev { transform: rotate(180deg); }
+
+.tl-selcard__ctxmenu {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 6px 0 2px;
+  padding: 2px;
+  border: var(--tl-hairline);
+  border-radius: var(--tl-radius-control);
+  background: var(--tl-surface);
+}
+.tl-selcard__ctxitem {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--tl-radius-control);
+  background: transparent;
+  font: var(--tl-w-medium) var(--tl-text-meta)/1 var(--tl-font-ui);
+  color: var(--tl-ink-2);
+  text-align: left;
+  cursor: pointer;
+}
+.tl-selcard__ctxitem:hover,
+.tl-selcard__ctxitem:focus-visible { background: var(--tl-hover); color: var(--tl-ink); outline: none; }
+.tl-selcard__ctxitem[aria-checked="true"] { color: var(--tl-ink); font-weight: var(--tl-w-semi); }
+.tl-selcard__ctxtick { flex: none; visibility: hidden; color: var(--tl-ink); }
+.tl-selcard__ctxitem[aria-checked="true"] .tl-selcard__ctxtick { visibility: visible; }
+.tl-selcard__ctxname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-selcard__ctxhint { flex: none; color: var(--tl-ink-3); font-weight: var(--tl-w-regular); }
+.tl-selcard__ctxitem[data-own] { border-top: var(--tl-border) solid var(--tl-rule-soft); border-radius: 0 0 var(--tl-radius-control) var(--tl-radius-control); }
+@media (max-width: 759px) {
+  .tl-selcard__ctxitem { height: 40px; }
+}

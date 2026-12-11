@@ -43,7 +43,7 @@ import { Pop, loadPopulation } from '@/render/population';
 import { buildGallery } from '@/render/gallery';
 import { Conn, initConn, loadRelations } from '@/render/connections';
 import { searchCorpus, searchLayers, queryMatch, setSearchAliases, yearOf, type Haystack, type Hit, type LayerHit } from '@/render/search';
-import { Layers, layerDef, lanesOf, pickLane, planReveal, reveal, type RevealPlan } from '@/render/layers';
+import { Layers, chooseContext, layerDef, lanesOf, pickLane, planReveal, reveal, type LaneCtx, type RevealPlan } from '@/render/layers';
 import { kidsOf } from '@/render/pocket';
 import { describe, perspectiveSpan, setPolityAliases, type Subject } from '@/render/subject';
 import { railPos, railYear, SNAPSHOTS } from './rail';
@@ -1310,6 +1310,8 @@ export default function Lab() {
   const goToRef = useRef<((id: string) => void) | null>(null);
   const showTlRef = useRef<((id: string) => void) | null>(null);
   const flashRef = useRef<((lane: string) => void) | null>(null);
+  /** the card's context menu: land a subject in one lane context (see landIn) */
+  const landInRef = useRef<((id: string, ctx: LaneCtx) => void) | null>(null);
 
   const meta = VIEWS[view];
   // A HIDDEN view (Concepts, and a deep link to Connections or the Cube) is
@@ -1581,6 +1583,7 @@ export default function Lab() {
           showOnTimeline: (id) => { showTlRef.current?.(id); },
           // the card's context line: land on the subject, then light its lane
           showLane: (id, lane) => { showTlRef.current?.(id); flashRef.current?.(lane); },
+          landIn: (id, ctx) => { landInRef.current?.(id, ctx); },
           goTo: (id) => { goToRef.current?.(id); },
           // AT THE CURRENT GLOBAL YEAR — syncToYear moves the map to the nearest
           // snapshot without writing TimeStore back, so the rail keeps reading
@@ -2721,6 +2724,24 @@ export default function Lab() {
     setNotice(null);
   }, [go, flashLayer, centreMark]);
   useEffect(() => { showTlRef.current = (id: string) => goToSubject(id, 'zoom', 'point'); }, [goToSubject]);
+
+  /**
+   * LAND IT IN THAT CONTEXT — the card's context menu and the search's action
+   * rows both mean this. The founder: "When the timeline is selected, we either
+   * view it in context X, Y, Z, expanded (in whatever context) or choose to move
+   * him in his own lane." layers.ts makes the lane draw it (a guest joins, an
+   * own lane opens at the top, a lane off the board arrives for now) and picks
+   * it; then the ordinary landing runs, so planReveal, the scroll and the ring
+   * all answer for the picked lane — the same card, re-landed.
+   */
+  const landIn = useCallback((id: string, ctx: LaneCtx) => {
+    const sub = describe(id); if (!sub) return;
+    const lane = chooseContext(id, ctx, sub.name);
+    const to: ViewId = viewRef.current === 'vertical' ? 'vertical' : 'zoom';
+    goToSubject(id, to, 'search');
+    flashLayer(lane, to !== 'zoom');
+  }, [goToSubject, flashLayer]);
+  useEffect(() => { landInRef.current = landIn; }, [landIn]);
 
 
   /* THE NOTICE LEAVES ON ITS OWN. Twelve seconds, restarted by each new one —

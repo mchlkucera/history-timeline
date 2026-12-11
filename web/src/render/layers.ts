@@ -35,7 +35,7 @@ import { REL, SPREADCAT, lvlOfWeight, peakOf, regionOf } from './relations';
 // does not carry: where the tradition actually ENDS once its schisms are
 // followed. Same import relations.ts already makes; no cycle — subject.ts does
 // not import this file.
-import { beliefLifeEnd, derivedPolity } from './subject';
+import { beliefLifeEnd, derivedPolity, describe, placeOf } from './subject';
 
 // ── detail: three named steps, and each word means something concrete ────────
 // The founder's semantics, verbatim: LOW answers "when", NORMAL answers "what
@@ -280,8 +280,156 @@ function build(): LayerDef[] {
 }
 
 export function layerDefs(): LayerDef[] {
-  if (!_defs) { _defs = build(); _byId = new Map(_defs.map(d => [d.id, d])); }
+  if (!_defs) { _defs = [...build(), ...ownDefs()]; _byId = new Map(_defs.map(d => [d.id, d])); }
   return _defs;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   WHERE ELSE CAN IT BE DRAWN? — GUESTS AND OWN LANES (11. 12. 2026)
+
+   The founder: "When the timeline is selected, we either view it in context X,
+   Y, Z, expanded (in whatever context) or choose to move him in his own lane."
+
+   A subject's lanes used to be the ones the data FILES it under (its band ×
+   facet, plus anything that adopts it through `anchors`). Two more kinds of
+   lane answer "in which context do I see him":
+
+     GUEST     a lane that does not own the subject but is a true context for
+               it — the region it happened in (Mozart, a composer banded Music,
+               lived in Salzburg and Vienna: Europe · Art & culture), or the
+               lane of a thing it is part of. Picking one puts the subject into
+               that lane for the session, the way `anchors` does for good.
+     OWN LANE  a lane holding just this subject, at the top of the board,
+               temporary (Keep / × on its panel row) like any landing's lane.
+               A person study that already anchors the subject IS its own lane
+               (the Mozart study); anything else gets one minted here, which
+               survives a reload once kept.
+   ═══════════════════════════════════════════════════════════════════════════ */
+const GUESTS = new Map<string, Set<string>>();       // lane id → subject ids drawn there as guests
+let _gv = 0;
+/** Bumped on every new guest: the renderer's corpus signature reads it. */
+export const guestVer = () => _gv;
+export function guestEntries(): [string, Set<string>][] { return [...GUESTS]; }
+export function addGuest(lane: string, id: string) {
+  let g = GUESTS.get(lane);
+  if (!g) GUESTS.set(lane, g = new Set());
+  if (!g.has(id)) { g.add(id); _gv++; }
+}
+const guestLanes = (id: string): string[] => [...GUESTS].filter(([, g]) => g.has(id)).map(([l]) => l);
+
+const OWN_KEY = 'tl.own.v1';
+const OWN = new Map<string, { sid: string; name: string }>();  // own lane id → its subject
+let _ownLoaded = false;
+function loadOwn() {
+  if (_ownLoaded) return;
+  _ownLoaded = true;
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(OWN_KEY) : null;
+    const j = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(j)) for (const r of j) if (Array.isArray(r) && typeof r[0] === 'string' && typeof r[1] === 'string') OWN.set(r[0], { sid: r[1], name: String(r[2] || r[1]) });
+  } catch { /* private mode: own lanes last the session */ }
+}
+function saveOwn() {
+  try { localStorage.setItem(OWN_KEY, JSON.stringify([...OWN].map(([l, o]) => [l, o.sid, o.name]))); } catch { /* session only */ }
+}
+const ownDef = (id: string, o: { sid: string; name: string }): LayerDef => ({
+  id, subject: 'OWN', facet: 'all', name: o.name, kind: 'person', si: null, n: 1, anchors: [o.sid],
+});
+function ownDefs(): LayerDef[] { loadOwn(); return [...OWN].map(([id, o]) => ownDef(id, o)); }
+/** Is this lane a minted own lane (not a curated one)? */
+export const isOwnLane = (lane: string) => lane.startsWith('own-');
+
+/** The lane that is this subject's own: a person study anchoring it, else a minted one. */
+export function ownLaneId(id: string): string {
+  for (const d of layerDefs()) if (d.kind === 'person' && d.subject !== 'OWN' && d.anchors && d.anchors.includes(id)) return d.id;
+  return 'own-' + id.replace(/[^A-Za-z0-9]+/g, '-').toLowerCase().replace(/^-|-$/g, '');
+}
+
+/**
+ * PUT IT IN ITS OWN LANE, at the top of the board, for now. A lane that is
+ * already on the board stays where it is (it is the reader's); one that is not
+ * arrives first, temporary — Keep in its panel row makes it permanent.
+ * Returns the lane id.
+ */
+export function openOwnLane(id: string, name: string): string {
+  layerDefs();
+  const lid = ownLaneId(id);
+  if (isOwnLane(lid) && !_byId!.has(lid)) {
+    const o = { sid: id, name };
+    OWN.set(lid, o); saveOwn();
+    const d = ownDef(lid, o);
+    _defs!.push(d); _byId!.set(lid, d);
+  }
+  // it holds one thing: every detail step shows it
+  if (isOwnLane(lid)) Layers.det[lid] = 2;
+  openLaneAtTop(lid);
+  return lid;
+}
+
+/** A lane off the board arrives FIRST, for now (Keep / × in its panel row); one
+ *  already on the board is the reader's and stays where it is (opened if folded). */
+export function openLaneAtTop(lane: string) {
+  if (!Layers.has(lane)) {
+    Layers.root.unshift({ t: 'L', id: lane });
+    Layers.temp.set(lane, 'add');
+  } else if (!Layers.visible(lane)) Layers.temp.set(lane, 'show');
+  if (Layers.det[lane] === undefined) Layers.det[lane] = 1;
+  Layers.emit();
+}
+
+/** One way to see a subject on the timeline: a lane, and what kind of context it is. */
+export interface LaneCtx { lane: string; name: string; kind: 'home' | 'also' | 'guest' | 'own' }
+
+/**
+ * EVERY LANE CONTEXT THIS SUBJECT CAN BE DRAWN IN, derived from the data:
+ * the lanes that file or adopt it (home first), the region lane of the place it
+ * happened, the lanes of what it is part of, and last its own lane. Moments are
+ * drawn by the event stratum, which has no guests, so they get their filed
+ * lanes only. Empty for anything the timeline never draws.
+ */
+export function contextsOf(id: string): LaneCtx[] {
+  const f = factsOf(id);
+  if (!f || !f.lanes.length) return [];
+  const own = ownLaneId(id);
+  const out: LaneCtx[] = [];
+  const add = (lane: string | null, kind: LaneCtx['kind']) => {
+    if (!lane || lane === own || out.some(c => c.lane === lane)) return;
+    const d = layerDef(lane); if (!d || d.subject === 'OWN') return;
+    out.push({ lane, name: d.name, kind });
+  };
+  for (const l of f.lanes) add(l, l === f.own ? 'home' : 'also');
+  const span = f.end !== 0 && f.end !== f.start;
+  if (span) {
+    // the region it happened in, under the facet it belongs to there
+    const s = describe(id);
+    const pl = s ? placeOf(s) : null;
+    const band = pl ? regionOf(pl.lat, pl.lon) : null;
+    if (band && band !== 'CO' && s) add(layerIdFor(band, s.cat, s.type === 'life' ? 'episode' : s.type), 'guest');
+    // what it is part of, in that thing's own lane
+    for (const L of REL.links) {
+      if (L && L.a === id && L.kind === 'part-of' && L.b) { const g = factsOf(L.b); if (g && g.own) add(g.own, 'guest'); }
+    }
+    out.push({ lane: own, name: 'Own lane', kind: 'own' });
+  }
+  return out;
+}
+
+/**
+ * LAND IT IN THAT CONTEXT: make the lane draw it (a guest joins, an own lane
+ * opens at the top, a lane off the board arrives in its natural place for now),
+ * and pick it, so planReveal — and with it the card's line and the landing —
+ * answers for that lane. Returns the lane actually used.
+ */
+export function chooseContext(id: string, ctx: LaneCtx, name: string): string {
+  if (ctx.kind === 'own') { const lid = openOwnLane(id, name); pickLane(id, lid); return lid; }
+  const f = factsOf(id);
+  if (f && !f.lanes.includes(ctx.lane)) addGuest(ctx.lane, id);
+  const d = layerDef(ctx.lane);
+  if (d && !Layers.has(ctx.lane)) reveal({ need: 'add', layer: ctx.lane, layerName: d.name, detail: null, detailWord: null, why: null });
+  else if (d && !Layers.visible(ctx.lane)) reveal({ need: 'show', layer: ctx.lane, layerName: d.name, detail: null, detailWord: null, why: null });
+  else if (f && !f.lanes.includes(ctx.lane)) Layers.emit();          // a guest joined: relayout
+  pickLane(id, ctx.lane);
+  return ctx.lane;
 }
 export function layerDef(id: string): LayerDef | undefined {
   layerDefs(); return _byId!.get(id);
@@ -486,7 +634,7 @@ export const Layers = {
   /** Everything NOT on the board — the library. */
   library(): LayerDef[] {
     const on = new Set(this.ids());
-    return layerDefs().filter(d => !on.has(d.id));
+    return layerDefs().filter(d => !on.has(d.id) && d.subject !== 'OWN');
   },
   groupOf(id: string): GNode | null {
     for (const nd of this.root) if (nd.t === 'G' && nd.kids.some(k => k.id === id)) return nd;
@@ -586,6 +734,7 @@ export const Layers = {
   },
   remove(id: string) {
     this.temp.delete(id);
+    if (OWN.delete(id)) saveOwn();               // an own lane removed is gone for good
     for (const w of this.walk()) {
       if (w.n.t === 'L' && w.n.id === id) { (w.list as any[]).splice(w.i, 1); break; }
     }
@@ -763,6 +912,15 @@ function rankLanes(own: string | null, adopted: string[]): string[] {
   return [...out.filter(curated), ...out.filter(l => !curated(l))];
 }
 
+/** The lanes that adopt an id through `anchors` (an own lane among them). */
+function anchorLanes(id: string): string[] {
+  const out: string[] = [];
+  for (const d of _defs!) if (d.anchors && d.anchors.indexOf(id) >= 0) out.push(d.id);
+  return out;
+}
+/** …and the lanes it has been asked into as a guest. */
+const extraLanes = (id: string): string[] => [...anchorLanes(id), ...guestLanes(id)];
+
 function factsOf(id: string): MarkFacts | null {
   layerDefs();
   if (id.startsWith('polity:')) {
@@ -770,8 +928,9 @@ function factsOf(id: string): MarkFacts | null {
     if (!p) return null;
     const band = p.region === 'AF' ? 'ME' : p.region;
     const own = layerIdFor(band, 'power', 'polity');
+    const adopted = extraLanes(id);
     return {
-      own, adopted: [], lanes: rankLanes(own, []),
+      own, adopted, lanes: rankLanes(own, adopted),
       lvl: polityLvl(p), type: 'polity', start: p.start, end: p.end,
     };
   }
@@ -782,8 +941,9 @@ function factsOf(id: string): MarkFacts | null {
     const band = fp ? regionOf(fp.lat, fp.lon) : null;
     if (!band) return null;                    // no footprint, no band, no lane
     const own = layerIdFor(band, SPREADCAT[s.kind] || 'society', 'spread');
+    const adopted = extraLanes(id);
     return {
-      own, adopted: [], lanes: rankLanes(own, []),
+      own, adopted, lanes: rankLanes(own, adopted),
       lvl: lvlOfWeight(peakOf(s.weight)), type: 'spread', start: s.start, end: s.end,
     };
   }
@@ -802,8 +962,9 @@ function factsOf(id: string): MarkFacts | null {
       if (st.id !== sid) continue;
       const lane = sys.id === 'ideology' ? 'pi' : 'rl';
       const own = layerDef(lane) ? lane : null;
+      const adopted = extraLanes(id);
       return {
-        own, adopted: [], lanes: rankLanes(own, []),
+        own, adopted, lanes: rankLanes(own, adopted),
         lvl: lvlOfWeight(peakOf(st.weight)), type: 'belief',
         // the end the card claims: a division is not a death (subject.ts)
         start: st.start, end: beliefLifeEnd(st.id),
@@ -813,8 +974,7 @@ function factsOf(id: string): MarkFacts | null {
   }
   const e = eventById(id);
   if (!e) return null;                         // anything else the timeline never draws
-  const adopted: string[] = [];
-  for (const d of _defs!) if (d.anchors && d.anchors.indexOf(id) >= 0) adopted.push(d.id);
+  const adopted = e[1] ? extraLanes(id) : anchorLanes(id);   // a moment cannot be a guest
   const own = layerIdOfEvent(e);
   return {
     own, adopted, lanes: rankLanes(own, adopted),
