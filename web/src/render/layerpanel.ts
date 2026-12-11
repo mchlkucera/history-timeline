@@ -480,7 +480,9 @@ export const LayerPanel = {
    *  and on the folded row ("Europe · 2") when the group is folded. */
   placeGroups(byKey: Map<string, any>) {
     const st = TL.scrollState();
-    const winTop = st.top + AXIS_TOP + 2;
+    // flush under the masthead strip, which follows the scroll (app.css .tl-layers::before)
+    const winTop = st.top + AXIS_TOP + 1;
+    this.host?.style.setProperty('--tl-lp-top', st.top + 'px');
     for (const G of this._groups) {
       const folded = TL.regionFolded(G.g);
       const head = byKey.get('rg:' + G.g);

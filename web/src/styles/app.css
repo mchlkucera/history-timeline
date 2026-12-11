@@ -77,10 +77,17 @@
    looks, each one snapping the whole board. The panel is there or it is not. */
 .tl-layers[data-open="false"] { display: none; }
 /* the top strip is the canvas's axis masthead — the panel keeps it clear */
+/* IT FOLLOWS THE SCROLL (owner, 11. 12. 2026: "it's weird how Asia sticks in
+   a way that keeps space above where elements are being scrolled"). The panel
+   scrolls with the board, so a strip at top:0 left with the first screen and the
+   lanes ran visibly through the masthead's place, above the stuck group name.
+   placeGroups() publishes the scroll as --tl-lp-top; the strip sits there, over
+   the rows, like the axis it continues on the canvas side. */
 .tl-layers::before {
   content: "";
   position: absolute;
-  left: 0; right: 0; top: 0;
+  z-index: 3;
+  left: 0; right: 0; top: var(--tl-lp-top, 0px);
   height: 22px;
   background: var(--tl-surface);
   border-bottom: var(--tl-border) solid var(--tl-rule);
@@ -132,11 +139,15 @@
   white-space: nowrap; overflow: hidden;
 }
 .tl-lgrp:hover, .tl-lgrp:focus-visible { background: var(--tl-surface-2); }
-.tl-lgrp.is-stuck { background: var(--tl-surface); }   /* D19: no underline — it read as an input */
+/* STUCK, IT IS THE ROW, NOT A PILL: full width, square, flush under the strip,
+   so nothing scrolls past at either side of it (owner, 11. 12. 2026). The
+   name keeps its x: the 4px of left moves into padding. */
+.tl-lgrp.is-stuck { background: var(--tl-surface); left: 0; right: 0; padding-left: 4px; border-radius: 0; }   /* D19: no underline — it read as an input */
 .tl-lgrp.is-stuck:hover { background: var(--tl-surface-2); }
 .tl-lgrp__c { flex: none; font: 400 12px/20px var(--tl-font-ui); color: var(--tl-ink-3); font-variant-numeric: tabular-nums; }
 .tl-lgrp__c:empty { display: none; }
 .tl-lgrp { gap: 4px; padding-left: 0; }
+.tl-lgrp.is-stuck { padding-left: 4px; }
 .tl-lgrp__chev { display: inline-block; text-align: center; }
 .tl-lgrp__n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* AUDIT D19: the unexplained red dot after the selection's group ("Europe •")
@@ -877,6 +888,11 @@ body.tl-dragging { cursor: grabbing; }
 .tl-rail__mid {
   overflow-x: auto;
   overflow-y: hidden;
+  /* the scroller clipped the selected tab's 1px ring on its left (owner,
+     11. 12. 2026: "timeline has cut left side of border") — 4px of room that
+     the negative margin gives back, so nothing moves */
+  padding-left: 4px;
+  margin-left: -4px;
   scrollbar-width: none;
   --tl-ovf-l: 0px;
   --tl-ovf-r: 0px;
@@ -2213,7 +2229,8 @@ body.tl-dragging { cursor: grabbing; }
     grid-row: 1;
     grid-column: 2;
     height: var(--tl-rail-top);
-    padding: 0;
+    padding: 0 0 0 4px;       /* the selected tab's ring, as at the base rule */
+    margin-left: -4px;
   }
   .tl-rail__more { grid-row: 1; grid-column: 2; }
   .tl-switch { height: var(--tl-ctl); }
