@@ -1059,39 +1059,6 @@
   .tl-selcard__open { height: 36px; }
 }
 
-/* ── ROUND 3 · EXPAND — the card's primary act ───────────────────────────────
-   Full width, 36px, a quiet accent tint with accent words: the one control on
-   the card that changes the board in place. "Expand · 8 dynasties · 6 rulers ·
-   8 events"; open, it says Collapse, the chevron turns and it reads pressed. */
-.tl-selcard .tl-selcard__inside {
-  width: 100%;
-  height: 36px;
-  margin: 0;
-  padding: 0 12px 0 10px;
-  gap: 6px;
-  border: var(--tl-border) solid color-mix(in oklab, var(--tl-accent) 22%, transparent);
-  border-radius: var(--tl-radius-control);
-  background: color-mix(in oklab, var(--tl-accent) 8%, var(--tl-surface));
-  color: color-mix(in oklab, var(--tl-accent) 60%, var(--tl-ink-2));
-  font-size: var(--tl-text-body);
-}
-.tl-selcard .tl-selcard__inside:hover {
-  background: color-mix(in oklab, var(--tl-accent) 13%, var(--tl-surface));
-  border-color: color-mix(in oklab, var(--tl-accent) 35%, transparent);
-}
-.tl-selcard .tl-selcard__inside:focus-visible { outline: 2px solid var(--tl-accent); outline-offset: 1px; }
-.tl-selcard .tl-selcard__inside-k { font-weight: var(--tl-w-semi); color: var(--tl-accent); }
-.tl-selcard .tl-selcard__inside-k::after { content: " ·"; font-weight: var(--tl-w-regular, 400); opacity: .6; }
-.tl-selcard .tl-selcard__inside-i { width: 16px; height: 16px; color: var(--tl-accent); }
-.tl-selcard .tl-selcard__inside:hover .tl-selcard__inside-i { color: var(--tl-accent); }
-.tl-selcard .tl-selcard__inside[aria-expanded="true"] {
-  background: color-mix(in oklab, var(--tl-accent) 16%, var(--tl-surface));
-  border-color: color-mix(in oklab, var(--tl-accent) 40%, transparent);
-  box-shadow: inset 0 1px 2px color-mix(in oklab, var(--tl-accent) 18%, transparent);
-}
-.tl-selcard .tl-selcard__inside[aria-expanded="true"] .tl-selcard__inside-i { transform: rotate(180deg); color: var(--tl-accent); }
-.tl-selcard .tl-selcard__inside-v { font-size: var(--tl-text-meta); }
-
 /* ── ROUND 3 · HIERARCHY — three text styles, one edge ───────────────────────
    "you can still do better at the hierarchy of this one, too many styles,
    indentations, ...." (owner, 10. 12. 2026). Three text styles on the whole
@@ -1142,7 +1109,6 @@
 .tl-selcard .tl-selcard__open { font-weight: var(--tl-w-regular); }
 .tl-selcard .tl-selcard__open > span:first-of-type { flex: none; }
 .tl-selcard__open-m { font-size: var(--tl-text-meta); color: var(--tl-ink-3); }
-.tl-selcard .tl-selcard__inside-k { font-weight: var(--tl-w-regular); }
 
 /* ── AUDIT N5 · THE GRIP IS A PHONE THING, AND IT WORKS ──────────────────────
    Desktop has no grip (the head still moves the card). On a phone the head is
@@ -1193,32 +1159,72 @@
   }
 }
 
-/* ── AUDIT · EXPAND IN THE SUBJECT'S HUE, NEVER CUT ──────────────────────────
-   The tint was the brand red, which reads as an error everywhere (audit,
-   10. 12. 2026). It takes the subject's category hue (--tl-hue, set by
-   paint()) as a faint fill and its chevron; the words stay ink. The verb sits
-   in a slot as wide as "Collapse", so open and closed lay out the same, and a
-   long summary wraps to a second line instead of being cut. */
+/* ── EXPAND — ONE QUIET LINE, THE ROW'S GEOMETRY ─────────────────────────────
+   "Collapse could look better visually" (founder, 11. 12. 2026). The tinted
+   slab with a two-line summary is gone: Expand is a button like Timeline ·
+   Flow · Map below it — 32px (36 on a phone), the hairline, radius 6, the
+   card's ground — with the verb and where it acts in ink, what it holds in
+   meta on ONE line that ellipsizes (the whole list is the tooltip and the
+   accessible name). The subject's hue is only the glyph. Open, it reads ON the
+   way the current view does in the row: the pressed fill, the same hairline,
+   a faint inset — and the glyph's arrow turns back up into its rows. Open and
+   closed have one height and one layout. */
 .tl-selcard .tl-selcard__inside {
-  height: auto; min-height: 36px; padding: 7px 12px 7px 10px;
+  container-type: inline-size;
+  display: flex;
   align-items: center;
-  border-color: color-mix(in oklab, var(--tl-hue, var(--tl-ink-3)) 30%, transparent);
-  background: color-mix(in oklab, var(--tl-hue, var(--tl-ink-3)) 9%, var(--tl-surface));
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 12px 0 8px;
+  border: var(--tl-hairline);
+  border-radius: var(--tl-radius-control);
+  background: var(--tl-surface);
+  box-shadow: none;
+  font: var(--tl-w-regular) var(--tl-text-body)/var(--tl-lh-ui) var(--tl-font-ui);
+  color: var(--tl-ink);
+  white-space: nowrap;
+  transition: background var(--tl-dur-fast) var(--tl-ease), border-color var(--tl-dur-fast) var(--tl-ease),
+              box-shadow var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-selcard .tl-selcard__inside:hover { background: var(--tl-surface-2); border-color: var(--tl-rule-strong); }
+.tl-selcard .tl-selcard__inside:active { background: var(--tl-surface-3); }
+.tl-selcard .tl-selcard__inside:focus-visible { outline: 2px solid var(--tl-focus-ring); outline-offset: 2px; }
+.tl-selcard .tl-selcard__inside-i {
+  flex: none;
+  width: 16px; height: 16px;
+  color: var(--tl-hue, var(--tl-ink-2));
+  transform: none;
+}
+.tl-selcard .tl-selcard__inside-a {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-selcard .tl-selcard__inside-t { flex: none; color: var(--tl-ink); }
+.tl-selcard .tl-selcard__inside-k { min-width: 0; font-weight: var(--tl-w-regular); color: inherit; }
+.tl-selcard .tl-selcard__inside-k::after { content: none; }
+.tl-selcard .tl-selcard__inside-v {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--tl-text-meta);
   color: var(--tl-ink-3);
 }
-.tl-selcard .tl-selcard__inside:hover {
-  background: color-mix(in oklab, var(--tl-hue, var(--tl-ink-3)) 14%, var(--tl-surface));
-  border-color: color-mix(in oklab, var(--tl-hue, var(--tl-ink-3)) 45%, transparent);
+.tl-selcard .tl-selcard__inside-v::before { content: "· "; }
+.tl-selcard .tl-selcard__inside[aria-expanded="true"],
+.tl-selcard .tl-selcard__inside[aria-expanded="true"]:hover {
+  background: var(--tl-surface-2);
+  border-color: var(--tl-rule);
+  box-shadow: inset 0 1px 2px var(--tl-press);
 }
-.tl-selcard .tl-selcard__inside[aria-expanded="true"] {
-  background: color-mix(in oklab, var(--tl-hue, var(--tl-ink-3)) 17%, var(--tl-surface));
-  border-color: color-mix(in oklab, var(--tl-hue, var(--tl-ink-3)) 50%, transparent);
-  box-shadow: inset 0 1px 2px color-mix(in oklab, var(--tl-ink) 10%, transparent);
-}
-.tl-selcard .tl-selcard__inside:focus-visible { outline-color: var(--tl-hue, var(--tl-ink-3)); }
-.tl-selcard .tl-selcard__inside-i,
-.tl-selcard .tl-selcard__inside:hover .tl-selcard__inside-i,
-.tl-selcard .tl-selcard__inside[aria-expanded="true"] .tl-selcard__inside-i { color: var(--tl-hue, var(--tl-ink-3)); }
-.tl-selcard .tl-selcard__inside-k { color: var(--tl-ink); min-width: 4.4em; }
-.tl-selcard .tl-selcard__inside-k::after { content: none; }
-.tl-selcard .tl-selcard__inside-v { white-space: normal; overflow: visible; text-wrap: pretty; line-height: 1.35; }
+.tl-selcard .tl-selcard__inside[aria-expanded="true"] .tl-selcard__inside-i { transform: none; }   /* app.css turned the whole glyph */
+.tl-selcard .tl-selcard__inside[aria-expanded="true"] .tl-selcard__inside-a { transform: scaleY(-1); }
+/* a narrow button keeps the verb and the count, and drops "on the timeline" */
+@container (max-width: 240px) { .tl-selcard__inside-w { display: none; } }
+@media (max-width: 759px) { .tl-selcard .tl-selcard__inside { height: 36px; } }
+@media (prefers-reduced-motion: reduce) { .tl-selcard .tl-selcard__inside-a { transition: none; } }
