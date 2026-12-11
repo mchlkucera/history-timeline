@@ -351,6 +351,8 @@ const PAD_FRAC = 0.30;      // soft window around the LATCHED window, each side
 const SLEW_ROW = 2.5;       // px/frame a single row's drawn height may move
 const SLEW_LANE = 2.2;      // px/frame a whole band's drawn height may move
 const SETTLE = 0.05;        // closer than this and the follower snaps — idle ⇒ drawn === target
+/** A picked mark is ringed twice over this long once it is on screen (flashMark). */
+const FLASH_MS = 1100;
 const IDLE_MS = 400;        // a gap this long is a new look, not a gesture: snap, don't ramp
 const LAB_G0 = 0.60, LAB_G1 = 0.85;    // a row's text fades in between 60% and 85% grown
 const HIT_FLOOR = 0.34;     // below this a row is drawn but NOT hoverable (see hitAt)
@@ -4184,6 +4186,7 @@ export const TL = {
     if (this._pkSynced !== this.pocket) { this._pkSynced = this.pocket; syncInside(); }
     // …and the SELECTION'S DOCK, after the anchor and for the same reason: it is
     // held to the WINDOW, and the window is only known once the anchor has written.
+    const flashing = this.drawFlash(ctx, T, G, cw);   // under the masthead and the dock
     this.drawMast(ctx, T, cw, G, Wp);
     this.drawDock(ctx, T, cw, H, G, Wp);
     // …and the rail, which measures the finished sheet against the window
@@ -4203,7 +4206,7 @@ export const TL = {
         if (this.pocket !== pw.id) requestAnimationFrame(() => { if (this.pocket !== pw.id) this.togglePocket(pw.id); });
       } else want = true;
     }
-    if (lay.anim || want) { if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = 0; this.render(); }); }
+    if (lay.anim || want || flashing) { if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = 0; this.render(); }); }
     else if (this._raf) { cancelAnimationFrame(this._raf); this._raf = 0; }
   },
 
@@ -4302,14 +4305,74 @@ export const TL = {
     const r = this.cv.getBoundingClientRect();
     return new DOMRect(r.left + b.x, r.top + b.y, b.w, b.h);
   },
+  /* ══ A PICK LANDS WHERE THE EYE CAN FIND IT ═════════════════════════════
+     The founder: "When I go Bach → Expand → Lutheranism I expect Lutheranism
+     to appear sticky somewhere or be scrolled to where Lutheranism is. Now I
+     get only a window (the card) and no idea where it is."
+
+     Three small pieces, and Lab's landing (goHere / centreMark) is the one
+     that moves anything:
+       · inPocket / pickBox — a child of the OPEN pocket is found IN the
+         pocket, where the reader was looking, not in its own lane a screen
+         away (markBox prefers the lane, and the dock still does);
+       · panFor — the window that brings a span into view at the CURRENT
+         scale, or null when enough of it is already in the window, so a pick
+         never moves a board that is already showing it;
+       · flashMark — two quick rings round the mark once it is on screen. */
+  inPocket(id: string): boolean { return !!this.pocket && isKidOf(this.pocket, id); },
+  pickBox(id: string): any {
+    if (this.inPocket(id)) {
+      const k = this.boxes.find((b: any) => b.id === id && b.kind === 'kid');
+      if (k) return k;
+    }
+    return this.markBox(id) || this.boxes.find((b: any) => b.id === id && b.kind !== 'dock') || null;
+  },
+  panFor(a: number, b: number): [number, number] | null {
+    const v0 = tv(this.d0), v1 = tv(this.d1), span = v1 - v0;
+    const va = tv(a), vb = tv(Math.max(a, b)), m = span * 0.06;
+    if (Math.min(vb, v1 - m) >= Math.max(va, v0 + m)) return null;   // some of it is comfortably in
+    // the middle when it fits; else its nearer end a fifth in from that edge
+    const c = vb - va <= span * 0.8 ? (va + vb) / 2 : vb < v0 + m ? vb - span * 0.3 : va + span * 0.3;
+    const [n0, n1] = clampV(c - span / 2, c + span / 2);
+    return [ty(n0), ty(n1)];
+  },
+  _flash: null as null | { id: string; at: number; seen: number },
+  flashMark(id: string) { this._flash = { id, at: performance.now(), seen: 0 }; this.render(); },
+  /** The ring. Its clock starts the first frame the mark is inside the window
+   *  (a landing may still be gliding there); it gives up after 4s unseen. */
+  drawFlash(ctx: CanvasRenderingContext2D, T: any, G: number, cw: number): boolean {
+    const f = this._flash; if (!f) return false;
+    const now = performance.now();
+    if (SelStore.id !== f.id || (!f.seen && now - f.at > 4000)) { this._flash = null; return false; }
+    const b = this.pickBox(f.id);
+    const st = this.scrollState();
+    const vt = st.view ? st.top : 0, vb = st.view ? st.top + st.view : (this.cv?.clientHeight ?? 0);
+    // a pocket child is drawn clipped to its block's years, so the ring is too
+    const blk = b && b.kind === 'kid' && this.pocket ? this.markBox(this.pocket) : null;
+    const x0 = b ? Math.max(b.x, G - 2, blk ? blk.x : -Infinity) : 0;
+    const x1 = b ? Math.min(b.x + b.w, cw - 2, blk ? blk.x + blk.w : Infinity) : 0;
+    const on = b && x1 > x0 && b.y + b.h > vt + AXIS_TOP && b.y < vb;
+    if (!f.seen) { if (!on) return true; f.seen = now; }
+    const t = (now - f.seen) / FLASH_MS;
+    if (t >= 1) { this._flash = null; return false; }
+    if (!on) return true;
+    const e = (t * 2) % 1, pad = 2 + 7 * e;          // two pulses
+    ctx.save();
+    ctx.strokeStyle = T.ink; ctx.lineWidth = 2;
+    ctx.globalAlpha = (1 - e) * (t < 0.5 ? 0.9 : 0.6);
+    ctx.beginPath(); ctx.roundRect(x0 - pad, b.y - pad, x1 - x0 + pad * 2, b.h + pad * 2, 4 + pad); ctx.stroke();
+    ctx.restore();
+    return true;
+  },
   /** Where a selected id is on screen right now, or null if it is not drawn. */
   anchorOf(id: string): DOMRect | null {
     if (!this.cv || !this.cv.clientWidth) return null;
     // the dock's box carries the selection's id too — it is a copy, not the mark,
     // and "is it drawn?" (Lab's landing test) must not be answered by the copy
     // …and it is the MARK, not a stepped-up name (see markBox); anything else
-    // carrying the id (a pocket child, a chevron) answers only when no mark does
-    const b = this.markBox(id) || this.boxes.find(bx => bx.id === id && bx.kind !== 'dock');
+    // carrying the id (a chevron) answers only when no mark does — EXCEPT a
+    // child of the open pocket, which is answered by the pocket (pickBox)
+    const b = this.pickBox(id);
     if (!b) return null;
     // WHILE IT WAITS AT THE EDGE, the docked copy is where the reader sees it, so
     // that is what the card sits beside (and never covers). The copy only exists
@@ -4676,7 +4739,8 @@ export const TL = {
       if (b && b.kind === 'dock') { hideTip(); this.undock(b.id); return; }
       // §6: the chevron opens or folds the pocket; the block body still selects
       if (b && b.kind === 'chev') { hideTip(); this.togglePocket(b.id); return; }
-      if (b && b.kind === 'kid') { hideTip(); ensureKidSubject(b.kid); SelCard.select(b.id, this.rectOf(b)); return; }
+      // a child picked in the pocket is already under the hand: ring it, move nothing
+      if (b && b.kind === 'kid') { hideTip(); ensureKidSubject(b.kid); SelCard.select(b.id, this.rectOf(b)); this.flashMark(b.id); return; }
       if (b && b.kind === 'more') {                    // open (or close) the lane — never zoom
         if (b.lane) {
           if (this.expanded.has(b.lane)) this.expanded.delete(b.lane); else this.expanded.add(b.lane);
