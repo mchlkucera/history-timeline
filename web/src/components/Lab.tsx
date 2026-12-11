@@ -3451,6 +3451,18 @@ export default function Lab() {
       // T cycles the theme — the keyboard half of taking its button off the rail.
       // Bare key only: ⌘T / Ctrl+T are the browser's and must stay the browser's.
       if ((e.key === 't' || e.key === 'T') && !e.metaKey && !e.ctrlKey && !e.altKey) { cycleTheme(); return; }
+      /* 1 · 2 · 3 SWITCH THE VIEW — Timeline, Map, Flow, the tabs' own order
+         (owner, 11. 12. 2026: "hotkeys to swap between timeline map and flow?
+         shift+1/2/3?"). Read off e.code, not e.key, so ⇧ is optional: on a
+         Czech keyboard the digits ARE ⇧+the top row, on a US one ⇧1 is "!".
+         It presses the tab itself, so it is the click's path, nothing new. */
+      const dig = /^Digit([1-3])$/.exec(e.code);
+      if (dig && !e.metaKey && !e.ctrlKey && !e.altKey && !menu && !(t && t.isContentEditable)) {
+        const g = GROUPS[Number(dig[1]) - 1];
+        const b = g && document.getElementById(`tab-btn-${g.id}`);
+        if (b) { e.preventDefault(); b.click(); }
+        return;
+      }
       /* ← → PAN THE TIMELINE, 10% of the window; with ⇧, half of it. Only on
          the Timeline, never in a field (typing returned above; contenteditable
          too), and never while the search list or a menu is open — the list
@@ -3824,6 +3836,7 @@ export default function Lab() {
                 const here = g.id === group;
                 return (
                   <button key={g.id} id={`tab-btn-${g.id}`} className="tl-switch__item tl-tabs__item" role="tab"
+                    title={`${g.label} · ${GROUPS.indexOf(g) + 1}`} aria-keyshortcuts={String(GROUPS.indexOf(g) + 1)}
                     aria-selected={here} aria-controls={`tab-${here ? view : GROUP_DEFAULT[g.id]}`}
                     onClick={() => {
                       closeMenu(false);
