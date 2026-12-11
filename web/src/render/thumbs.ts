@@ -40,7 +40,9 @@
 
 import { GLYPH } from './selcard-icons';
 
-export type ThumbKind = 'flag' | 'coa' | 'portrait' | 'lead' | 'image';
+/** 'glyph' has no picture: build-thumbs.mjs found a state mark but not one in
+ *  use for most of the bar's span, so the slot shows the category glyph. */
+export type ThumbKind = 'flag' | 'coa' | 'portrait' | 'lead' | 'image' | 'glyph';
 export interface ThumbInfo { src: string; kind: ThumbKind }
 
 const MANIFEST_URL = '/data/thumbs.json';
@@ -87,6 +89,8 @@ function loadManifest() {
         for (const [id, v] of Object.entries(j as Record<string, Partial<ThumbInfo>>)) {
           if (v && typeof v.src === 'string' && /^https:\/\//.test(v.src)) {
             m.set(id, { src: v.src, kind: (v.kind || 'lead') as ThumbKind });
+          } else if (v?.kind === 'glyph') {
+            m.set(id, { src: '', kind: 'glyph' });
           }
         }
       }
@@ -189,6 +193,7 @@ export function thumbImage(id: string): CanvasImageSource | null {
     if (manifestState === 'idle') loadManifest();
     if (manifestState === 'loading') { if (askedEarly.size < 2000) askedEarly.add(id); return null; }
     if (!manifest || failed.has(id) || !manifest.has(id)) return null;
+    if (manifest.get(id)!.kind === 'glyph') return null;          // nothing to load: drawThumb paints the glyph
     if (!loading.has(id)) { queue.delete(id); queue.set(id, now()); pump(); }
   } catch { /* never throw into a paint */ }
   return null;
@@ -219,7 +224,7 @@ export function onThumbsReady(cb: () => void): () => void {
  */
 export function drawThumb(ctx: CanvasRenderingContext2D, id: string, x: number, y: number, size: number, r = 3): boolean {
   const img = thumbImage(id);
-  if (!img) return failed.has(id) ? drawGlyph(ctx, id, x, y, size) : false;
+  if (!img) return failed.has(id) || manifest?.get(id)?.kind === 'glyph' ? drawGlyph(ctx, id, x, y, size) : false;
   const w = (img as ImageBitmap).width || (img as HTMLImageElement).naturalWidth;
   const h = (img as ImageBitmap).height || (img as HTMLImageElement).naturalHeight;
   if (!w || !h) return false;
@@ -239,7 +244,8 @@ export function drawThumb(ctx: CanvasRenderingContext2D, id: string, x: number, 
 /* ── THE FALLBACK: the category glyph in the reserved slot (audit D33) ──────
    Which glyph, from what the manifest knows: a flag or arms is a state's, a
    portrait a life's, a curated lane's code names its topic; anything else is
-   the plain event leaf. Each glyph is rasterised once, in white — it sits on
+   the plain event leaf. A 'glyph' entry (a state whose flag failed the
+   period rule) is drawn here from the start. Each glyph is rasterised once, in white — it sits on
    a coloured bar, like the bar's own name. */
 const LANE_GLYPH: Record<string, string> = {
   RL: 'belief', PH: 'idea', PI: 'idea', TE: 'tech', SC: 'tech', MD: 'tech',
