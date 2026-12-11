@@ -716,16 +716,11 @@
 
 
 /* ── 09  Scrollbars and screen-reader text ────────────────────────────────── */
-.tl-selcard ::-webkit-scrollbar { width: 8px; height: 8px; }
-.tl-selcard ::-webkit-scrollbar-track { background: transparent; }
-.tl-selcard ::-webkit-scrollbar-thumb {
-  background: var(--tl-rule-strong);
-  border-radius: var(--tl-radius-full);
-  border: 2px solid transparent;
-  background-clip: padding-box;
-}
-.tl-selcard ::-webkit-scrollbar-thumb:hover { background: var(--tl-ink-3); background-clip: padding-box; }
-.tl-selcard * { scrollbar-width: thin; scrollbar-color: var(--tl-rule-strong) transparent; }
+/* QUIET, AND OVERLAID. Styling ::-webkit-scrollbar (or scrollbar-color) turns
+   the platform's overlay scrollbar into a permanent classic one, which read
+   as a bar down the card's right edge (11. 12. 2026). Thin, and the
+   platform's own — on macOS it overlays and shows only while scrolling. */
+.tl-selcard * { scrollbar-width: thin; }
 
 .tl-selcard__sr {
   position: absolute;
@@ -1228,3 +1223,61 @@
 @container (max-width: 240px) { .tl-selcard__inside-w { display: none; } }
 @media (max-width: 759px) { .tl-selcard .tl-selcard__inside { height: 36px; } }
 @media (prefers-reduced-motion: reduce) { .tl-selcard .tl-selcard__inside-a { transition: none; } }
+
+/* ── ALIGNMENT — ONE EDGE, ONE SCALE (11. 12. 2026) ──────────────────────────
+   "Something is not right about the alignments and spacings" (founder, the
+   Ghana Empire and Age of Discovery cards). Every block starts on the card's
+   16px edge, top and bottom included, and every gap is on 4 · 8 · 12 · 16:
+   12 between blocks, 8 inside the button row, 4 inside a text block. */
+.tl-selcard { max-height: min(80vh, 600px); overflow: clip; }   /* clip: focus can never scroll the head away */
+@media (min-width: 760px) { .tl-selcard { padding: 16px; } }
+/* the close's glyph sits on the content's top-right corner */
+.tl-selcard__x { top: -6px; right: -6px; }
+.tl-selcard__id { column-gap: 12px; }
+.tl-selcard__idtext { gap: 4px; }
+
+/* THE CONTEXT LINE — the dot is its first column, centred on the first line;
+   the place's steps never break inside, and a second line hangs under the
+   text, never under the dot. */
+.tl-selcard__ctx {
+  display: grid;
+  grid-template-columns: 6px minmax(0, 1fr);
+  column-gap: 6px;
+  align-items: start;
+  margin-top: 0;
+}
+.tl-selcard__ctx .tl-selcard__dot { margin: 5px 0 0; margin-top: calc((1lh - 6px) / 2); }
+.tl-selcard__step { white-space: nowrap; }
+.tl-selcard__lanelink, .tl-selcard__where { min-width: 0; }
+
+/* THE BUTTON ROW — three cells, one geometry: the same hairline on all three.
+   The view you are on is pressed (the fill and inset Expand uses when open);
+   a door with nothing behind it is quiet ink on the same solid hairline, not
+   a dashed outline. */
+.tl-selcard .tl-selcard__open { padding: 0 8px; }
+.tl-selcard .tl-selcard__open[aria-current="true"],
+.tl-selcard .tl-selcard__open[aria-current="true"]:hover {
+  background: var(--tl-surface-2);
+  border-color: var(--tl-rule);
+  box-shadow: inset 0 1px 2px var(--tl-press);
+}
+.tl-selcard .tl-selcard__open:disabled:not([aria-current="true"]),
+.tl-selcard .tl-selcard__open:disabled:not([aria-current="true"]):hover {
+  border-style: solid;
+  border-color: var(--tl-rule-soft);
+  background: transparent;
+  color: var(--tl-ink-3);
+}
+.tl-selcard .tl-selcard__open:disabled:not([aria-current="true"]) svg { color: var(--tl-ink-3); opacity: .6; }
+
+/* Related — the heading 4px over its rows, the rows' text on the card's edge
+   (the hover fill bleeds 8px past it), "Show all" 4px under them */
+.tl-selcard .tl-selcard__rels { gap: 4px; padding-top: 12px; }
+.tl-selcard .tl-selcard__rellist { margin: 0 -8px; }
+.tl-selcard .tl-selcard__rel { padding-left: 8px; padding-right: 8px; }
+.tl-selcard .tl-selcard__all { margin-top: 4px; }
+/* the phone sheet: the same 16px sides and foot; 8px over the grip */
+@media (max-width: 759px) {
+  .tl-selcard { padding: 8px 16px 16px; }
+  .tl-selcard__grip { margin-top: -8px; }
+}
