@@ -388,17 +388,12 @@ body:has(.tl-rail[data-fit~="f5"] .tl-search:focus-within) .tl-sugg {
 }
 
 /* =============================================================================
-   THE YEAR RAIL'S LEFT CLUSTER, on the span views (Timeline, Flow)
+   THE READOUT IS THE RESET, on the span views (Timeline, Flow)
    "im sure we can find better place for these icons". The range readout IS
    the reset now: hover says "Reset view", a click or Enter does it, and the
-   app menu and R do the same. The lone ⟲ and the lone "?" leave the rail on
-   these views (the button stays in the DOM — renderers bind it by id). The
-   Map's − ⟲ + ‹ ▶ › cluster is untouched.
+   app menu and R do the same. The rail's left cluster is out of the bar on
+   every view (timerail.css); its buttons stay in the DOM for the renderers.
    ============================================================================= */
-.tl-railctl[data-readout-reset] :is([aria-label="Reset view"], .tl-railctl__help) { display: none; }
-.tl-railctl[data-readout-reset] .tl-cluster:not(:has(> :not([aria-label="Reset view"]))) { display: none; }
-.tl-timerail__tools:not(:has(.tl-railctl:not([hidden]):not([data-readout-reset]), .tl-timerail__opts)) { padding: 0; }
-
 .tl-timerail__year[data-reset] {
   cursor: pointer;
   border-radius: var(--tl-radius-control);

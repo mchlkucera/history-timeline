@@ -17,13 +17,14 @@
 }
 #timerail > .tl-timerail__tools,
 #timerail > .tl-timerail__read { display: none !important; }
-#timerail > .tl-scale { grid-column: 3; }
+#timerail > .tl-scale { grid-column: 3; grid-row: 1; }
 
 /* THE READOUT: one cell, one type size, left-aligned at the same x everywhere.
    A year ("1064") and a window ("29 BCE – 2157") are both measurements, so
    they take the same 18px mono; the quiet subline is the span or the snapshot. */
 #timerail > .tl-timerail__year {
   grid-column: 2;
+  grid-row: 1;
   width: var(--tl-rail-readout);
   max-width: none;
   min-width: 0;
@@ -33,6 +34,7 @@
   overflow: hidden;
 }
 #timerail > .tl-timerail__year .tl-year {
+  max-width: 100%;
   font-size: var(--tl-text-lg);
   letter-spacing: 0;
   text-align: left;
