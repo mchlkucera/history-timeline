@@ -681,7 +681,7 @@ export const LayerPanel = {
     const host = this.host; if (!host) return;
     let P: any = null, L0: any = null;
     for (const L of lay.lanes) for (const p of (L.pockets || [])) if (p.id === TL.pocket && p.h > 0.5) { P = p; L0 = L; }
-    const el = this._pk || (this._pk = el2('div', 'tl-lpocket'));
+    const el = this._pk || (this._pk = this.makePocket());
     if (!P || !byKey.has(L0.key)) { el.hidden = true; return; }
     if (el.parentNode !== host) host.append(el);
     el.hidden = false;
@@ -699,12 +699,54 @@ export const LayerPanel = {
     const k = `${P.end > P.start ? fmtRange(P.start, P.end) : fmtYear(P.start)}${P.kind ? ' · ' + P.kind : ''}`;
     if (el.dataset.k !== P.id + k) {
       el.dataset.k = P.id + k;
-      el.textContent = '';
-      el.append(el2('div', 'tl-lpocket__k', ''), el2('div', 'tl-lpocket__t', ''));
-      (el.firstChild as HTMLElement).textContent = k;
-      (el.lastChild as HTMLElement).textContent = P.about || P.name;
-      el.title = `${P.name} — ${P.about || ''}`;
+      el.dataset.id = P.id;
+      (el.querySelector('.tl-lpocket__n') as HTMLElement).textContent = P.name;
+      (el.querySelector('.tl-lpocket__k') as HTMLElement).textContent = k;
+      const open = el.querySelector('.tl-lpocket__open') as HTMLElement;
+      open.title = P.about ? `${P.name} — ${P.about}` : P.name;
+      open.setAttribute('aria-label', `Open the card for ${P.name}`);
+      const x = el.querySelector('.tl-lpocket__x') as HTMLElement;
+      x.setAttribute('aria-label', `Collapse ${P.name}`);
+      x.title = `Collapse ${P.name}`;
     }
+  },
+  /* ROUND 3 · THE DETAIL NAMES IT, AND IT IS A HANDLE. The owner (11. 12.
+     2026): "the heading on left should also say mozart and show minimal
+     information, also a button to collapse him. i should be able to click the
+     left detail to open the mozart window". So: the name, the quiet years and
+     kind under it, no summary (that is the card's), and on the right of the
+     name the card's own Collapse glyph — rows with the arrow turned back up
+     into them — which folds the pocket exactly as the card's Collapse does
+     (TL.togglePocket; the card's row follows through syncInside). Anywhere else
+     on the detail is the bar: select it and open its card beside the bar, the
+     way a click on the bar does, so a block already in view never moves. Built
+     once; placePocket only writes its words. */
+  makePocket(): HTMLElement {
+    const el = el2('div', 'tl-lpocket');
+    const hd = el2('div', 'tl-lpocket__hd');
+    const open = el2('button', 'tl-lpocket__open') as HTMLButtonElement;
+    open.type = 'button';
+    open.append(el2('span', 'tl-lpocket__n', ''), el2('span', 'tl-lpocket__k', ''));
+    const x = el2('button', 'tl-lpocket__x') as HTMLButtonElement;
+    x.type = 'button';
+    x.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"'
+      + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+      + '<path d="M3 2.75h10M3 6.25h10"/><path d="M8 8.75v4.75M5.75 11 8 8.75l2.25 2.25"/></svg>';
+    hd.append(open, x);
+    el.append(hd);
+    el.addEventListener('click', e => {
+      e.stopPropagation();                       // not a row: the panel's own click has nothing here
+      const id = el.dataset.id; if (!id) return;
+      if ((e.target as HTMLElement).closest('.tl-lpocket__x')) {
+        if (TL.pocket === id) TL.togglePocket(id);
+        return;
+      }
+      const b = TL.markBox(id);
+      // the bar's own path (timeline.ts pointerup): select, card beside the bar
+      if (b) SelCard.select(id, TL.rectOf(b));
+      else SelCard.go(id);                       // not drawn: the landing, which moves only if it must
+    });
+    return el;
   },
 
   // ── the five operations ───────────────────────────────────────────────────
