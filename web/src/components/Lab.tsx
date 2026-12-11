@@ -1061,9 +1061,14 @@ const seatOf = (v: ViewId): Seat | null =>
 
 /** Is the selection's mark ON SCREEN on the timeline right now — inside the
  *  time window, its row inside the visible band (under the masthead, above a
- *  phone's bottom-sheet card)? The mark itself, never the dock's copy at the
- *  edge: a docked mark is exactly a mark whose row has scrolled away. */
-function tlShows(v: ViewId, id: string): boolean {
+ *  phone's bottom-sheet card), not hidden under a side card — and the window
+ *  near its scale? "I should get ZOOMED IN on it": a 196-year empire on the
+ *  5,000-year default window is a sliver, so a window more than four times its
+ *  landing frame (perspectiveSpan) is not showing it. The mark itself, never
+ *  the dock's copy at the edge: a docked mark is a mark whose row scrolled away. */
+function tlShows(v: ViewId, id: string, sub: Subject): boolean {
+  const [pa, pb] = perspectiveSpan(sub);
+  if (pb > pa && TL.d1 - TL.d0 > (pb - pa) * 4) return false;
   if (v === 'vertical') {
     const r = VT.anchorOf(id), cv = VT.cv as HTMLCanvasElement | null;
     if (!r || !cv) return false;
@@ -1079,6 +1084,11 @@ function tlShows(v: ViewId, id: string): boolean {
   if (card) {
     const c = card.getBoundingClientRect();
     if (c.left <= port.left + 8 && c.top > top + (bot - top) * 0.4) bot = Math.min(bot, c.top - 8);
+    else {
+      // a side card covering the mark's whole visible part (centreMark's test)
+      const x0 = Math.max(r.left, port.left), x1 = Math.min(r.right, port.right);
+      if (x1 > x0 && x0 >= c.left && x1 <= c.right && r.bottom > c.top && r.top < c.bottom) return false;
+    }
   }
   const cy = r.top + r.height / 2;
   return cy > top && cy < bot && r.right > port.left && r.left < port.right;
@@ -1411,6 +1421,8 @@ export default function Lab() {
   const showTlRef = useRef<((id: string) => void) | null>(null);
   /** The arrival landing (set where goToSubject exists, called by the view effect). */
   const arriveRef = useRef<((v: ViewId) => void) | null>(null);
+  /** The card's zoom to selection (SelCard wiring.locate) — landHere, forced. */
+  const locateRef = useRef<((id: string) => void) | null>(null);
   const flashRef = useRef<((lane: string) => void) | null>(null);
   /** the card's context menu: land a subject in one lane context (see landIn) */
   const landInRef = useRef<((id: string, ctx: LaneCtx) => void) | null>(null);
@@ -1686,6 +1698,8 @@ export default function Lab() {
           // the card's context line: land on the subject, then light its lane
           showLane: (id, lane) => { showTlRef.current?.(id); flashRef.current?.(lane); },
           landIn: (id, ctx) => { landInRef.current?.(id, ctx); },
+          // ZOOM TO SELECTION: the view you are on, framed on it, always
+          locate: (id) => { locateRef.current?.(id); },
           goTo: (id) => { goToRef.current?.(id); },
           // AT THE CURRENT GLOBAL YEAR — syncToYear moves the map to the nearest
           // snapshot without writing TimeStore back, so the rail keeps reading
@@ -2838,29 +2852,34 @@ export default function Lab() {
      reader is about to see. Each branch is the card's own button for that view:
      goToSubject for the Timeline, the card's Map and Flow cells (SelCard.act),
      which travel to the snapshot or window where the thing is drawn. */
-  useEffect(() => {
-    arriveRef.current = (v: ViewId) => {
-      const seat = seatOf(v), id = SelStore.id;
-      if (!seat || !id || seenSel[seat] === id) return;
-      seenSel[seat] = id;
-      const sub = describe(id);
-      if (!sub) return;
-      if (seat === 'tl') {
-        if (planReveal(id).need === 'never') return;   // no lane can draw it
-        // a courtesy tween in flight (deep time) is a window still moving: land
-        if (!TL._flying && tlShows(v, id)) return;
-        goToSubject(id, v, 'point', true);
-      } else if (seat === 'map') {
-        if (mapShows(sub)) return;
-        SelCard.act('map');                            // to the snapshot it is drawn in
-        if (!(WorldMap as any).anchorOf(id)) mapCentreOnSel();
-      } else {
-        if (!sub.polity || flowShows(sub.polity)) return;
-        SelCard.act('flow');                           // showInFlow: region on, window on its life
-        holdSpan = null;                               // the arrival pan already ran; hold nothing over
-      }
-    };
+  /* `force` is the card's ZOOM TO SELECTION (the crosshair, F): the reader
+     pressed it because they are lost, so it lands even on a thing already in
+     view — re-framed and ringed — and remembers nothing. */
+  const landHere = useCallback((v: ViewId, id: string, force: boolean) => {
+    const seat = seatOf(v);
+    if (!seat) return;
+    if (!force) { if (seenSel[seat] === id) return; seenSel[seat] = id; }
+    const sub = describe(id);
+    if (!sub) return;
+    if (seat === 'tl') {
+      if (planReveal(id).need === 'never') return;     // no lane can draw it
+      // a courtesy tween in flight (deep time) is a window still moving: land
+      if (!force && !TL._flying && tlShows(v, id, sub)) return;
+      goToSubject(id, v, 'point', true);
+    } else if (seat === 'map') {
+      if (!force && mapShows(sub)) return;
+      SelCard.act('map');                              // to the snapshot it is drawn in
+      if (force || !(WorldMap as any).anchorOf(id)) mapCentreOnSel();
+    } else {
+      if (!sub.polity || (!force && flowShows(sub.polity))) return;
+      SelCard.act('flow');                             // showInFlow: region on, window on its life
+      holdSpan = null;                                 // the arrival pan already ran; hold nothing over
+    }
   }, [goToSubject]);
+  useEffect(() => {
+    arriveRef.current = (v: ViewId) => { const id = SelStore.id; if (id) landHere(v, id, false); };
+    locateRef.current = (id: string) => landHere(viewRef.current, id, true);
+  }, [landHere]);
 
   /**
    * LAND IT IN THAT CONTEXT — the card's context menu and the search's action

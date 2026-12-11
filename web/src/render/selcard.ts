@@ -264,6 +264,7 @@ export interface CardWiring {
   showLane?(id: string, lane: string): void;
   /** The context line's menu: land the subject in THAT lane context (a guest, its own lane…). */
   landIn?(id: string, ctx: LaneCtx): void;
+  locate?(id: string): void;
   /**
    * GO TO ANOTHER SUBJECT — a row in the Connections list.
    *
