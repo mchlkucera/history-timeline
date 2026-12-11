@@ -2813,7 +2813,9 @@ export const TL = {
      THE GESTURE, AND WHY. Plain wheel is the time zoom and cannot be shared;
      that rules out both the mouse wheel and the trackpad's two-finger drag,
      which arrive as the same event and cannot be told apart with any test worth
-     shipping. So: SHIFT + WHEEL, the founder's own suggestion, reading deltaX as
+     shipping. (A SIDEWAYS wheel was free, and since board-nav it pans time —
+     see A SIDEWAYS SWIPE PANS TIME in init(); it never touches this offset.)
+     So: SHIFT + WHEEL, the founder's own suggestion, reading deltaX as
      well as deltaY because Chrome and Safari swap the two axes while shift is
      held. And because a modifier gesture nobody told you about is not a feature,
      it comes with two things that are not the gesture. A RAIL — a slim,
@@ -4413,15 +4415,53 @@ export const TL = {
       });
       renderRelatedPanel($('#tlRelPanel'), SelStore.id);
     }
+    /* A SIDEWAYS SWIPE PANS TIME. The founder: "I'm missing a way to scroll
+       left/right on the timeline." A vertical wheel stays the zoom (see
+       SCROLLING DOWN THE SHEET for why it cannot be shared), but a horizontal
+       one was doing nothing useful — zoomBy only ever read deltaY — and the
+       trackpad's two-finger sideways swipe and a mouse's tilt wheel both arrive
+       as exactly that. So |deltaX| > |deltaY| now moves the window by deltaX
+       pixels at the current scale, the way a horizontally scrolling page moves:
+       fingers left, later years come in from the right — the same direction a
+       drag of the content gives.
+
+       ONE AXIS PER GESTURE. A trackpad never swipes straight; its stream mixes
+       both deltas, and deciding per event would flick the board between zoom
+       and pan on a diagonal. So the first few events of a gesture vote (their
+       summed |dx| against their summed |dy|), the winner is then held until the
+       wheel has been quiet for WHEEL_QUIET ms, and only a fresh gesture can
+       choose again. A mouse notch carries 100px on one axis, so it locks on its
+       first event and zooms exactly as it always did. */
+    const WHEEL_QUIET = 150;
+    const wg = { axis: null as 'x' | 'y' | null, sx: 0, sy: 0, n: 0, at: 0, locked: false };
     cv.addEventListener('wheel', e => {
       e.preventDefault();
       hideTip();                      // a wheel is a committed gesture — see THE TOOLTIP'S LIFE
       // SHIFT IS THE SECOND AXIS. Chrome and Safari move a shifted wheel's
       // magnitude onto deltaX (the horizontal-scroll convention), Firefox leaves
       // it on deltaY, and a trackpad sends both — so take whichever is carrying
-      // it. Without shift nothing here has changed: the wheel is the time zoom.
-      if (e.shiftKey) { this.scrollBy(e.deltaY || e.deltaX); return; }
+      // it. Shift is its own gesture: it neither reads nor sets the lock below.
+      if (e.shiftKey) { wg.axis = null; this.scrollBy(e.deltaY || e.deltaX); return; }
+      const now = performance.now();
+      if (!wg.axis || now - wg.at > WHEEL_QUIET) { wg.sx = 0; wg.sy = 0; wg.n = 0; wg.locked = false; }
+      wg.at = now;
+      if (!wg.locked) {
+        wg.sx += Math.abs(e.deltaX); wg.sy += Math.abs(e.deltaY); wg.n++;
+        wg.axis = wg.sx > wg.sy ? 'x' : 'y';
+        // three events or 12px of travel is a vote; before that the leader acts
+        if (wg.n >= 3 || wg.sx + wg.sy >= 12) wg.locked = true;
+      }
       const r = cv.getBoundingClientRect(); const G = this.gutter(), Wp = cv.clientWidth - G - 10;
+      if (wg.axis === 'x') {
+        // line- and page-mode wheels (Firefox, some mice) speak in rows, not pixels
+        const px = e.deltaX * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? Wp : 1);
+        if (!px || Wp <= 0) return;
+        // the drag's arithmetic, in v-space, with the sign of a page scroll
+        const v0 = tv(this.d0), v1 = tv(this.d1), dv = px / Wp * (v1 - v0);
+        const [nv0, nv1] = clampV(v0 + dv, v1 + dv);
+        this.d0 = ty(nv0); this.d1 = ty(nv1);
+        this.paint(); return;
+      }
       const yc = this.ix(e.clientX - r.left, G, Wp);
       // BOTH AXES ARE LATCHED BEFORE THE ZOOM, off the same event, off the layout
       // that is on screen. `yc` is the year under the cursor and zoomBy holds it;
