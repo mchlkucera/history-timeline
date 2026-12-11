@@ -298,6 +298,9 @@ export function Ribbons(cfg: RibbonCfg) {
      *  key of the layout last measured and the height it measured, the FIRST positions of
      *  a walk waiting to be played (runFlip), and the frame a card move is coalesced to. */
     stripSel: '', stripLay: '', stripH: 0, stripFlip: null as StripSnap | null, stripRaf: 0,
+    /** the tree's height at the card's width, kept so a card with no room around it is not
+     *  re-measured on every paint before the fallback is taken */
+    stripFitK: '', stripFitH: 0,
     // Side inset, in px. This used to be a bare 10 and the canvas used to sit inside a
     // padded card that supplied the rest; full-bleed, 10px put centred axis labels and
     // edge-most ribbon names half off the plate. Paint, hit-test, wheel and drag all read
@@ -968,8 +971,9 @@ export function Ribbons(cfg: RibbonCfg) {
         layout('sheet', 'row', Math.round(cr.width - 16) + 'px', '');
         x = cr.left + 8; y = cr.top - 8 - this.stripH; where = 'sheet';
       } else if (cr && cr.width) {
-        layout('card', 'row', Math.round(cr.width) + 'px', '');
-        const h = this.stripH, MIN = Math.min(h, 96);
+        const width = Math.round(cr.width) + 'px', fk = `${this.stripKey}|${width}`;
+        if (this.stripFitK !== fk) { layout('card', 'row', width, ''); this.stripFitK = fk; this.stripFitH = this.stripH; }
+        const h = this.stripFitH, MIN = Math.min(h, 96);
         const below = bB - (cr.bottom + STRIP_GAP), above = cr.top - STRIP_GAP - bT;
         if (below >= h) { y = cr.bottom + STRIP_GAP; where = 'below'; }
         else if (above >= h) { y = cr.top - STRIP_GAP - h; where = 'above'; }
@@ -978,7 +982,7 @@ export function Ribbons(cfg: RibbonCfg) {
           if (below >= above) { maxH = below; y = cr.bottom + STRIP_GAP; where = 'below'; }
           else { maxH = above; y = cr.top - STRIP_GAP - above; where = 'above'; }
         }
-        if (where) x = cr.left;
+        if (where) { layout('card', 'row', width, ''); x = cr.left; }
       }
       if (!where) {
         // TODAY'S SPOT, the fallback: by the selection's widest visible slice, over the plate
@@ -1008,7 +1012,7 @@ export function Ribbons(cfg: RibbonCfg) {
         s.style.maxHeight = clampV;
         if (clampV) s.dataset.clamp = ''; else delete s.dataset.clamp;
       }
-      s.dataset.at = where;
+      if (s.dataset.at !== where) s.dataset.at = where;
       // fixed, but measured against whatever box fixed resolves to (an ancestor with a
       // transform or a filter would otherwise shift it)
       const o = fixedOrigin(s);
