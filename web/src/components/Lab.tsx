@@ -2582,6 +2582,16 @@ export default function Lab() {
       // screen and unreadable; the band is inset by 15% of the window, capped so
       // a tall screen does not demand half of itself.
       const pad = Math.min(96, ph * 0.15);
+      // AN OPEN LIFE IS ONE THING: its head and everything inside it. Centring
+      // the head alone put Mozart's opened life under a phone's bottom sheet
+      // (11. 12. 2026). A block taller than the band shows from its head down.
+      const blk = TL.blockOf(id);
+      if (blk) {
+        const fits = blk.height <= ph - pad * 2;
+        if (fits ? blk.top >= pTop + pad && blk.bottom <= pBot - pad : Math.abs(blk.top - (pTop + 12)) < 1) return;
+        TL.scrollBy(fits ? (blk.top + blk.height / 2) - (pTop + ph / 2) : blk.top - (pTop + 12));
+        return;
+      }
       if (r.top >= pTop + pad && r.bottom <= pBot - pad) return;
       const dy = (r.top + r.height / 2) - (pTop + ph / 2);
       if (Math.abs(dy) < 1) return;

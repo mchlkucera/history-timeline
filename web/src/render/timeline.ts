@@ -4436,6 +4436,23 @@ export const TL = {
     const d = this._dock.side ? this.boxes.find(bx => bx.id === id && bx.kind === 'dock') : null;
     return this.rectOf(d || b);
   },
+  /** An OPEN id's whole block on screen: its head bar down to the pocket's
+   *  settled bottom (hT, not the height it has reached mid-opening). Null when
+   *  the id is not the open pocket. A landing that opens a life centres this,
+   *  not the head bar: centring the bar alone left the life's lower half under
+   *  a phone's bottom sheet (11. 12. 2026). */
+  blockOf(id: string): DOMRect | null {
+    if (this.pocket !== id || !this._lay || !this.cv || !this.cv.clientWidth) return null;
+    const a = this.anchorOf(id); if (!a) return null;
+    for (const L of this._lay.lanes) {
+      const P = L.pockets.find(q => q.id === id); if (!P || P.hT <= 0) continue;
+      const cTop = this.cv.getBoundingClientRect().top;
+      const top = Math.min(a.top, cTop + L.top + L.headH + P.yHead);
+      const bottom = Math.max(a.bottom, cTop + L.top + L.headH + P.y + P.hT);
+      return new DOMRect(a.left, top, a.width, bottom - top);
+    }
+    return null;
+  },
 
   _storesBound: false,
   /* ── THE TOOLTIP'S LIFE ──────────────────────────────────────────────────
