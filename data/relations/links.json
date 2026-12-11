@@ -25,7 +25,7 @@
    "kind": "about"
   },
   {
-   "a": "event:Song dynasty — paper money, gunpowder",
+   "a": "polity:song-dynasty",
    "b": "spread:printing",
    "w": 0.35,
    "kind": "about"
@@ -109,7 +109,7 @@
    "kind": "origin"
   },
   {
-   "a": "event:Shang dynasty — Chinese writing",
+   "a": "polity:shang-dynasty",
    "b": "spread:writing",
    "w": 0.8,
    "kind": "origin"
@@ -139,7 +139,7 @@
    "kind": "lineage"
   },
   {
-   "a": "event:Indus Valley Civilisation",
+   "a": "polity:indus-valley-civilization",
    "b": "spread:writing",
    "w": 0.35,
    "kind": "about"
@@ -301,7 +301,7 @@
    "kind": "enabled-by"
   },
   {
-   "a": "event:Song dynasty — paper money, gunpowder",
+   "a": "polity:song-dynasty",
    "b": "spread:gunpowder",
    "w": 0.9,
    "kind": "origin"
@@ -2025,48 +2025,6 @@
   {
    "a": "lane:DS:iphone-unveiled",
    "b": "event:iPhone",
-   "w": 1.0,
-   "kind": "same-as"
-  },
-  {
-   "a": "event:Indus Valley Civilisation",
-   "b": "polity:indus-valley-civilization",
-   "w": 1.0,
-   "kind": "same-as"
-  },
-  {
-   "a": "event:Shang dynasty — Chinese writing",
-   "b": "polity:shang-dynasty",
-   "w": 1.0,
-   "kind": "same-as"
-  },
-  {
-   "a": "event:Maurya Empire unites India",
-   "b": "polity:maurya-empire",
-   "w": 1.0,
-   "kind": "same-as"
-  },
-  {
-   "a": "event:Gupta golden age of India",
-   "b": "polity:gupta-empire",
-   "w": 1.0,
-   "kind": "same-as"
-  },
-  {
-   "a": "event:Tang dynasty — cosmopolitan China",
-   "b": "polity:tang-dynasty",
-   "w": 1.0,
-   "kind": "same-as"
-  },
-  {
-   "a": "event:Song dynasty — paper money, gunpowder",
-   "b": "polity:song-dynasty",
-   "w": 1.0,
-   "kind": "same-as"
-  },
-  {
-   "a": "event:Olmec — first American civilization",
-   "b": "polity:olmec-civilization",
    "w": 1.0,
    "kind": "same-as"
   }

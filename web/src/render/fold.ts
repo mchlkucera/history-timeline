@@ -34,8 +34,10 @@ export interface FoldEntry { spread: string; role: FoldRole }
  * Curated from the 25 flag:true entries in data/cat-*.json plus the founder's
  * own "USSR founded". The eleven flagged entries that are ZONES rather than
  * moments are not here — a zone is already a spread, so it is a duplicate
- * SPREAD, not a duplicate dot; those are handled by same-as links in
- * data/relations/links.json instead.
+ * SPREAD, not a duplicate dot. Ten of them were a polity drawn a second time
+ * (Han, Tang, Song, Shang, Maurya, Gupta, Indus, Olmec, Inca, Mycenaean) and
+ * have left EVENTS (events.ts, "A STATE IS DRAWN ONCE"); the eleventh, "Maya
+ * classic period", is a stretch INSIDE the Maya City-States and stays.
  */
 export const FOLD: Record<string, FoldEntry> = {
   // ── Europe ────────────────────────────────────────────────────────────────

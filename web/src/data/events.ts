@@ -37,7 +37,8 @@ export const EVENTS: TLEvent[] = [
 [-1200,-550,"Iron Age","CO",2,"iron smelting metallurgy technology three-age old-world",null,null,null,0.25],
 [-115000,-9700,"Last Glacial Period (the Ice Age)","CO",2,"ice-age glacial climate pleistocene mammoths",null,null,null,0.25],
 [-2500,0,"Stonehenge raised","EU",4,"britain megalith"],
-[-1600,-1100,"Mycenaean Greece","EU",4,"greece bronze"],
+// "Mycenaean Greece" (−1600 → −1100) is the polity of that name, under States
+// & empires — see A STATE IS DRAWN ONCE, in the Asia block below.
 [-776,0,"First Olympic games","EU",4,"greece sport"],
 [-753,0,"Rome founded (legend)","EU",3,"rome"],
 [-508,0,"Athenian democracy","EU",2,"greece democracy"],
@@ -128,15 +129,27 @@ export const EVENTS: TLEvent[] = [
 // so nothing left the board. A birth or death earns its own row only when it
 // says something the bar cannot — "Bach & Handel born" names a second man the
 // corpus holds no life for, and "Bach dies — Baroque ends" dates a period.
-[-2600,-1900,"Indus Valley Civilisation","AS",3,"india bronze"],
-[-1600,-1046,"Shang dynasty — Chinese writing","AS",3,"china bronze writing"],
-[-321,-185,"Maurya Empire unites India","AS",3,"india empire"],
+//
+// A STATE IS DRAWN ONCE, AND IT IS DRAWN AS A STATE (11. 12. 2026). Seven
+// rows here were the polities of data/polities-as.json written a second time
+// as spans: Indus Valley Civilisation, "Shang dynasty — Chinese writing",
+// "Maurya Empire unites India", Han dynasty, "Gupta golden age of India",
+// "Tang dynasty — cosmopolitan China" and "Song dynasty — paper money,
+// gunpowder" — same dates, same subject, and for all but Han a same-as link
+// in data/relations/links.json saying so. Back when a region was one band,
+// timeline.ts's exact-name dedupe hid the row behind its polity; once the
+// region split into Essentials and States & empires the two copies landed in
+// different layers, the dedupe (per layer) never met them, and Asia drew Han
+// and Tang twice, one bar above the other. Europe never did: its Essentials
+// carry people and events, and its states sit under States & empires. Asia
+// and the Americas now read the same way ("Mycenaean Greece", "Olmec — first
+// American civilization" and "Inca Empire" went for the same reason). What
+// the rows carried that their polity did not was relations — Song → gunpowder
+// and printing, Shang and Indus → writing — and those now hang on the polity.
+// The subtitles were already in the polity notes; the pictures were maps, which
+// a state's chip deliberately never shows (scripts/build-thumbs.mjs, STATES).
 [-268,0,"Ashoka turns to Buddhism","AS",3,"india buddhism"],
 [-221,0,"Qin unifies China","AS",2,"china empire"],
-[-206,220,"Han dynasty","AS",3,"china empire"],
-[320,550,"Gupta golden age of India","AS",3,"india science"],
-[618,907,"Tang dynasty — cosmopolitan China","AS",3,"china"],
-[960,1279,"Song dynasty — paper money, gunpowder","AS",3,"china invention"],
 [1192,0,"First shogunate in Japan","AS",4,"japan samurai"],
 [1206,0,"Genghis Khan unites the Mongols","AS",2,"mongol empire conquest"],
 [1279,0,"Mongols rule all of China","AS",3,"mongol china"],
@@ -156,11 +169,11 @@ export const EVENTS: TLEvent[] = [
 [1978,0,"Deng opens China","AS",2,"china reform"],
 [1991,0,"India liberalizes","AS",4,"india economy"],
 [-15000,0,"First peoples reach the Americas","AM",2,"migration"],
-[-1500,-400,"Olmec — first American civilization","AM",3,"mexico olmec"],
+// "Olmec — first American civilization" and "Inca Empire" are polities, under
+// States & empires — see A STATE IS DRAWN ONCE, in the Asia block above.
 [250,900,"Maya classic period","AM",3,"maya mexico"],
 [1000,0,"Vikings land in Newfoundland","AM",4,"viking exploration"],
 [1325,0,"Tenochtitlan founded","AM",4,"aztec mexico"],
-[1438,1533,"Inca Empire","AM",3,"inca peru"],
 [1519,1521,"Cortés destroys the Aztecs","AM",2,"spain aztec conquest"],
 [1532,0,"Pizarro seizes the Inca","AM",3,"spain inca conquest"],
 [1607,0,"Jamestown — English America begins","AM",4,"usa colony"],

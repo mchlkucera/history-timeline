@@ -1657,7 +1657,10 @@ export const TL = {
   // membership is a predicate over the same three sources as before -- EVENTS
   // durations, POLIS polities, REL.spreads -- routed through layers.ts's single
   // facetOf() decision, deduped by exact name so an EVENTS row does not shadow
-  // the polity it duplicates. Packed ONCE per corpus in year space, zero-gap
+  // the polity it duplicates. That dedupe is PER LAYER: an EVENTS span and a
+  // polity land in different layers (Essentials vs States & empires), so it
+  // cannot catch a state written twice — the corpus must not hold one (events.ts,
+  // "A STATE IS DRAWN ONCE"). Packed ONCE per corpus in year space, zero-gap
   // (abutting spreads share a row -- the Gantt look), canonical order
   // (level asc, peak desc, type, duration desc, start asc, id asc).
   //
