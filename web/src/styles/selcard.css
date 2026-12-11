@@ -1294,10 +1294,15 @@
    ============================================================================= */
 .tl-selcard__ctxbtn {
   appearance: none;
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: 4px;
+  /* inline-block, not flex: the words flow like the text they replace and
+     break only between steps (.tl-selcard__step is unbreakable). As a flex
+     box each step became an item and the line stacked one word per row. */
+  display: inline-block;
+  max-width: 100%;
+  /* the line is a 6px dot column + text grid; the picker carries its own dot,
+     so it spans both and keeps the dot on the text's left edge */
+  grid-column: 1 / -1;
+  justify-self: start;
   min-height: 22px;
   margin: 0 -6px;
   padding: 1px 6px;
@@ -1310,13 +1315,15 @@
   cursor: pointer;
   transition: background var(--tl-dur-fast) var(--tl-ease), color var(--tl-dur-fast) var(--tl-ease);
 }
-.tl-selcard__ctxbtn .tl-selcard__dot { margin-right: 2px; }
+.tl-selcard__ctxbtn .tl-selcard__dot { display: inline-block; vertical-align: middle; margin: 0 6px 2px 0; }
+.tl-selcard__ctxbtn .tl-selcard__step { white-space: nowrap; }
+.tl-selcard__ctxchev { display: inline-block; vertical-align: middle; margin: 0 0 2px 4px; }
 .tl-selcard__ctxbtn:focus:not(:focus-visible),
 .tl-selcard__ctxitem:focus:not(:focus-visible) { outline: none; box-shadow: none; }
 .tl-selcard__ctxbtn:hover,
 .tl-selcard__ctxbtn[aria-expanded="true"] { background: var(--tl-hover); color: var(--tl-ink); }
 .tl-selcard__ctxbtn:focus-visible { outline: 2px solid var(--tl-focus-ring); outline-offset: 1px; }
-.tl-selcard__ctxchev { flex: none; color: var(--tl-ink-3); transition: transform var(--tl-dur-fast) var(--tl-ease); }
+.tl-selcard__ctxchev { color: var(--tl-ink-3); transition: transform var(--tl-dur-fast) var(--tl-ease); }
 .tl-selcard__ctxbtn[aria-expanded="true"] .tl-selcard__ctxchev { transform: rotate(180deg); }
 
 .tl-selcard__ctxmenu {
