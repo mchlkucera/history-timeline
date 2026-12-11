@@ -2544,7 +2544,7 @@ export default function Lab() {
    * scroll: vertical.ts fits its canvas to the stage every frame, so everything
    * it draws is on screen by construction and there is nothing for this to do.
    */
-  const centreMark = useCallback((id: string) => {
+  const centreMark = useCallback((id: string, first = 780) => {
     /* THE READER'S HAND ENDS IT, and only the reader's hand. This used to tell
        its own scroll from the reader's by remembering the offset it last wrote,
        and that was wrong twice (review round 2, #2): nothing was remembered
@@ -2577,9 +2577,17 @@ export default function Lab() {
       const pTop = port.top + TL.mastH;
       let pBot = port.bottom;
       const card = document.querySelector('.tl-selcard:not([hidden])') as HTMLElement | null;
+      let under = false;
       if (card) {
         const c = card.getBoundingClientRect();
         if (c.left <= port.left + 8 && c.top > pTop + (pBot - pTop) * 0.4) pBot = Math.min(pBot, c.top - 8);
+        // A SIDE CARD HIDES A MARK WHOSE VISIBLE PART IT COVERS WHOLE (board-nav):
+        // in the band and still unseen. It goes just below the card instead.
+        else {
+          const x0 = Math.max(r.left, port.left), x1 = Math.min(r.right, port.right);
+          under = x1 > x0 && x0 >= c.left && x1 <= c.right && r.bottom > c.top && r.top < c.bottom;
+          if (under) { const dy = r.top - (c.bottom + 16); if (Math.abs(dy) >= 1) TL.scrollBy(dy); return; }
+        }
       }
       const ph = pBot - pTop;
       // COMFORTABLE, NOT MERELY VISIBLE. A mark 8px off the bottom edge is on
@@ -2629,7 +2637,7 @@ export default function Lab() {
       const age = Date.now() - t0;
       if (age < 2400 || (still < 600 && age < 12000)) setTimeout(tick, 80);
     };
-    setTimeout(tick, 780);
+    setTimeout(tick, first);
   }, []);
 
   /**
@@ -2697,7 +2705,7 @@ export default function Lab() {
     // landingFor's toTimeline, and a relation row through the same. It runs
     // whether or not the board moved — a lane that was already up is exactly the
     // case flashLayer never covered, and the case the founder hit.
-    if (to === 'zoom') centreMark(id);
+    if (to === 'zoom') { centreMark(id); TL.flashMark(id); }
     if (moved && plan.layer) {
       // …and locate the lane it took. ON THE ZOOM VIEW THE FLASH DOES NOT SCROLL:
       // the mark's row IS that lane's row, and centreMark is already bringing it
@@ -2874,6 +2882,31 @@ export default function Lab() {
   const goHere = useCallback((id: string) => {
     const sub = describe(id); if (!sub) return;
     const here = viewRef.current;
+    /* ALREADY ON THIS BOARD? THEN LAND THERE, AND MOVE ONLY WHAT MUST MOVE.
+       "Bach → Expand → Lutheranism": Lutheranism was drawn in Bach's open
+       pocket, and the full landing below re-framed the window round its whole
+       five centuries, added a Beliefs lane and centred THAT, a screen away from
+       the pocket the reader was looking at. A pick of something the board
+       already draws (a child of the open pocket, or a mark in the window) now
+       selects it, pans time only if it is out of the window (TL.panFor), lets
+       centreMark scroll only if it is outside the comfortable band or under
+       the card, and rings it (TL.flashMark). The pocket stays open. Anything
+       not drawn here takes the search's landing, unchanged. */
+    if (here === 'zoom') {
+      const pocket = TL.inPocket(id);
+      if (pocket || TL.anchorOf(id)) {
+        SelCard.select(id, null, null, 'point');
+        // a child of the pocket is drawn inside its block's years only
+        const blk = pocket && TL.pocket ? describe(TL.pocket) : null;
+        const a = blk ? Math.max(sub.start, blk.start) : sub.start;
+        const b = blk ? Math.min(Math.max(sub.start, sub.end), Math.max(blk.start, blk.end)) : Math.max(sub.start, sub.end);
+        const pan = TL.panFor(a, Math.max(a, b));
+        if (pan) frameSettled(pan[0], pan[1]);
+        centreMark(id, pan ? 780 : 40);
+        TL.flashMark(id);
+        return;
+      }
+    }
     const plan = planReveal(id);
     const land = landingFor(here, sub, plan, 'point');
     if (land && land.view === here) { land.act(); return; }
@@ -2888,7 +2921,7 @@ export default function Lab() {
         : `${sub.name} is ${why}, and no other view draws it either`,
       n: ++noticeN,
     });
-  }, [landingFor]);
+  }, [landingFor, centreMark]);
   useEffect(() => { goToRef.current = goHere; }, [goHere]);
   useEffect(() => { flashRef.current = (lane: string) => flashLayer(lane, false); }, [flashLayer]);
 
@@ -3438,6 +3471,17 @@ export default function Lab() {
       // T cycles the theme — the keyboard half of taking its button off the rail.
       // Bare key only: ⌘T / Ctrl+T are the browser's and must stay the browser's.
       if ((e.key === 't' || e.key === 'T') && !e.metaKey && !e.ctrlKey && !e.altKey) { cycleTheme(); return; }
+      /* ← → PAN THE TIMELINE, 10% of the window; with ⇧, half of it. Only on
+         the Timeline, never in a field (typing returned above; contenteditable
+         too), and never while the search list or a menu is open — the list
+         walks its rows on the arrows. The map/pop/horizon `step()` below is
+         untouched: the Timeline's rail is 'span', so it never reached it. */
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && viewRef.current === 'zoom'
+        && !e.metaKey && !e.ctrlKey && !e.altKey && !sOpen && !menu && !(t && t.isContentEditable)) {
+        e.preventDefault();
+        TL.panFrac((e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 0.5 : 0.1));
+        return;
+      }
       const m = VIEWS[viewRef.current].rail;
       if (m !== 'live') return;
       if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
@@ -4110,7 +4154,7 @@ export default function Lab() {
                  the masthead, and its contents are the layer board — a whole
                  instrument in its own column, which a duplicate filter row in
                  this panel could only disagree with. */
-              help: 'Scroll to zoom · drag or swipe sideways to pan · click anything to select it',
+              help: 'Scroll to zoom · drag, swipe sideways, ⌥ + scroll or ← → to move through time · click anything to select it',
             })}
             {/* map */}
             {ctrlPanel(['map'], {
