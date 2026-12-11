@@ -138,3 +138,42 @@
   .tl-globe__bandname { display: none; }
   .tl-globe__credit { left: var(--tl-space-3); right: var(--tl-space-3); text-align: left; }
 }
+
+/* ── ONE BAR (Dec 2026) ──────────────────────────────────────────────────────
+   Deep time keeps its own Ma scale but wears the shared footer's chrome: docked
+   to the bottom edge at the rail's height, a hairline on top, the age in the
+   readout cell at the same x, width and type as every other view's year
+   (timerail.css), then play, the track and the bridge into history. */
+.tl-globe__bar {
+  left: 0; right: 0; bottom: 0;
+  height: var(--tl-rail-time);
+  align-items: center;
+  gap: var(--tl-space-4);
+  padding: 0 var(--tl-space-5) 0 0;
+  background: var(--tl-surface);
+  border: 0; border-top: var(--tl-border) solid var(--tl-rule);
+  border-radius: 0; box-shadow: none;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+.tl-globe__read {
+  flex: none;
+  width: 188px;
+  align-self: stretch;
+  display: flex; flex-direction: column; justify-content: center; gap: 1px;
+  padding: 0 var(--tl-space-4) 0 var(--tl-space-5);
+  border-right: var(--tl-border) solid var(--tl-rule-soft);
+  overflow: hidden;
+}
+.tl-globe__read .tl-globe__age {
+  font-size: var(--tl-text-lg); font-weight: var(--tl-w-medium); letter-spacing: 0; white-space: nowrap;
+}
+.tl-globe__read .tl-globe__sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-globe__track { height: 48px; align-self: flex-end; margin-bottom: 4px; }
+@media (min-width: 760px) and (max-width: 1023px) { .tl-globe__read { width: 152px; } }
+@media (max-width: 759px) {
+  .tl-globe__bar { flex-wrap: nowrap; left: 0; right: 0; bottom: 0; padding-right: var(--tl-space-3); gap: var(--tl-space-2); }
+  .tl-globe__read { width: 112px; padding: 0 var(--tl-space-3) 0 var(--tl-space-2); }
+  .tl-globe__read .tl-globe__age { font-size: var(--tl-text-base); }
+  .tl-globe__track { order: 0; flex-basis: auto; }
+  .tl-globe__into { margin-left: 0; padding: 0 var(--tl-space-3); }
+}

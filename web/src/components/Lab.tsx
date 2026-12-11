@@ -21,7 +21,7 @@
    below therefore covers all ten ids.
    ============================================================================= */
 
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   catColor, clampDomain, fmtBig, fmtRange, fmtSpan, fmtYear, hideTip, initData, onAtlas, setGotoTab, setLanes, SelStore,
   TimeStore, tokens, warmAtlas, YMAX, YMIN, YREF,
@@ -29,8 +29,7 @@ import {
 } from '@/render/shared';
 import { buildRelIndex } from '@/render/relations';
 import { SelCard, type SelSource } from '@/render/selcard';
-import { WorldMap, MAP_STEPS, MAP_H0, PALEO_MA, DEEP_RAIL, deepParts, deepRailPos, fmtMapYear, mapRailPos, mapRailYear, maYear } from '@/render/map';
-import { ERAS } from '@/render/globe/eras';
+import { WorldMap, MAP_STEPS, MAP_H0, deepParts, fmtMapYear } from '@/render/map';
 import { TL } from '@/render/timeline';
 import { LayerPanel } from '@/render/layerpanel';
 import { VT } from '@/render/vertical';
@@ -46,7 +45,8 @@ import { searchCorpus, searchLayers, queryMatch, setSearchAliases, yearOf, type 
 import { Layers, layerDef, lanesOf, pickLane, planReveal, reveal, type RevealPlan } from '@/render/layers';
 import { kidsOf } from '@/render/pocket';
 import { describe, perspectiveSpan, setPolityAliases, type Subject } from '@/render/subject';
-import { railPos, railYear, SNAPSHOTS } from './rail';
+import { railPos, railYear } from './rail';
+import { bindReadingTooltip } from '@/render/timerail';
 import { ViewNotes, VIEW_NOTES, Welcome, type WelcomeState } from './Onboarding';
 import { AnchoredMenu } from './TopMenu';
 
@@ -54,19 +54,10 @@ import { AnchoredMenu } from './TopMenu';
 // A subject that runs past either end is drawn with an OPEN edge there rather
 // than a cap, because railPos clamps and a cap would claim a date it does not have.
 const RAIL_FLOOR = -3000, RAIL_CEIL = 2060;
-/** THE MAP'S RAIL HAS TWO SCALES (map.ts mapRailPos): a deep-time stub on the
- *  left, the shared history ruler after it. Every other view keeps railPos. */
-const mapPos = (y: number) => mapRailPos(y, railPos);
-const posFor = (v: ViewId) => (v === 'map' ? mapPos : railPos);
-/** The stub's era bands (the globe's ERAS, clipped to the map's billion
- *  years) and its labelled ticks. */
-const DEEP_BANDS = ERAS.filter(e => e.to < 1000).map(e => {
-  const a = deepRailPos(Math.min(e.from, 1000)), b = e.to <= 0 ? DEEP_RAIL : deepRailPos(e.to);
-  return { name: e.name, left: a, width: b - a, tone: e.tone };
-});
-// 1 Ma and 10 ka are marks without words: the log tail is ~4% of the rail and
-// "3000 BCE" stands right after them.
-const DEEP_TICKS: [number, string][] = [[541, ''], [250, '250 Ma'], [66, '66 Ma'], [1, ''], [0.01, '']];
+/** ONE SCALE ON EVERY VIEW (timerail.ts). The map's deep-time stub — eras,
+ *  1 Ga, 250 Ma, 66 Ma squeezed into the left quarter — is gone: Deep time is
+ *  the globe's own scale, and a map year before 3000 BCE pins the needle to
+ *  the left end while the readout prints the age. */
 
 // ── The information architecture ────────────────────────────────────────────
 // Ten flat tabs do not fit a 44px rail: ten uppercase items is ~700px of
@@ -121,9 +112,6 @@ const MODE_ORDER: Record<string, ViewId[]> = {
   'g-map': ['map', 'pop', 'horizon', 'globe'],
   'g-flow': ['flow', 'braid', 'ideology'],
 };
-// The views that carry a Reading (a caption a renderer writes); it lives in the
-// year rail's right cell now, so the rail reserves that cell only for these.
-const READ_VIEWS: ViewId[] = ['map', 'pop', 'horizon', 'flow', 'braid', 'ideology', 'conn', 'cube'];
 const MP = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 const MODE_ICON: Partial<Record<ViewId, React.ReactNode>> = {
   zoom: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h7M5 8h8.5M3.5 11.5h6" {...MP} /></svg>,
@@ -1300,7 +1288,6 @@ export default function Lab() {
   // options at every width now, so "nobody has said" means closed.
   const collapsed = collapsedBy ?? true;
   const readCollapsed = readCollapsedBy ?? true;   // round 3 · G: one rail line until asked
-  const hasRead = READ_VIEWS.includes(view);
   const viewRef = useRef<ViewId>(view);
   // Declared FIRST so it is up to date before any effect below reads it.
   useEffect(() => { viewRef.current = view; });
@@ -1784,7 +1771,7 @@ export default function Lab() {
     if (!app || !scale) return;
     const v = viewRef.current;
     const mode = VIEWS[v].rail;
-    const rp = posFor(v);
+    const rp = railPos;
 
     const setIndex = (pct: number) => {
       app.style.setProperty('--tl-index-pos', pct + '%');
@@ -1792,7 +1779,6 @@ export default function Lab() {
     };
     const txt = (id: string, s: string) => { const el = document.getElementById(id); if (el && el.textContent !== s) el.textContent = s; };
 
-    const stops = scale.querySelectorAll<HTMLElement>('.tl-scale__stop');
     const span = document.getElementById('railSpan');
     const index = document.getElementById('railIndex');
     const line = document.getElementById('indexLine');
@@ -1825,7 +1811,6 @@ export default function Lab() {
     if (mode === 'off') return;
 
     if (mode === 'legend') {                     // cube: read-only. No index, no thumb.
-      stops.forEach(s => s.dataset.here = 'false');
       if (span) span.hidden = true;
       if (index) index.hidden = true;
       if (line) line.hidden = true;
@@ -1871,20 +1856,8 @@ export default function Lab() {
       // ago" reads "300 Ma"); the Map's stub gives the index a place there
       const deepHere = v === 'map' && !!deepParts(year);
       if (flag) flag.textContent = deepHere ? fmtBig(year) : fmtYear(year);
-      // an era name shows only where its band is wide enough to hold it
-      if (v === 'map' && scale.dataset.bw !== String(scale.offsetWidth)) {
-        scale.dataset.bw = String(scale.offsetWidth);
-        scale.querySelectorAll<HTMLElement>('[data-band]').forEach(b => {
-          const l = b.firstElementChild as HTMLElement | null;
-          if (l) l.style.visibility = l.offsetWidth + 6 > b.offsetWidth ? 'hidden' : '';
-        });
-        // a phone's stub is ~70px: the ages' words would pile on "3000 BCE"
-        const roomy = scale.offsetWidth * DEEP_RAIL / 100 >= 170;
-        scale.querySelectorAll<HTMLElement>('[data-deeplab]').forEach(l => { l.style.visibility = roomy ? '' : 'hidden'; });
-      }
       if (v !== 'map' && v !== 'pop') { txt('railYear', fmtYear(year)); txt('railEra', era); }
       else { txt(v === 'map' ? 'mapEra' : 'popEra', era); }
-      stops.forEach(s => { s.dataset.here = String((v === 'map' || !deepHere) && Math.abs(rp(+s.dataset.year!) - pct) < 0.35); });
       if (v === 'horizon' && generic && document.activeElement !== generic) generic.value = String(Math.round(pct * 10));
       return;
     }
@@ -1920,7 +1893,6 @@ export default function Lab() {
     const pct = railPos(at);
     setIndex(pct);
     if (span) { span.hidden = false; span.style.left = a + '%'; span.style.width = Math.max(0.4, b - a) + '%'; }
-    stops.forEach(s => s.dataset.here = 'false');
     const flag = document.getElementById('railFlag');
     if (flag) flag.textContent = fmtYear(at);
     txt('railYear', fmtRange(d0, d1, { ongoing: false }));
@@ -1945,6 +1917,14 @@ export default function Lab() {
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     return () => { removeEventListener('resize', onResize); mq.removeEventListener('change', rerenderAll); mo.disconnect(); };
   }, [ready, syncRail]);
+
+  // THE READING, MOVED INTO THE READOUT'S TOOLTIP (timerail.ts). The right
+  // cell of the bar is gone; its one line is the hover text of the year.
+  useEffect(() => {
+    if (!ready) return;
+    const b = bindReadingTooltip(() => viewRef.current);
+    return b.dispose;
+  }, [ready, view]);
 
   // Opening or closing the bottom sheet changes how much canvas is left under it,
   // which sizeRenderers() measures — so the canvases have to re-fit when it moves.
@@ -2246,7 +2226,7 @@ export default function Lab() {
     const r = scale.getBoundingClientRect();
     if (!r.width) return null;
     const pct = Math.max(0, Math.min(100, (clientX - r.left) / r.width * 100));
-    return viewRef.current === 'map' ? mapRailYear(pct, railYear) : railYear(pct);
+    return railYear(pct);
   };
 
   /**
@@ -3679,14 +3659,6 @@ export default function Lab() {
       </AnchoredMenu>
     );
   };
-  // The engraving on the scale: the 18 world snapshots for Map and Cube, the
-  // population slices for Habitation, nothing for the span views (they get a bracket).
-  const stopYears: number[] =
-    view === 'map' ? [...PALEO_MA.map(maYear), ...SNAPSHOTS]
-    : meta.rail === 'legend' ? SNAPSHOTS
-      : view === 'pop' && ready ? (Pop.slices() as any[]).map(s => s.year)
-        : [];
-
   const sect = (id: ViewId) => ({
     className: 'tl-view', id: `tab-${id}`, 'data-view': id,
     'data-active': String(view === id), role: 'tabpanel' as const,
@@ -4642,6 +4614,16 @@ export default function Lab() {
               <h2 className="tl-pop__title" style={{ flex: 1, minWidth: 0 }}>{meta.name}</h2>
               <button type="button" className="tl-btn tl-btn--quiet tl-ob-basics" onClick={openWelcome}
                 title="The four basic moves">The basics</button>
+              {/* VIEW OPTIONS, OUT OF THE BAR (ONE BAR, Dec 2026). The bottom bar
+                  is the same on every view now, so the tune icon that opened
+                  this view's options moved here — next to the other things a
+                  reader asks of a view rather than of time. */}
+              {railTools.some(t => t.opts && t.views.includes(view)) && (
+                <button type="button" className="tl-btn tl-btn--quiet" aria-expanded={!collapsed}
+                  title="View options" onClick={() => { setNotesOpen(false); setCollapsedBy(!collapsed); }}>
+                  View options
+                </button>
+              )}
               <button className="tl-iconbtn" id="notesClose" aria-label="Close field notes"
                 onClick={() => { setNotesOpen(false); document.getElementById('notesBtn')?.focus(); }}>
                 {I.close}
@@ -4731,7 +4713,12 @@ export default function Lab() {
               on the plot, so on a phone the Controls panel is no longer a folded
               bar above this rail: it is this one icon, and the panel opens from
               it as a sheet when asked for. */}
-          <div className="tl-timerail__tools">
+          {/* ONE BAR (Dec 2026): the left cluster is out of the bar on every
+              view. "get rid of most elements on map view of timeline." ‹ ▶ ›
+              stay in the DOM because map.ts and population.ts bind #btnPlay,
+              #railPrev, #popPlay by id — the keyboard drives them (← → step,
+              Space plays). View options opens from the field notes. */}
+          <div className="tl-timerail__tools" hidden>
             {railTools.map(t => (
               <div key={t.views.join(' ')} className="tl-railctl" role="group" aria-label="View controls"
                 hidden={!t.views.includes(view)}
@@ -4739,13 +4726,6 @@ export default function Lab() {
                 {t.where}
               </div>
             ))}
-            {railTools.some(t => t.opts && t.views.includes(view)) && (
-              <button type="button" className="tl-iconbtn tl-timerail__opts"
-                aria-label="View options" title="View options" aria-expanded={!collapsed}
-                onClick={() => setCollapsedBy(!collapsed)}>
-                {I.tune}
-              </button>
-            )}
           </div>
           {/* data-range says the counter is holding a WINDOW, not a moment, and
               the two are not the same typographic object: one year is four
@@ -4791,45 +4771,18 @@ export default function Lab() {
                 actually held, so the stripes claimed era boundaries they had no
                 knowledge of — decoration wearing the costume of data. The ticks
                 and the labels below carry the structure, and they are true. */}
-            {/* THE MAP'S DEEP STUB: era bands, a billion years at the left
-                edge, the ticks, and 3000 BCE where history's ruler begins. */}
-            {view === 'map' && DEEP_BANDS.map(b => (
-              <span key={b.name} className="tl-scale__band" data-band={b.name} title={b.name}
-                style={{ position: 'absolute', top: 0, bottom: 'var(--tl-scale-base, 16px)', left: b.left + '%', width: b.width + '%',
-                  background: b.tone % 2 ? 'color-mix(in oklab, var(--tl-rule-soft) 55%, transparent)' : 'transparent', pointerEvents: 'none' }}>
-                <span className="tl-scale__era" style={{ left: '50%' }}>{b.name}</span>
-              </span>
-            ))}
-            {view === 'map' && DEEP_TICKS.map(([ma, lab]) => (
-              <Fragment key={ma}>
-                <i className="tl-scale__stop" style={{ left: deepRailPos(ma) + '%', height: 6 }} aria-hidden="true" />
-                {lab && <span className="tl-scale__label" data-deeplab style={{ left: deepRailPos(ma) + '%' }}>{lab}</span>}
-              </Fragment>
-            ))}
-            {view === 'map'
-              ? <>
-                <span className="tl-scale__label tl-scale__label--start" data-edge>1 Ga</span>
-                <span className="tl-scale__label" style={{ left: DEEP_RAIL + '%' }}>{fmtYear(-3000, 'axis')}</span>
-              </>
-              : <span className="tl-scale__label tl-scale__label--start" data-edge>{fmtYear(-3000, 'axis')}</span>}
+            <span className="tl-scale__label tl-scale__label--start" data-edge>{fmtYear(-3000, 'axis')}</span>
             {([[-1000, true], [1, false], [500, true], [1000, true],
             [1500, true], [1800, false], [1900, true]] as [number, boolean][])
               .map(([y, minor]) => [y, fmtYear(y, 'axis'), minor] as [number, string, boolean])
-              .filter(([y]) => view !== 'map' || y > -1000)
               .map(([y, lab, minor]) => (
-                <span key={lab} className="tl-scale__label" style={{ left: posFor(view)(y) + '%' }}
+                <span key={lab} className="tl-scale__label" style={{ left: railPos(y) + '%' }}
                   {...(minor ? { 'data-minor': true } : {})}>{lab}</span>
               ))}
             <span className="tl-scale__label tl-scale__label--end" data-edge>{fmtYear(2000, 'axis')}</span>
 
             <div className="tl-scale__ticks" aria-hidden="true" />
             <div className="tl-scale__ticks tl-scale__ticks--major" aria-hidden="true" />
-
-            {/* The 18 world snapshots, engraved. The generic 2%/10% ruling
-                underneath stays as the ruler. */}
-            {stopYears.map(y => (
-              <i key={y} className="tl-scale__stop" data-year={y} style={{ left: posFor(view)(y) + '%' }} aria-hidden="true" />
-            ))}
 
             {/* TWO BRACKETS, TWO DIFFERENT FACTS, AND THEY MUST NOT BE THE SAME
                 INK. #railSpan is the WINDOW — how much of time the canvas is
@@ -4863,7 +4816,7 @@ export default function Lab() {
               over the map." Folded, each view's Reading is its caption clamped
               to the rail's right cell; a click opens the same panel upward as a
               sheet. The captions keep their ids (renderers write into them). */}
-          <div className="tl-timerail__read" hidden={!hasRead}>
+          <div className="tl-timerail__read" hidden>
               <aside {...panel('bl', ['map'], 'Reading', 'tl-panel--secondary')}>
                 {hd('Reading')}
                 <div className="tl-panel__bd"><div className="caption" id="capsule" /></div>

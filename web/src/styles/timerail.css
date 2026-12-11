@@ -1,0 +1,56 @@
+/* =============================================================================
+   timerail.css — ONE BAR (imported by src/render/timerail.ts).
+
+   Every view with a time rail draws the same footer: two columns, the readout
+   and the scale, at the same widths, in the same type. The left cluster (‹ ▶ ›,
+   View options) and the Reading cell are out of the bar; their elements stay
+   in the DOM because renderers bind them by id. #timerail-prefixed so these
+   rules win over the older per-view layers in app.css and shell.css without a
+   specificity fight.
+   ============================================================================= */
+#timerail {
+  /* phones keep a slot at the left for the docked layers chip (app.css) —
+     on every view, so the readout does not move when the chip is not there */
+  --tl-rail-lead: 0px;
+  --tl-rail-readout: 188px;
+  grid-template-columns: var(--tl-rail-lead) var(--tl-rail-readout) minmax(0, 1fr);
+}
+#timerail > .tl-timerail__tools,
+#timerail > .tl-timerail__read { display: none !important; }
+#timerail > .tl-scale { grid-column: 3; }
+
+/* THE READOUT: one cell, one type size, left-aligned at the same x everywhere.
+   A year ("1064") and a window ("29 BCE – 2157") are both measurements, so
+   they take the same 18px mono; the quiet subline is the span or the snapshot. */
+#timerail > .tl-timerail__year {
+  grid-column: 2;
+  width: var(--tl-rail-readout);
+  max-width: none;
+  min-width: 0;
+  align-items: flex-start;
+  text-align: left;
+  padding: 0 var(--tl-space-4) 0 var(--tl-space-5);
+  overflow: hidden;
+}
+#timerail > .tl-timerail__year .tl-year {
+  font-size: var(--tl-text-lg);
+  letter-spacing: 0;
+  text-align: left;
+  color: var(--tl-ink);
+  text-wrap: balance;
+}
+#timerail > .tl-timerail__year .tl-year__era {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (min-width: 760px) and (max-width: 1023px) {
+  #timerail { --tl-rail-readout: 152px; }
+}
+@media (max-width: 759px) {
+  #timerail { --tl-rail-lead: calc(var(--tl-tap, 36px) + 4px); --tl-rail-readout: 112px; }
+  #timerail > .tl-timerail__year { padding: 0 var(--tl-space-3) 0 var(--tl-space-2); }
+  #timerail > .tl-timerail__year .tl-year { font-size: var(--tl-text-base); }
+}
