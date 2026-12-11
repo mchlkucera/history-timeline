@@ -588,7 +588,8 @@ button.tl-mark__word[aria-expanded="true"] .tl-mark__chev { transform: rotate(18
    Alignment: --tl-index-pos is a percentage of the SCALE, which is inset by
    the year readout and the transport. The canvas is not, so the two would not
    line up. The renderer therefore sets --tl-index-x, a length in px measured
-   from the stage's left edge:
+   from the stage's left edge, inline on #indexLine itself (never on #app,
+   which would re-style the whole app on every frame the index moves):
 
      scale.offsetLeft + pct * scale.offsetWidth
 

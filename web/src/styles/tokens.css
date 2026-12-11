@@ -248,6 +248,10 @@
      --tl-index-x    that same point in stage pixels, so the canvas index
                      lines up with the rail index across the year readout
                      inset. Set it as: scale.offsetLeft + pct * scale.offsetWidth
+                     Both are set INLINE ON THE ELEMENT THAT READS THEM
+                     (#railIndex, #indexLine), never on #app: a custom property
+                     on the app root re-styles the whole tree on every frame
+                     the index moves. The value here is only the fallback.
      --tl-dot        per-element swatch colour on chips and legend rows;
                      falls back to currentColor. Set it inline, e.g.
                      style="--tl-dot: var(--tl-cat-power)" */
