@@ -399,7 +399,9 @@ export const MapLayers = {
     // ── 3. DRAW, back to front: leaders, marks, names ───────────────────────
     const halo = (text: string, x: number, y: number, ink: string) => {
       ctx.lineJoin = 'round';
-      ctx.lineWidth = 3.2; ctx.strokeStyle = T.bg; ctx.globalAlpha = 0.85;
+      // an opaque halo: when there was no room but over an atlas name, the
+      // mark's name has to read cleanly on top of it, not tangled through it
+      ctx.lineWidth = 3.6; ctx.strokeStyle = T.bg; ctx.globalAlpha = 1;
       ctx.strokeText(text, x, y);
       ctx.globalAlpha = 1; ctx.fillStyle = ink;
       ctx.fillText(text, x, y);
