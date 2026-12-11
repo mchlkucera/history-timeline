@@ -1362,3 +1362,65 @@
 @media (max-width: 759px) {
   .tl-selcard__ctxitem { height: 40px; }
 }
+
+/* =============================================================================
+   THE CONTEXT UNDER THE IDENTITY (11. 12. 2026)
+   "A badge with dropdown and fullwidth? Would make it possible to make
+   icon+name+secondary nicely aligned and the context shown under" (Michal).
+   The picture, the name and the dates are one block, centred on the 44px tile;
+   the place is its own full-width row on the card's edge. On the Timeline it
+   is a one-line badge — dot, place, the chevron on the right end — and its
+   menu opens under it at the same width. Elsewhere the same words as text.
+   ============================================================================= */
+.tl-selcard__id { align-items: center; min-height: 44px; }
+.tl-selcard__ctx { margin-top: 0; }
+.tl-selcard__ctx:not([data-pick]) { margin-top: -4px; }
+.tl-selcard__ctx[data-pick] { display: block; }
+.tl-selcard__ctx[data-pick] .tl-selcard__ctxbtn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: none;
+  height: 32px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--tl-radius-control);
+  background: color-mix(in srgb, var(--tl-ink) 6%, transparent);
+  color: var(--tl-ink-2);
+}
+.tl-selcard__ctx[data-pick] .tl-selcard__ctxbtn:hover,
+.tl-selcard__ctx[data-pick] .tl-selcard__ctxbtn[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--tl-ink) 10%, transparent);
+  color: var(--tl-ink);
+}
+.tl-selcard__ctx[data-pick] .tl-selcard__dot { flex: none; margin: 0; }
+.tl-selcard__ctxtext { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-selcard__ctx[data-pick] .tl-selcard__ctxchev { flex: none; margin: 0; }
+.tl-selcard__ctx[data-pick] + .tl-selcard__ctxmenu { margin: -4px 0 0; }
+@media (max-width: 759px) {
+  .tl-selcard__ctx[data-pick] .tl-selcard__ctxbtn { height: 40px; padding: 0 12px; }
+}
+
+/* ZOOM TO SELECTION — the crosshair beside the ×, the same round 28px control
+   (the tap floor on a phone). The name keeps clear of both. */
+.tl-selcard__loc { right: 26px; }
+.tl-selcard__name { padding-right: 56px; }
+@media (max-width: 759px) {
+  .tl-selcard__loc { right: calc(var(--tl-tap) - 6px); }
+  .tl-selcard__name { padding-right: calc(var(--tl-tap) * 2 - 20px); }
+}
+
+/* THE PHONE SHEET'S MINI REST — only the identity row: picture, name, dates,
+   the crosshair and the ×. A tap on it or a drag up brings the card back
+   (selcard.ts sheetStart). */
+@media (max-width: 759px) {
+  .tl-selcard[data-snap="mini"] > :not(.tl-selcard__grip):not(.tl-selcard__head),
+  .tl-selcard[data-snap="mini"] .tl-selcard__head > :not(.tl-selcard__id),
+  .tl-selcard[data-snap="mini"] .tl-selcard__present { display: none; }
+  .tl-selcard[data-snap="mini"] { padding-bottom: 12px; }
+  .tl-selcard[data-snap="mini"] .tl-selcard__id { cursor: pointer; }
+  .tl-selcard[data-snap="mini"] .tl-selcard__name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}

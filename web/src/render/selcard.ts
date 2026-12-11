@@ -264,6 +264,7 @@ export interface CardWiring {
   showLane?(id: string, lane: string): void;
   /** The context line's menu: land the subject in THAT lane context (a guest, its own lane…). */
   landIn?(id: string, ctx: LaneCtx): void;
+  locate?(id: string): void;
   /**
    * GO TO ANOTHER SUBJECT — a row in the Connections list.
    *
@@ -515,6 +516,15 @@ export const SelCard = {
     // Capture phase, and stopPropagation, so Lab's global handler does not also
     // close the field notes underneath — but the two things that own Escape
     // when they are open (⌘K, the field notes) are handed it first.
+    // F — ZOOM TO SELECTION, the card's crosshair from the keyboard
+    addEventListener('keydown', (e) => {
+      if (e.code !== 'KeyF' || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if (modalOpen() || !SelStore.id) return;
+      e.preventDefault();
+      this.locate();
+    });
     addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       const t = e.target as HTMLElement | null;
@@ -815,10 +825,16 @@ export const SelCard = {
 
   /**
    * AUDIT N5 · THE PHONE SHEET'S GRIP WORKS. "Swiping up doesn't expand, down
-   * doesn't close" (audit, 10. 12. 2026). Three snap points: PEEK (half the
-   * phone, where it opens), FULL (up to the top bar) and gone. The head is the
-   * handle; up past 40px goes full, down from full goes to peek, down from
-   * peek past 60px (or a third of the sheet) dismisses, like the ×.
+   * doesn't close" (audit, 10. 12. 2026). Four rests: FULL (up to the top bar),
+   * PEEK (half the phone, where it opens), MINI and gone. The head is the
+   * handle: up goes one rest up, down one rest down, a flick the same.
+   *
+   * MINI (Michal, 11. 12. 2026: "on a phone, to just hide the drawer window,
+   * just keep the given entity selected, but just keep it smaller. So I can
+   * still scroll around"). Only the identity row is left: the picture, the
+   * name, the dates, the crosshair and the ×. The selection and its ring stay;
+   * a tap on the row or a drag up brings the card back. Down from MINI
+   * dismisses, like the ×.
    */
   sheetStart(e: PointerEvent) {
     const el = this.el; if (!el || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
@@ -826,10 +842,10 @@ export const SelCard = {
     if (!t?.closest?.('.tl-selcard__grip, .tl-selcard__head')) return;
     if (t.closest('button, a, input, select, textarea, [data-act], [data-goid], [data-lane]')) return;
     const sy = e.clientY, pid = e.pointerId, t0 = performance.now();
-    const full = el.dataset.snap === 'full';
+    const from = el.dataset.snap === 'full' ? 'full' : el.dataset.snap === 'mini' ? 'mini' : 'peek';
     const h0 = el.offsetHeight;
     const cap = Math.min(el.scrollHeight + 1, innerHeight - 52);
-    let dy = 0, moving = false;
+    let dy = 0, moving = false, hPeek = 0;
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pid) return;
       dy = ev.clientY - sy;
@@ -837,10 +853,26 @@ export const SelCard = {
         if (Math.abs(dy) < 4) return;
         moving = true; el.dataset.drag = '';
         try { el.setPointerCapture(pid); } catch { /* gone */ }
+        // up from MINI: the card's body comes back at once, held down by the
+        // height it gained, so its top still follows the finger
+        if (from === 'mini' && dy < 0) { delete el.dataset.snap; hPeek = el.offsetHeight; }
       }
       ev.preventDefault();
-      if (dy < 0) { el.style.transform = ''; el.style.maxHeight = Math.min(cap, h0 - dy) + 'px'; el.style.height = el.style.maxHeight; }
-      else { el.style.height = ''; el.style.maxHeight = ''; el.style.transform = `translateY(${dy}px)`; }
+      if (hPeek) { el.style.transform = `translateY(${Math.max(0, hPeek - h0 + dy)}px)`; return; }
+      if (dy < 0 && from !== 'mini') { el.style.transform = ''; el.style.maxHeight = Math.min(cap, h0 - dy) + 'px'; el.style.height = el.style.maxHeight; }
+      else { el.style.height = ''; el.style.maxHeight = ''; el.style.transform = `translateY(${Math.max(0, dy)}px)`; }
+    };
+    const settle = (snap: '' | 'full' | 'mini') => {
+      // the top stays where the finger left it, then eases to its rest
+      const top0 = el.getBoundingClientRect().top;
+      el.style.height = ''; el.style.maxHeight = ''; el.style.transform = '';
+      if (snap) el.dataset.snap = snap; else delete el.dataset.snap;
+      const top1 = el.getBoundingClientRect().top;
+      el.style.transform = `translateY(${top0 - top1}px)`;
+      void el.offsetHeight;
+      el.dataset.snapping = '';
+      el.style.transform = '';
+      setTimeout(() => { delete el.dataset.snapping; }, 240);
     };
     const end = (ev: PointerEvent) => {
       if (ev.pointerId !== pid) return;
@@ -849,10 +881,13 @@ export const SelCard = {
       removeEventListener('pointercancel', end);
       delete el.dataset.drag;
       try { el.releasePointerCapture(pid); } catch { /* never captured */ }
-      if (!moving) return;
+      if (!moving) {                       // a tap on MINI's row opens it again
+        if (from === 'mini' && ev.type === 'pointerup') settle('');
+        return;
+      }
       const fast = Math.abs(dy) / Math.max(1, performance.now() - t0) > 0.5;   // a flick
-      el.style.height = ''; el.style.maxHeight = '';
-      if (dy > 0 && !full && (dy > 60 || dy > h0 / 3 || fast)) {
+      const up = dy < -40 || (dy < 0 && fast), down = dy > 40 || (dy > 0 && fast);
+      if (from === 'mini' && down) {
         el.style.transform = `translateY(${el.offsetHeight + 20}px)`;
         el.dataset.snapping = '';
         setTimeout(() => {
@@ -861,15 +896,28 @@ export const SelCard = {
         }, 180);
         return;
       }
-      el.dataset.snapping = '';
-      el.style.transform = '';
-      if (dy < -40 || (dy < 0 && fast)) el.dataset.snap = 'full';
-      else if (dy > 40 || (dy > 0 && fast)) delete el.dataset.snap;
-      setTimeout(() => { delete el.dataset.snapping; }, 220);
+      if (from === 'mini') settle(up ? '' : 'mini');
+      else if (from === 'peek') settle(up ? 'full' : down ? 'mini' : '');
+      else settle(down ? '' : 'full');
     };
     addEventListener('pointermove', move, { passive: false });
     addEventListener('pointerup', end);
     addEventListener('pointercancel', end);
+  },
+
+  /**
+   * ZOOM TO SELECTION — the crosshair and F. Brings the subject back into view
+   * in the view you are on, whether or not it is already there: the reader
+   * who presses it is lost. Lab answers it (wiring.locate); until it does, the
+   * card's own door for the view you are on does the same landing.
+   */
+  locate() {
+    const s = describe(SelStore.id); if (!s) return;
+    const w = this.wiring;
+    if (w?.locate) { w.locate(s.id); return; }
+    const here = this.row(s).find(d => d.current);
+    if (here) this.act(here.act);
+    else if (this.view === 'zoom' || this.view === 'vertical') w?.showOnTimeline(s.id);
   },
 
   // ── the body ──────────────────────────────────────────────────────────────
@@ -951,12 +999,28 @@ export const SelCard = {
       // THE SUBJECT'S DATES, and only the subject's — never TimeStore.year.
       `<div class="tl-selcard__ends" data-kind="${s.end === s.start ? 'moment' : 'span'}">` +
       `${esc(dates)}${len ? ` · ${esc(len)}` : ''}</div>` +
-      // ROUND 3 · CARD — the context line is identity: same column as the name
-      // and the dates, tight under them. Everything below the identity row
-      // (body, actions, related) shares the picture's left edge.
-      // ── context: domain dot, domain, then where it lives — the lane part
-      //    is a link that lands on it and lights the lane ──
-      `<div class="tl-selcard__ctx"${dot}>` +
+      meta +
+      `</div>` +                                        // /idtext
+      // ZOOM TO SELECTION (Michal, 11. 12. 2026: "something like zoom into
+      // view … so that when I get lost I can get to the currently selected
+      // entity"). The canvas tools' name for it, the maps' crosshair for it,
+      // and F, the 3D tools' "frame selected". It lives beside the × so the
+      // phone's collapsed card still has it.
+      `<button type="button" class="tl-selcard__x tl-selcard__loc" data-act="locate" aria-label="Zoom to ${attr(title)}" title="Zoom to selection  F">` +
+      `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">` +
+      `<circle cx="8" cy="8" r="4.25"/><path d="M8 1.5v2.5M8 12v2.5M1.5 8h2.5M12 8h2.5"/></svg></button>` +
+      `<button type="button" class="tl-selcard__x" data-act="close" aria-label="Close" title="Close  Esc">` +
+      `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">` +
+      `<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button>` +
+      `</div>` +                                        // /id
+      // THE CONTEXT SITS UNDER THE IDENTITY, FULL WIDTH (Michal, 11. 12. 2026:
+      // "a badge with dropdown and fullwidth? would make it possible to make
+      // icon+name+secondary nicely aligned and the context shown under"). The
+      // picture, the name and its dates stay one tight block; the place is its
+      // own row on the card's edge — on the Timeline a one-line badge with the
+      // chevron on its right end, elsewhere the same words as plain text.
+      // ── context: domain dot, domain, then where it lives ──
+      `<div class="tl-selcard__ctx"${dot}${where && lane && ctxs.length ? ' data-pick=""' : ''}>` +
       // With a place on the board, the place is the line and the domain is the
       // dot (named in its tooltip and to a screen reader): "● Europe · States
       // & empires" fits the identity column where "Power & states · Europe ·
@@ -976,18 +1040,13 @@ export const SelCard = {
       (where
         ? (lane && ctxs.length
           ? `<button type="button" class="tl-selcard__ctxbtn" data-act="ctxmenu" aria-haspopup="menu" aria-expanded="${this._ctxOpen}"` +
-            ` title="Where to see it on the Timeline"><span class="tl-selcard__dot" aria-hidden="true" title="${attr(catLabel(s))}"></span>${steps(where)}` +
+            ` title="Where to see it on the Timeline"><span class="tl-selcard__dot" aria-hidden="true" title="${attr(catLabel(s))}"></span>` +
+            `<span class="tl-selcard__ctxtext">${steps(where)}</span>` +
             `<svg class="tl-selcard__ctxchev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 3.75L5 6.25l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`
           : `<span class="tl-selcard__where">${steps(where)}</span>`)
         : '') +
       `</div>` +
       (lane && ctxs.length && this._ctxOpen ? this.ctxMenu(s, ctxs, lane) : '') +
-      meta +
-      `</div>` +                                        // /idtext
-      `<button type="button" class="tl-selcard__x" data-act="close" aria-label="Close" title="Close  Esc">` +
-      `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">` +
-      `<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button>` +
-      `</div>` +                                        // /id
       `</div>`;                                         // /head
 
     // ── the note: four lines, then "More" — the body, the card's one prose ──
@@ -1005,8 +1064,9 @@ export const SelCard = {
     html += insideRow(s.id, this.view);
 
     // ── actions: only the views you are not in ──
-    // AUDIT D15 · ONE ROW ON EVERY CARD: Timeline, Flow, Map, always in that
-    // order and always three — the view you are on reads pressed, a door this
+    // AUDIT D15 · ONE ROW ON EVERY CARD: Timeline, Map, Flow — the top bar's
+    // order (Michal, 11. 12. 2026: "the order of these should be the same as
+    // menu") — and always three — the view you are on reads pressed, a door this
     // subject has no room behind reads off with its reason. Events and people
     // had no row at all; a map territory had one full-width button.
     const row = this.row(s);
@@ -1334,7 +1394,7 @@ export const SelCard = {
    * down from the tabs it quotes (selcard.css §06b); the accent stays spent
    * on time alone.
    */
-  /** The card's one row: Timeline, Flow, Map — live, current or off. */
+  /** The card's one row: Timeline, Map, Flow (the top bar's order) — live, current or off. */
   row(s: Subject): Dest[] {
     const ds = this.dests(s);
     const pick = (acts: string[]) => ds.find(d => acts.includes(d.act));
@@ -1352,7 +1412,7 @@ export const SelCard = {
       mp.current = this.view === 'map';
     }
     if (!mp) mp = { act: 'map', label: 'Map', title: s.minimal ? 'You are looking at it on the map' : 'Not drawn on any of our maps', off: true, current: s.minimal && this.view === 'map' };
-    return [tl, fl, mp];
+    return [tl, mp, fl];
   },
 
   laneList(s: Subject, dests: Dest[]): string {
@@ -1458,6 +1518,7 @@ export const SelCard = {
       // reading of the selection, but it is the only reading that carries a
       // dismiss control, so dismissing it has to mean dismissing the thing.
       case 'close': SelStore.set(null); this.hide(true); break;
+      case 'locate': this.locate(); break;
       case 'more': this._noteOpen = !this._noteOpen; this.paint(); this.placeSoon(); break;
       case 'relall': this._relAll = true; this.paint(); this.placeSoon(); break;
       case 'ctxmenu': {
