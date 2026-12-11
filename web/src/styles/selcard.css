@@ -1424,3 +1424,44 @@
   .tl-selcard[data-snap="mini"] .tl-selcard__id { cursor: pointer; }
   .tl-selcard[data-snap="mini"] .tl-selcard__name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
+
+/* ── ROUND 4 · ONE CONTROL STYLE, ONE LINE OF NAME (11. 12. 2026) ────────────
+   "Culture · Music, the badge picker looks different from the other ones" —
+   it takes the Expand row's exact dress: hairline, surface, 32px (36px on a
+   phone), the same hover. "Maybe the title being a bit smaller" — 14px, and
+   the crosshair and × shrink to 24px on desktop, so a three-word name sits on
+   one line beside the picture and the two lines centre on the 44px tile. */
+.tl-selcard__ctx[data-pick] .tl-selcard__ctxbtn {
+  height: 32px;
+  padding: 0 10px 0 12px;
+  border: var(--tl-hairline);
+  background: var(--tl-surface);
+  font: var(--tl-w-regular) var(--tl-text-body)/var(--tl-lh-ui) var(--tl-font-ui);
+  color: var(--tl-ink);
+  transition: background var(--tl-dur-fast) var(--tl-ease), border-color var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-selcard__ctx[data-pick] .tl-selcard__ctxbtn:hover,
+.tl-selcard__ctx[data-pick] .tl-selcard__ctxbtn[aria-expanded="true"] {
+  background: var(--tl-surface-2);
+  border-color: var(--tl-rule-strong);
+  color: var(--tl-ink);
+}
+@media (max-width: 759px) {
+  .tl-selcard__ctx[data-pick] .tl-selcard__ctxbtn { height: 36px; padding: 0 12px; }
+}
+.tl-selcard__crumb { margin: 0 6px; color: var(--tl-ink-3); opacity: .6; font-weight: var(--tl-w-regular); }
+.tl-selcard__sep {
+  display: inline-block;
+  width: 3px; height: 3px;
+  margin: 0 7px;
+  border-radius: var(--tl-radius-full);
+  background: currentColor;
+  opacity: .6;
+  vertical-align: middle;
+  position: relative; top: -1px;
+}
+@media (min-width: 760px) {
+  .tl-selcard__name { font-size: 14px; line-height: 1.25; padding-right: 40px; }
+  .tl-selcard__x { width: 24px; height: 24px; top: -4px; right: -4px; }
+  .tl-selcard__loc { right: 20px; }
+}

@@ -157,7 +157,14 @@ const TL_AXIS = 22;      // the Timeline's pinned year ruler (timeline.ts AXIS_T
 const GAP = 10;          // breathing room between the card and the thing it names
 const MARGIN = 10;       // hard viewport inset
 /** "Europe · States & empires" as unbreakable steps, joined by breakable " · ". */
-const steps = (where: string) => where.split(' · ').map(t => `<span class="tl-selcard__step">${esc(t)}</span>`).join(' · ');
+// THE CARD'S SEPARATORS (Michal, 11. 12. 2026: "the dot separator is not good
+// enough"). A place path is a breadcrumb — a quiet slash with room around it;
+// a dates line is two facts — a small drawn dot with room around it. Both are
+// drawn, not typed, so the font's tight "·" never sets the spacing; a screen
+// reader hears a comma.
+const CRUMB = `<span class="tl-selcard__crumb" aria-hidden="true">/</span><span class="tl-sr">, </span>`;
+const SEP = `<span class="tl-selcard__sep" aria-hidden="true"></span><span class="tl-sr">, </span>`;
+const steps = (where: string) => where.split(' · ').map(t => `<span class="tl-selcard__step">${esc(t)}</span>`).join(CRUMB);
 const NARROW = 760;
 
 // NOTHING SUPPRESSES THE CARD ANY MORE. Connections used to, on the grounds
@@ -998,7 +1005,7 @@ export const SelCard = {
       `<h3 class="tl-selcard__name">${esc(title)}</h3>` +
       // THE SUBJECT'S DATES, and only the subject's — never TimeStore.year.
       `<div class="tl-selcard__ends" data-kind="${s.end === s.start ? 'moment' : 'span'}">` +
-      `${esc(dates)}${len ? ` · ${esc(len)}` : ''}</div>` +
+      `${esc(dates)}${len ? `${SEP}${esc(len)}` : ''}</div>` +
       meta +
       `</div>` +                                        // /idtext
       // ZOOM TO SELECTION (Michal, 11. 12. 2026: "something like zoom into
@@ -1142,7 +1149,7 @@ export const SelCard = {
       html += `<button type="button" class="tl-selcard__ctxitem" role="menuitemradio" aria-checked="${on}" data-ctx="${i}"` +
         `${c.kind === 'own' ? ' data-own=""' : ''}>` +
         `<svg class="tl-selcard__ctxtick" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>` +
-        `<span class="tl-selcard__ctxname">${esc(label)}</span>` +
+        `<span class="tl-selcard__ctxname">${c.kind === 'own' ? esc(label) : steps(label)}</span>` +
         (hint ? `<span class="tl-selcard__ctxhint">${esc(hint)}</span>` : '') + `</button>`;
     });
     return html + `</div>`;
