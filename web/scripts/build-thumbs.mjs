@@ -3,9 +3,15 @@
  *
  *   node scripts/build-thumbs.mjs            # resumes from the cache
  *   node scripts/build-thumbs.mjs --fresh    # ignores it
+ *   node scripts/build-thumbs.mjs --cached   # Wikipedia + Wikidata from the cache only;
+ *                                            # only Commons is asked (new files, HEAD checks)
+ *   node scripts/build-thumbs.mjs --kept     # also list the marks that pass the period rule
  *
  * Writes public/data/thumbs.json = { [barId]: { src, kind } }, committed. Run by
  * hand when the corpus grows; nothing in `npm run build` calls the network.
+ * A state whose mark fails the period rule (A FLAG ONLY WHERE IT FLEW, below)
+ * gets { kind: 'glyph' } with no src: the bar keeps its slot and shows its
+ * category icon.
  *
  * WHY AT BUILD TIME. The selection card asks Wikipedia for ONE subject when it
  * opens (selcard-icons.ts thumbFor). The Timeline draws dozens of bars and
@@ -15,7 +21,8 @@
  * WHAT PICTURE, BY KIND OF BAR
  *   polity  → its FLAG (Wikidata P41), else its COAT OF ARMS (P94), else the
  *             article's lead image. A flag is the one mark a state chose for
- *             itself, and it stays legible at 16 px where a map would not.
+ *             itself, and it stays legible at 16 px where a map would not —
+ *             but only a flag or arms in use for most of the bar's span.
  *   person  → the PORTRAIT (Wikidata P18), else the lead image.
  *   other   → the article's lead image, else Wikidata P18.
  * Only free files on Wikimedia Commons are used (pageimages pilicense=free, and
@@ -242,11 +249,195 @@ const WIKI = {
   'spread:internet': 'Internet',
 };
 
-/* Where Wikidata has no fitting mark for the bar's span, the file is named here. */
+/* Where Wikidata has no fitting mark for the bar's span, the file is named here.
+   The SWAPS (owner, 2026-12-11) replace a mark that failed the period rule
+   below with the state's own period symbol; the file they replaced is noted. */
 const FILE = {
   'polity:french-empire': ['Flag of France.svg', 'flag'],
   'polity:holy-roman-empire': ['Banner of the Holy Roman Emperor with haloes (1430-1806).svg', 'flag'],
+  // ── swaps ──
+  'polity:ottoman-empire': ['Tughra of Suleiman I the Magnificent.svg', 'coa'],      // was Flag of the Ottoman Empire (1844–1922)
+  'polity:russian-empire': ['Lesser coat of arms of the Russian Empire.svg', 'coa'], // was Flag of Russia (today's tricolour)
+  'polity:spanish-empire': ['Flag of Cross of Burgundy.svg', 'flag'],               // was Flag of Spain (1785–1873, 1875–1931)
+  'polity:rattanakosin-kingdom': ['Flag of Siam (1855).svg', 'flag'],               // was Flag of Thailand (the 1917 Trairanga)
+  'polity:republic-of-china': ['Flag of the Republic of China.svg', 'flag'],        // was Flags of the Republic of China (1912–1949 composite)
+  'polity:england': ['Flag of England.svg', 'flag'],                                // was Royal Standard of England (1198–1340)
+  'polity:kingdom-of-france': ['Royal flag of France.svg', 'flag'],                 // was Royal Standard of the King of France (1638–1790)
+  'polity:dutch-empire': ['Flag of the Netherlands.svg', 'flag'],                   // was Prinsenvlag (1572–1652)
+  'polity:kingdom-of-bohemia': ['Arms of the Kingdom of Bohemia.svg', 'coa'],       // was Flag of Bohemia (a 19th-century bicolour)
+  'polity:kingdom-of-hungary': ['Coat of arms of Hungary.svg', 'coa'],              // was Flag of Hungary (1915-1918, 1919-1946)
+  'polity:austria-hungary': ['Ensign of Austro-Hungarian civil fleet (1869-1918).svg', 'flag'], // was Coat of arms of Austria-Hungary (1914)
+  'polity:sweden': ['Lesser coat of arms of Sweden.svg', 'coa'],                    // was Flag of Sweden (from 1562, on a bar from 970)
 };
+
+/* ── A FLAG ONLY WHERE IT FLEW (owner, 2026-12-11) ───────────────────────────
+   A state's flag or arms shows on its bar only if that mark was in use for
+   MOST of the bar's span: the years it flew, inside [start, min(end, 2026)],
+   must be more than half of it. Otherwise the bar shows its category glyph
+   (manifest kind 'glyph', drawn by thumbs.ts) — not the next candidate, since
+   the arms or lead image behind a failed flag are no better dated.
+
+   Where the years come from, first hit wins:
+   1. MARK_YEARS below, by file. It wins over the title because a title dates
+      one DRAWING (a shade, a star count) and the rule is about the flag a
+      reader recognises at 16 px: the same field colours in the same layout.
+      Redrawn details and a changed central emblem keep it the same flag (the
+      stars and stripes from 1777; Iran's tricolour from 1907, lion and sun or
+      not); a new field or layout starts a new one (Canada's maple leaf, 1965).
+   2. The file's title: "Flag of X (1844–1922).svg", "(1949–2022, 2026–present)",
+      "(2025-)". A single year ("(1896)") is a drawing's date, not a period.
+   A mark with neither has NO KNOWN PERIOD and fails: a new flag must be dated
+   here before it can show. Ranges are [from, to]; to = null means still in use. */
+const RULE_SHARE = 0.5;
+const THIS_YEAR = 2026;
+const MARK_YEARS = {
+  // ── the Americas ──
+  'Glyphs for the member States of the Aztec Triple Alliance.svg': [[1428, 1521]], // the alliance's own place glyphs
+  'Flag of the Iroquois Confederacy.svg': [[1970, null]],     // a 20th-century flag after the Hiawatha Belt
+  'Australian Aboriginal Flag.svg': [[1971, null]],
+  'Tino Rangatiratanga Maori Flag.svg': [[1990, null]],
+  'Flag of Cross of Burgundy.svg': [[1506, 1843]],            // Spain's war and colonial flag until the army dropped it
+  'Flag of the Princes of Brazil.svg': [[1645, 1816]],
+  'Royal flag of France.svg': [[1211, 1792]],                 // gold lilies on blue: semé until 1376, three after
+  'Flag of Great Britain (1707–1800).svg': [[1606, 1801]],    // the first Union Flag, flown from 1606
+  'Flag of the United States (DDD-F-416E specifications).svg': [[1777, null]],
+  'Flag of Canada (Pantone).svg': [[1965, null]],
+  'Flag of Mexico.svg': [[1821, null]], 'Flag of Brazil.svg': [[1889, null]],
+  'Flag of Gran Colombia.svg': [[1821, 1831]], 'Flag of Argentina.svg': [[1818, null]],
+  'Flag of Hawaii (1896).svg': [[1816, null]],
+  'Flag of Australia (converted).svg': [[1901, null]], 'Flag of New Zealand.svg': [[1902, null]],
+  'Flag of Peru.svg': [[1825, null]], 'Flag of Chile.svg': [[1817, null]],
+  'Bandera de Bolivia (Estado).svg': [[1851, null]], 'Flag of Paraguay.svg': [[1842, null]],
+  'Flag of Uruguay.svg': [[1830, null]], 'Flag of Colombia.svg': [[1861, null]],
+  'Flag of Venezuela.svg': [[1836, null]], 'Flag of Ecuador.svg': [[1860, null]],
+  'Flag of Haiti.svg': [[1820, 1964], [1986, null]], 'Flag of the Dominican Republic.svg': [[1844, null]],
+  'Flag of Guatemala.svg': [[1871, null]],
+  'Flag of Honduras (1949–2022, 2026–present).svg': [[1866, null]], // five stars since 1866; the title dates a shade
+  'Flag of Nicaragua.svg': [[1908, null]], 'Flag of Costa Rica.svg': [[1848, null]],
+  'Flag of El Salvador.svg': [[1912, null]], 'Flag of Cuba.svg': [[1902, null]],
+  'Flag of Panama.svg': [[1903, null]], 'Flag of Jamaica.svg': [[1962, null]],
+  'Flag of Guyana.svg': [[1966, null]], 'Flag of Suriname.svg': [[1975, null]], 'Flag of Belize.svg': [[1981, null]],
+  // ── Asia ──
+  'Royal flag of Goryeo (Bong-gi).svg': [[918, 1392]],        // a royal house's own banner counts for its reign
+  'Flag of the king of Joseon.svg': [[1392, 1910]],
+  'Sasa Rindo.svg': [[1185, 1333]], 'Ashikaga mon.svg': [[1336, 1573]], 'Tokugawa family crest.svg': [[1603, 1868]],
+  'Surya Majapahit Gold.svg': [[1293, 1527]], 'Vijayanagar crest.JPG': [[1336, 1646]],
+  'Flag of the Maratha Empire.svg': [[1674, 1818]],
+  'British Raj Red Ensign.svg': [[1880, 1947]],
+  'Flag of Siam (1855).svg': [[1817, 1916]],                  // the white elephant on red; inside a chakra until 1855
+  'Flag of Thailand (Ayutthaya period).svg': [[1680, 1855]],  // plain red, from King Narai's time
+  'Flag of Thailand.svg': [[1917, null]],
+  'Flag of the Republic of China.svg': [[1928, null]],
+  'Flag of Japan.svg': [[1870, null]], 'Flag of India.svg': [[1947, null]], 'Flag of Pakistan.svg': [[1947, null]],
+  "Flag of the People's Republic of China.svg": [[1949, null]],
+  'Flag of Cambodia.svg': [[1948, 1970], [1993, null]], 'Flag of Myanmar.svg': [[2010, null]],
+  'Flag of the Taliban.svg': [[1997, 2001], [2021, null]],
+  'Flag of Nepal.svg': [[1768, null]],                        // the Shah kings' double pennon, standardised 1962
+  'Flag of the Netherlands.svg': [[1630, null]],
+  'Flag of Indonesia.svg': [[1945, null]], 'Flag of the Philippines.svg': [[1898, null]],
+  'Flag of Malaysia.svg': [[1963, null]], 'Flag of Vietnam.svg': [[1945, null]],
+  'Flag of Mongolia.svg': [[1945, null]], 'Flag of Kazakhstan.svg': [[1992, null]],
+  'Flag of Laos.svg': [[1975, null]], 'Flag of Bhutan.svg': [[1949, null]], 'Flag of Brunei.svg': [[1906, null]],
+  'Flag of Fiji.svg': [[1970, null]], 'Flag of Papua New Guinea.svg': [[1971, null]], 'Flag of Sri Lanka.svg': [[1948, null]],
+  'Flag of North Korea (Naenara Oct 2026).svg': [[1948, null]], 'Flag of South Korea.svg': [[1883, null]],
+  'Flag of Bangladesh.svg': [[1971, null]], 'Flag of Uzbekistan.svg': [[1991, null]],
+  'Flag of Kyrgyzstan.svg': [[1992, null]], 'Flag of Turkmenistan.svg': [[1992, null]], 'Flag of Tajikistan.svg': [[1992, null]],
+  // ── Europe ──
+  'Banner of the Holy Roman Emperor with haloes (1430-1806).svg': [[1200, 1806]], // black eagle on gold; one head until c. 1430
+  'Flag of England.svg': [[1277, null]],
+  'Flag of the United Kingdom (3-5).svg': [[1801, null]],
+  'Flag of France.svg': [[1794, 1815], [1830, null]],
+  'Flag of Portugal (official).svg': [[1910, null]],
+  'Flag of Sweden (1562–1650).svg': [[1562, null]],           // the yellow cross on blue; the title dates a shade
+  'Flag of Sweden.svg': [[1562, null]], 'Lesser coat of arms of Sweden.svg': [[1336, null]], // three crowns
+  'Royal Banner of Norway (14th Century).svg': [[1280, 1397]],
+  'Flag of Denmark.svg': [[1219, null]], 'Flag of Norway.svg': [[1821, null]],
+  'Flag of the Kingdom of Prussia (1803-1892).svg': [[1701, 1918]], // the black eagle on white since 1701
+  'Flag of Germany.svg': [[1919, 1933], [1949, null]],
+  'Seal of Ivan 3 (reverse).svg': [[1497, 1721]],             // the double-headed eagle on Muscovy's seals
+  'Lesser coat of arms of the Russian Empire.svg': [[1497, 1917]],
+  'Flag of Russia.svg': [[1705, 1858], [1883, 1918], [1991, null]],
+  'Flag of the Soviet Union.svg': [[1923, 1991]],
+  'Flag of Italy.svg': [[1848, null]],                        // the tricolour, with the Savoy arms until 1946
+  'Flag of Europe.svg': [[1955, null]],
+  'Flag of the Kingdom of Poland.svg': [[1295, 1795]],        // the crowned white eagle on red, from Przemysł II
+  'Flag of Poland.svg': [[1919, null]],
+  'Coat of arms of Hungary.svg': [[1202, null]],              // the Árpád stripes (1202) beside the double cross
+  'Flag of Hungary.svg': [[1848, null]],
+  'Arms of the Kingdom of Bohemia.svg': [[1250, 1918]],       // the double-tailed lion
+  'Ensign of Austro-Hungarian civil fleet (1869-1918).svg': [[1869, 1918]],
+  'Royal banner of the Grand Duchy of Lithuania.svg': [[1366, 1795]],
+  'Flag of the State of the Teutonic Order.svg': [[1230, 1525]],
+  'Flag of Finland.svg': [[1918, null]], 'Flag of Romania.svg': [[1862, null]], 'Flag of Bulgaria.svg': [[1879, null]],
+  'Flag of Greece.svg': [[1822, null]], 'Flag of Belgium.svg': [[1831, null]], 'Flag of Ukraine.svg': [[1991, null]],
+  'Flag of Cyprus.svg': [[1960, null]], 'Flag of Serbia.svg': [[1835, null]], 'Flag of Montenegro.svg': [[2004, null]],
+  'Flag of Switzerland.svg': [[1840, null]], 'Flag of Iceland.svg': [[1915, null]],
+  'Flag of Spain.svg': [[1785, 1931], [1939, null]], 'Flag of Albania.svg': [[1912, null]],
+  'Flag of Austria.svg': [[1230, null]],
+  'Flag of Estonia.svg': [[1918, 1940], [1990, null]], 'Flag of Latvia.svg': [[1918, 1940], [1990, null]],
+  'Flag of Lithuania.svg': [[1918, 1940], [1989, null]],
+  'Flag of the Czech Republic.svg': [[1920, null]], 'Flag of Belarus.svg': [[1995, null]],
+  'Flag of Moldova.svg': [[1990, null]], 'Flag of Slovenia.svg': [[1991, null]], 'Flag of Croatia.svg': [[1990, null]],
+  'Flag of Bosnia and Herzegovina.svg': [[1998, null]], 'Flag of North Macedonia.svg': [[1995, null]],
+  'Flag of Slovakia.svg': [[1992, null]],
+  // ── the Middle East and Africa ──
+  'Tughra of Suleiman I the Magnificent.svg': [[1324, 1922]], // every sultan's tughra, from Orhan to Mehmed VI
+  'Safavid Flag.svg': [[1576, 1666]],
+  'Flag of Iran.svg': [[1907, null]],                         // the tricolour; lion and sun until 1979
+  'Flag of Turkey.svg': [[1844, null]], 'Flag of Saudi Arabia.svg': [[1932, null]], 'Flag of Israel.svg': [[1948, null]],
+  'Flag of Oman.svg': [[1970, null]], 'Flag of Iraq.svg': [[1963, null]], 'Flag of Egypt.svg': [[1952, null]],
+  'Flag of Morocco.svg': [[1915, null]], 'Flag of Algeria.svg': [[1962, null]],
+  'Flag of Libya.svg': [[1951, 1969], [2011, null]], 'Flag of Sudan.svg': [[1970, null]],
+  'Flag of Lebanon.svg': [[1943, null]], 'Flag of Jordan.svg': [[1928, null]], 'Flag of Yemen.svg': [[1990, null]],
+  'Flag of Kuwait.svg': [[1961, null]], 'Flag of Qatar.svg': [[1971, null]],
+  'Flag of the United Arab Emirates.svg': [[1971, null]], 'Flag of Tunisia.svg': [[1831, null]],
+  'Flag of Armenia.svg': [[1918, 1920], [1990, null]], 'Flag of Georgia.svg': [[2004, null]],
+  'Flag of Azerbaijan.svg': [[1918, 1920], [1991, null]],
+  'Flag of Ethiopia.svg': [[1897, null]],
+  'Flag of South Africa.svg': [[1994, null]],
+  'Flag of the Democratic Republic of the Congo.svg': [[1963, 1971], [2006, null]],
+  'Flag of Nigeria.svg': [[1960, null]], 'Flag of Mali.svg': [[1961, null]], 'Flag of Chad.svg': [[1959, null]],
+  'Flag of Niger.svg': [[1959, null]], 'Flag of Mauritania.svg': [[1959, null]], 'Flag of Angola.svg': [[1975, null]],
+  'Flag of Mozambique.svg': [[1975, null]], 'Flag of Namibia.svg': [[1990, null]], 'Flag of Tanzania.svg': [[1964, null]],
+  'Flag of Zambia.svg': [[1964, null]], 'Flag of Kenya.svg': [[1963, null]], 'Flag of Somalia.svg': [[1954, null]],
+  'Flag of Madagascar.svg': [[1958, null]], 'Flag of Senegal.svg': [[1960, null]], 'Flag of Rwanda.svg': [[2001, null]],
+  'Flag of Burundi.svg': [[1967, null]], "Flag of Côte d'Ivoire.svg": [[1959, null]], 'Flag of Gabon.svg': [[1960, null]],
+  'Flag of Liberia.svg': [[1847, null]], 'Flag of Sierra Leone.svg': [[1961, null]], 'Flag of Eswatini.svg': [[1968, null]],
+  'Flag of Botswana.svg': [[1966, null]], 'Flag of Lesotho.svg': [[2006, null]],
+  'Flag of Malawi.svg': [[1964, 2010], [2012, null]], 'Flag of Uganda.svg': [[1962, null]],
+  'Flag of Eritrea.svg': [[1995, null]], 'Flag of Djibouti.svg': [[1977, null]], 'Flag of The Gambia.svg': [[1965, null]],
+  'Flag of Togo (3-2).svg': [[1960, null]], 'Flag of Guinea-Bissau.svg': [[1973, null]],
+  'Flag of Burkina Faso.svg': [[1984, null]], 'Flag of the Central African Republic.svg': [[1958, null]],
+  'Flag of Zimbabwe.svg': [[1980, null]], 'Flag of Ghana.svg': [[1957, 1964], [1966, null]],
+  'Flag of the Republic of the Congo.svg': [[1959, 1970], [1991, null]], 'Flag of Cameroon.svg': [[1975, null]],
+  'Flag of Guinea.svg': [[1958, null]],
+  // Left out on purpose — no period known, so they fail: modern or conjectural
+  // renderings (Tibetan snow leopard, Kazakh Khanate, Buyid banner, the
+  // Sassanid "artist's rendition") and flags known from one chart or chronicle
+  // (Golden Horde 1339, Bornu 1439, Kongo after Cavazzi, Aq Qoyunlu, Algiers,
+  // Ashanti, Konbaung).
+};
+
+const fileKey = (f) => String(f).replace(/_/g, ' ').trim();
+/** Year ranges written in a file's own title, or null. */
+function titleYears(file) {
+  const paren = /\(([^)]*\d{3,4}\s*[–-][^)]*)\)/.exec(fileKey(file));
+  if (!paren) return null;
+  const out = [...paren[1].matchAll(/(\d{3,4})\s*[–-]\s*(\d{3,4}|present)?/g)]
+    .map(m => [Number(m[1]), m[2] && m[2] !== 'present' ? Number(m[2]) : null]);
+  return out.length ? out : null;
+}
+/** How a mark fares on a bar: its years, their source, and the share of the bar they cover. */
+function periodFit(file, s, e) {
+  const k = fileKey(file);
+  const years = MARK_YEARS[k] ?? titleYears(k);
+  const src = k in MARK_YEARS ? 'table' : years ? 'title' : 'none';
+  const end = Math.min(e, THIS_YEAR), span = Math.max(1, end - s);
+  let used = 0;
+  for (const [a, b] of years || []) used += Math.max(0, Math.min(b ?? THIS_YEAR, end) - Math.max(a, s));
+  const share = used / span;
+  return { ok: share > RULE_SHARE, share, src, years };
+}
 
 const args = new Set(process.argv.slice(2));
 
@@ -296,6 +487,7 @@ const chunk = (a, n) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) =
 
 // ── Wikipedia: titles → page, Wikidata id, free lead image ───────────────────
 async function resolveTitles(titles) {
+  if (args.has('--cached')) return;                // a title not cached is a miss
   const todo = [...new Set(titles)].filter(t => !(t in cache.wp));
   await pool(chunk(todo, 50), CONCURRENCY, async (batch) => {
     const u = new URL('https://en.wikipedia.org/w/api.php');
@@ -336,6 +528,7 @@ const files = (claims, pid) => (claims[pid] || [])
   }));
 
 async function resolveEntities(qids) {
+  if (args.has('--cached')) return;
   const todo = [...new Set(qids)].filter(q => q && !(q in cache.wd));
   await pool(chunk(todo, 20), CONCURRENCY, async (batch) => {
     const u = `https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=claims&ids=${batch.join('|')}`;
@@ -508,7 +701,8 @@ await resolveCommons(items.filter(it => it.group === 'polity' && pageOf.has(it.i
   .flatMap(it => picturesOf(it, pageOf.get(it.id)).map(c => c.file)));
 
 const manifest = {};
-const misses = [], doubtful = [], refused = [];
+const misses = [], doubtful = [], refused = [], dropped = [], kept = [];
+const fmtYears = (ys) => (ys || []).map(([a, b]) => `${a}–${b ?? 'now'}`).join(', ') || 'no years';
 await pool(items, CONCURRENCY, async (it) => {
   const p = pageOf.get(it.id);
   if (!p) { misses.push(`${it.id}  (${candidatesOf(it).length ? 'no article' : 'skipped by WIKI table'})`); return; }
@@ -516,6 +710,12 @@ await pool(items, CONCURRENCY, async (it) => {
   for (const c of picturesOf(it, p)) {
     const why = it.group === 'polity' ? stateReject(c) : null;
     if (why) { refused.push(`${it.id}  ${c.kind} ${c.file}: ${why}`); continue; }
+    if (it.group === 'polity' && (c.kind === 'flag' || c.kind === 'coa')) {
+      const fit = periodFit(c.file, it.start, it.end);
+      const line = `${it.id} [${it.start}–${it.end}]  ${c.kind} ${fileKey(c.file)}: ${fmtYears(fit.years)} (${fit.src}) = ${Math.round(fit.share * 100)}%`;
+      if (!fit.ok) { dropped.push(line); manifest[it.id] = { kind: 'glyph' }; break; }
+      kept.push(line);
+    }
     const src = commonsThumb(c.file);
     if (!src || !(await headOk(src))) continue;
     manifest[it.id] = { src, kind: c.kind };
@@ -547,4 +747,7 @@ for (const g of groups) {
 }
 if (misses.length) console.log(`\nno picture (${misses.length}):\n  ` + misses.sort().join('\n  '));
 if (refused.length) console.log(`\nrefused state pictures (${refused.length}):\n  ` + refused.sort().join('\n  '));
+console.log(`\nperiod rule: ${kept.length} marks pass, ${dropped.length} dropped to the category glyph`);
+if (dropped.length) console.log(`\ndropped by the period rule (${dropped.length}):\n  ` + dropped.sort().join('\n  '));
+if (args.has('--kept')) console.log(`\npassed the period rule (${kept.length}):\n  ` + kept.sort().join('\n  '));
 if (doubtful.length) console.log(`\ndoubtful (${doubtful.length}):\n  ` + doubtful.sort().join('\n  '));
