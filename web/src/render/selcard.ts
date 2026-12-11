@@ -145,7 +145,7 @@ import { FOLD, roleWord } from './fold';
 // about the canvas. See "THIS FILE IMPORTS NO RENDERER" above.
 // Layers/lanesOf/pickLane feed the Timeline disclosure: the ranked lanes a
 // subject belongs to, which of them are on the board, and the reader's pick.
-import { Layers, lanesOf, layerDef, pickLane, pickedLane, planReveal, reveal } from './layers';
+import { Layers, contextsOf, lanesOf, layerDef, ownLaneId, pickLane, pickedLane, planReveal, reveal, type LaneCtx } from './layers';
 // The card's picture — a glyph per kind of thing, a Wikipedia thumbnail over
 // it when there is one. See selcard-icons.ts.
 import { glyphFor, glyphKey, thumbFailed, thumbFor, thumbKnown } from './selcard-icons';
@@ -262,6 +262,8 @@ export interface CardWiring {
   showOnTimeline(id: string): void;
   /** The context line's lane link: show the subject on the Timeline and light the lane. */
   showLane?(id: string, lane: string): void;
+  /** The context line's menu: land the subject in THAT lane context (a guest, its own lane…). */
+  landIn?(id: string, ctx: LaneCtx): void;
   /**
    * GO TO ANOTHER SUBJECT — a row in the Connections list.
    *
@@ -440,6 +442,8 @@ export const SelCard = {
   _uiFor: '' as string,      // the subject the three toggles below belong to
   _relAll: false,
   _noteOpen: false,
+  /** the context line's menu is open (Timeline only) */
+  _ctxOpen: false,
   _ro: null as ResizeObserver | null,
   _settle: 0,
 
@@ -462,12 +466,35 @@ export const SelCard = {
         this.act(act.dataset.act!);
         return;
       }
+      // A row in the context line's menu — see pickCtx().
+      const cx = t?.closest?.('[data-ctx]') as HTMLElement | null;
+      if (cx) { e.preventDefault(); this.pickCtx(Number(cx.dataset.ctx)); return; }
       // A row in the Timeline disclosure — see chooseLane().
       const lane = t?.closest?.('[data-lane]') as HTMLElement | null;
       if (lane) { e.preventDefault(); this.chooseLane(lane.dataset.lane!); return; }
       const row = t?.closest?.('[data-goid]') as HTMLElement | null;
       if (row) { e.preventDefault(); this.go(row.dataset.goid!); }
     });
+
+    // THE CONTEXT MENU WALKS ON THE ARROWS (Enter is the button's own click).
+    el.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (!this._ctxOpen) return;
+      const items = [...el.querySelectorAll<HTMLElement>('.tl-selcard__ctxitem')];
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const n = items.length; if (!n) return;
+        const i = at < 0 ? 0 : (at + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
+        items[i].focus();
+      }
+    });
+    // …and closes on a press anywhere else
+    addEventListener('pointerdown', (e) => {
+      if (!this._ctxOpen) return;
+      const t = e.target as HTMLElement | null;
+      if (t && t.closest && t.closest('.tl-selcard__ctxmenu, .tl-selcard__ctxbtn')) return;
+      this._ctxOpen = false; this.paint(); this.placeSoon();
+    }, true);
 
     // THE HEADER IS THE HANDLE — see dragStart().
     el.addEventListener('pointerdown', (e: PointerEvent) => this.dragStart(e));
@@ -492,6 +519,12 @@ export const SelCard = {
       if (modalOpen()) return;
       if (!this.open && !SelStore.id) return;
       e.stopPropagation();
+      // the menu is the smallest open thing: Escape closes it first
+      if (this._ctxOpen) {
+        this._ctxOpen = false; this.paint(); this.placeSoon();
+        (this.el?.querySelector('.tl-selcard__ctxbtn') as HTMLElement | null)?.focus();
+        return;
+      }
       this.hide();
       SelStore.set(null);                         // the highlight goes with it
     }, true);
@@ -860,7 +893,7 @@ export const SelCard = {
     const folded = foldedInto(s.id);
     const rels = topRelations(s.id, 99);
     const present = this.presence(s);
-    if (this._uiFor !== s.id) { this._uiFor = s.id; this._relAll = false; this._noteOpen = false; delete el.dataset.snap; }
+    if (this._uiFor !== s.id) { this._uiFor = s.id; this._relAll = false; this._noteOpen = false; this._ctxOpen = false; delete el.dataset.snap; }
     // the subject's own hue, for the one tinted control (Expand): never the
     // brand red, which the audit reads as an error everywhere
     el.style.setProperty('--tl-hue', CATBY[s.cat] ? `var(--tl-cat-${s.cat})` : 'var(--tl-ink-3)');
@@ -885,7 +918,11 @@ export const SelCard = {
     const dot = CATBY[s.cat] ? ` style="--tl-dot: var(--tl-cat-${s.cat})"` : '';
     const len = s.onMaps ? '' : lengthOf(s.start, s.end);
     const lane = this.laneFor(s);
-    const where = lane ? this.placePath(s) : band;
+    // the lane contexts — only where lanes are what you are looking at
+    const onTl = this.view === 'zoom' || this.view === 'vertical';
+    const ctxs: LaneCtx[] = onTl && lane ? contextsOf(s.id) : [];
+    if (!ctxs.length) this._ctxOpen = false;
+    const where = lane ? (lane === ownLaneId(s.id) && onTl ? 'Own lane' : this.placePath(s)) : band;
     // ROUND 3 · HIERARCHY — "too many styles, indentations" (owner, 10. 12.
     // 2026). Every quiet fact is ONE meta style in the identity column, under
     // the dates and the place: "Shown as …", "Part of …", the map's presence
@@ -927,12 +964,20 @@ export const SelCard = {
       // empires" wrapped mid-phrase ("States &" / "empires") and left the dot
       // alone on its line. Each step is unbreakable; a line that is too
       // narrow breaks only BETWEEN steps, under the text, never under the dot.
+      // ON THE TIMELINE THE LINE IS THE PICKER (the founder, 11. 12. 2026:
+      // "Maybe it's about being able to click 'Europe · Essentials' and pick
+      // where we see it"). Same words, same dot, a chevron and a hover fill;
+      // it opens the lane contexts this subject can be drawn in. On Flow and
+      // Map it is plain text: there are no lanes there to choose between.
       (where
-        ? (lane
-          ? `<button type="button" class="tl-selcard__lanelink" data-act="lane" title="Show its lane on the Timeline">${steps(where)}</button>`
+        ? (lane && ctxs.length
+          ? `<button type="button" class="tl-selcard__ctxbtn" data-act="ctxmenu" aria-haspopup="menu" aria-expanded="${this._ctxOpen}"` +
+            ` title="Where to see it on the Timeline">${steps(where)}` +
+            `<svg class="tl-selcard__ctxchev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 3.75L5 6.25l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`
           : `<span class="tl-selcard__where">${steps(where)}</span>`)
         : '') +
       `</div>` +
+      (lane && ctxs.length && this._ctxOpen ? this.ctxMenu(s, ctxs, lane) : '') +
       meta +
       `</div>` +                                        // /idtext
       `<button type="button" class="tl-selcard__x" data-act="close" aria-label="Close" title="Close  Esc">` +
@@ -996,7 +1041,14 @@ export const SelCard = {
       html += `</div>`;
     }
 
+    // paint() runs on every year move: keep the keyboard where it was in the menu
+    const fx = (document.activeElement as HTMLElement | null)?.closest?.('#selCard [data-ctx], #selCard .tl-selcard__ctxbtn') as HTMLElement | null;
+    const fKey = fx ? (fx.dataset.ctx ?? 'btn') : null;
     el.innerHTML = html;
+    if (fKey !== null) {
+      const back = fKey === 'btn' ? el.querySelector('.tl-selcard__ctxbtn') : el.querySelector(`[data-ctx="${fKey}"]`);
+      (back as HTMLElement | null)?.focus();
+    }
     this.mountThumb(s);
   },
 
@@ -1014,6 +1066,32 @@ export const SelCard = {
     if (!lane || !Layers.has(lane)) lane = planReveal(s.id).layer;
     if (!lane) lane = lanesOf(s.id)[0]?.id ?? null;
     return lane;
+  },
+
+  /** THE CONTEXT MENU: every lane it can be drawn in, the current one checked, Own lane last. */
+  ctxMenu(s: Subject, ctxs: LaneCtx[], lane: string): string {
+    let html = `<div class="tl-selcard__ctxmenu" role="menu" aria-label="${attr('Where to see ' + s.name)}">`;
+    ctxs.forEach((c, i) => {
+      const on = c.lane === lane;
+      const label = c.kind === 'own' ? 'Own lane' : c.name;
+      const hint = c.kind === 'own' ? (Layers.has(c.lane) ? '' : 'at the top') : c.kind === 'home' ? 'home' : '';
+      html += `<button type="button" class="tl-selcard__ctxitem" role="menuitemradio" aria-checked="${on}" data-ctx="${i}"` +
+        `${c.kind === 'own' ? ' data-own=""' : ''}>` +
+        `<svg class="tl-selcard__ctxtick" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>` +
+        `<span class="tl-selcard__ctxname">${esc(label)}</span>` +
+        (hint ? `<span class="tl-selcard__ctxhint">${esc(hint)}</span>` : '') + `</button>`;
+    });
+    return html + `</div>`;
+  },
+  /** A pick from the context menu: Lab lands it there; the line follows the pick. */
+  pickCtx(i: number) {
+    const s = describe(SelStore.id); if (!s) return;
+    const c = contextsOf(s.id)[i]; if (!c) return;
+    this._ctxOpen = false;
+    if (this.wiring?.landIn) this.wiring.landIn(s.id, c);
+    else { pickLane(s.id, c.lane); this.wiring?.showOnTimeline(s.id); }
+    this.paint(); this.placeSoon();
+    (this.el?.querySelector('.tl-selcard__ctxbtn') as HTMLElement | null)?.focus();
   },
 
   placePath(s: Subject): string | null {
@@ -1376,6 +1454,16 @@ export const SelCard = {
       case 'close': SelStore.set(null); this.hide(true); break;
       case 'more': this._noteOpen = !this._noteOpen; this.paint(); this.placeSoon(); break;
       case 'relall': this._relAll = true; this.paint(); this.placeSoon(); break;
+      case 'ctxmenu': {
+        this._ctxOpen = !this._ctxOpen;
+        this.paint(); this.placeSoon();
+        const el = this.el;
+        if (this._ctxOpen && el) {
+          const it = (el.querySelector('.tl-selcard__ctxitem[aria-checked="true"]') || el.querySelector('.tl-selcard__ctxitem')) as HTMLElement | null;
+          it?.focus();
+        } else (el?.querySelector('.tl-selcard__ctxbtn') as HTMLElement | null)?.focus();
+        break;
+      }
       case 'lane': {
         const lane = this.laneFor(s);
         if (!lane) break;
