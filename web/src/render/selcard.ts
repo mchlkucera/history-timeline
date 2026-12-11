@@ -156,6 +156,8 @@ import { insideRow } from './inside';
 const TL_AXIS = 22;      // the Timeline's pinned year ruler (timeline.ts AXIS_TOP)
 const GAP = 10;          // breathing room between the card and the thing it names
 const MARGIN = 10;       // hard viewport inset
+/** "Europe · States & empires" as unbreakable steps, joined by breakable " · ". */
+const steps = (where: string) => where.split(' · ').map(t => `<span class="tl-selcard__step">${esc(t)}</span>`).join(' · ');
 const NARROW = 760;
 
 // NOTHING SUPPRESSES THE CARD ANY MORE. Connections used to, on the grounds
@@ -921,10 +923,14 @@ export const SelCard = {
       // States & empires" wrapped mid-phrase. No place: the domain is the line.
       `<span class="tl-selcard__dot" aria-hidden="true"${where ? ` title="${attr(catLabel(s))}"` : ''}></span>` +
       `<span class="tl-selcard__cat${where ? ' tl-sr' : ''}" title="${attr(typeLabel(s))}">${esc(catLabel(s))}${where ? ',' : ''}</span>` +
+      // ONE PHRASE PER STEP (11. 12. 2026): "Middle East & Africa · States &
+      // empires" wrapped mid-phrase ("States &" / "empires") and left the dot
+      // alone on its line. Each step is unbreakable; a line that is too
+      // narrow breaks only BETWEEN steps, under the text, never under the dot.
       (where
         ? (lane
-          ? `<button type="button" class="tl-selcard__lanelink" data-act="lane" title="Show its lane on the Timeline">${esc(where)}</button>`
-          : `<span>${esc(where)}</span>`)
+          ? `<button type="button" class="tl-selcard__lanelink" data-act="lane" title="Show its lane on the Timeline">${steps(where)}</button>`
+          : `<span class="tl-selcard__where">${steps(where)}</span>`)
         : '') +
       `</div>` +
       meta +
@@ -1623,17 +1629,31 @@ export const SelCard = {
     }
   },
 
-  /** The height of the blocks that may never be scrolled or clipped away: the
-   *  identity, the measurement and the destinations, plus the card's padding. */
+  /** The height of the blocks that may never be scrolled or clipped away —
+   *  every block but the Related list (the identity, the note, Expand, the
+   *  views), plus Related's heading and first row, the card's padding and
+   *  border. It used to count the head and the views only, so a held height
+   *  squeezed the note and Expand out of an overflow:hidden card, and focus
+   *  then scrolled the card itself: the picture's top went under the card's
+   *  edge (11. 12. 2026). */
   keepH(): number {
     const el = this.el; if (!el) return 180;
-    const head = el.querySelector('.tl-selcard__head') as HTMLElement | null;
-    const go = el.querySelector('.tl-selcard__go') as HTMLElement | null;
-    if (!head || !go) return 180;
+    if (!el.querySelector('.tl-selcard__head') || !el.querySelector('.tl-selcard__go')) return 180;
     const cs = getComputedStyle(el);
-    const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+    let h = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) +
+      parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
     const gap = parseFloat(cs.rowGap) || 0;
-    return Math.ceil(head.offsetHeight + go.offsetHeight + pad + gap * 2);
+    let n = 0;
+    for (const k of Array.from(el.children) as HTMLElement[]) {
+      if (!k.getClientRects().length) continue;            // display:none (the desktop grip)
+      n++;
+      const list = k.classList.contains('tl-selcard__rels') ? k.querySelector('.tl-selcard__rellist') as HTMLElement | null : null;
+      if (list) {
+        const row = list.querySelector('li') as HTMLElement | null;
+        h += k.offsetHeight - list.offsetHeight + (row ? row.offsetHeight : 0);
+      } else h += k.offsetHeight;
+    }
+    return Math.ceil(h + gap * Math.max(0, n - 1));
   },
 };
 
