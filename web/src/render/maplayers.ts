@@ -297,6 +297,11 @@ export const MapLayers = {
       g.addColorStop(0, rgba(hue, a)); g.addColorStop(0.6, rgba(hue, a * 0.7)); g.addColorStop(1, rgba(hue, 0));
       ctx.fillStyle = g;
       ctx.beginPath(); ctx.arc(0, 0, rr, 0, Math.PI * 2); ctx.fill();
+      // THE REACH'S EDGE. A soft wash alone says "something here" but not how
+      // far; a dashed hairline where the tint fades out says where it stops.
+      ctx.setLineDash([5, 4]); ctx.lineWidth = 1.1 / sx;
+      ctx.strokeStyle = rgba(hue, it.id === sel ? 0.9 : 0.5);
+      ctx.beginPath(); ctx.arc(0, 0, rr * 0.82, 0, Math.PI * 2); ctx.stroke();
       ctx.restore();
     }
 
@@ -327,7 +332,9 @@ export const MapLayers = {
       return out;
     };
 
-    const fontP = fontUI(11.5, 600), fontI = fontUI(11, 500), fontS = fontUI(12, 600);
+    // An idea's name is ITALIC and in its domain's ink: on a map full of
+    // upright territory names it must not read as one more place.
+    const fontP = fontUI(11.5, 600), fontI = 'italic ' + fontUI(11, 500), fontS = 'italic ' + fontUI(12, 600);
     ctx.textBaseline = 'middle';
 
     type Plan = { it: Item; ax: number; ay: number; cx: number; cy: number; D: number; lx: number; side: 1 | -1 | 0; w: number };
@@ -339,9 +346,13 @@ export const MapLayers = {
       if (x < 0 || x > cw || y < 0 || y > ch) continue;
       ctx.font = fontS;
       const w = textW(ctx, it.label, fontS);
-      for (const [dx, dy] of [[0, 0], [0, -16], [0, 16], [0, -32], [0, 32]]) {
-        const b = [x + dx - w / 2 - 3, y + dy - 9, x + dx + w / 2 + 3, y + dy + 9];
-        if (free(b, false)) { placed.push(b); plans.push({ it, ax: x, ay: y, cx: x + dx, cy: y + dy, D: 0, lx: x + dx, side: 0, w }); break; }
+      let done = false;
+      for (const hard of [true, false]) {
+        for (const [dx, dy] of [[0, 0], [0, -16], [0, 16], [0, -32], [0, 32], [0, -48], [0, 48]]) {
+          const b = [x + dx - w / 2 - 3, y + dy - 9, x + dx + w / 2 + 3, y + dy + 9];
+          if (free(b, hard)) { placed.push(b); plans.push({ it, ax: x, ay: y, cx: x + dx, cy: y + dy, D: 0, lx: x + dx, side: 0, w }); done = true; break; }
+        }
+        if (done) break;
       }
     }
 
@@ -375,11 +386,15 @@ export const MapLayers = {
     };
     const capP = { n: 0, max: capPeople }, capI = { n: 0, max: capIdeas };
     const people = items.filter(it => it.kind === 'person');
-    const ideas = items.filter(it => it.kind === 'idea');
+    // "Renaissance" in the Arts lane and "The Renaissance" spread are the SAME
+    // thing seen through two lenses (relations.ts 'same-as'): one name on the map
+    const norm = (t: string) => t.toLowerCase().replace(/^the\s+/, '').trim();
+    const spreadNames = new Set(areas.map(a => norm(a.name)));
+    const ideas = items.filter(it => it.kind === 'idea' && (it.id === sel || !spreadNames.has(norm(it.name))));
     const selIt = items.find(it => it.id === sel && it.kind !== 'spread');
-    if (selIt) placeMark(selIt, selIt.kind === 'person' ? (coarse ? 22 : 20) : 9, selIt.kind === 'person' ? fontP : fontI, selIt.kind === 'person' ? capP : capI);
+    if (selIt) placeMark(selIt, selIt.kind === 'person' ? (coarse ? 22 : 20) : 11, selIt.kind === 'person' ? fontP : fontI, selIt.kind === 'person' ? capP : capI);
     for (const it of people) if (it !== selIt) placeMark(it, coarse ? 22 : 20, fontP, capP);
-    for (const it of ideas) if (it !== selIt) placeMark(it, 9, fontI, capI);
+    for (const it of ideas) if (it !== selIt) placeMark(it, 11, fontI, capI);
 
     // ── 3. DRAW, back to front: leaders, marks, names ───────────────────────
     const halo = (text: string, x: number, y: number, ink: string) => {
@@ -412,9 +427,12 @@ export const MapLayers = {
       if (it.kind === 'person') {
         ctx.fillStyle = T.bg;
         ctx.beginPath(); ctx.arc(p.cx, p.cy, r + 2.5, 0, Math.PI * 2); ctx.fill();
+        // the domain hue goes down first: a portrait covers it, and the
+        // fallback glyph thumbs.ts draws for a missing one is white — on the
+        // bare ground it would vanish
+        ctx.fillStyle = hue;
+        ctx.beginPath(); ctx.arc(p.cx, p.cy, r, 0, Math.PI * 2); ctx.fill();
         if (!drawThumb(ctx, it.id, p.cx - r, p.cy - r, p.D, r)) {
-          ctx.fillStyle = hue;
-          ctx.beginPath(); ctx.arc(p.cx, p.cy, r, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = '#fff'; ctx.font = fontUI(10, 700); ctx.textAlign = 'center';
           ctx.fillText(it.label.charAt(0), p.cx, p.cy + 0.5);
         }
