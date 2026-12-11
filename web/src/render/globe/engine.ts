@@ -211,8 +211,6 @@ export class GlobeEngine {
   private yaw = 0; private pitch = 0.32; private vYaw = 0; private vPitch = 0;
   private dist = 6.2; private distGoal = 6.2;
   private idleAt = 0;
-  private pointers = new Map<number, { x: number; y: number }>();
-  private pinch0 = 0; private dist0 = 0;
   private dark = true;
   private blank: THREE.DataTexture;
   private cleanup: (() => void)[] = [];
@@ -270,50 +268,40 @@ export class GlobeEngine {
     this.bind();
   }
 
-  // ── input: drag to orbit, wheel / pinch to zoom ───────────────────────────
+  // ── input ─────────────────────────────────────────────────────────────────
+  // The INPUTS are the shared map controller's (../mapnav.ts, bound in
+  // ../globe.ts) — the same wheel, pinch, drag, fling, double-click and keys
+  // as every flat map. What they MEAN on a sphere lives here: a pan is a turn
+  // under the hand, a zoom is a dolly, reset is the home framing.
   private bind() {
-    const cv = this.canvas;
-    const down = (e: PointerEvent) => {
-      cv.setPointerCapture(e.pointerId);
-      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (this.pointers.size === 2) { const [a, b] = [...this.pointers.values()]; this.pinch0 = Math.hypot(a.x - b.x, a.y - b.y); this.dist0 = this.distGoal; }
-      this.idleAt = performance.now() + 4000;
-    };
-    const move = (e: PointerEvent) => {
-      const p = this.pointers.get(e.pointerId); if (!p) return;
-      const dx = e.clientX - p.x, dy = e.clientY - p.y;
-      p.x = e.clientX; p.y = e.clientY;
-      if (this.pointers.size === 1) {
-        const k = 0.0052 * (this.dist / 6.2);
-        this.vYaw = dx * k; this.vPitch = dy * k;
-        this.yaw += this.vYaw; this.pitch = Math.max(-1.35, Math.min(1.35, this.pitch + this.vPitch));
-      } else if (this.pointers.size === 2 && this.pinch0) {
-        const [a, b] = [...this.pointers.values()];
-        const d = Math.hypot(a.x - b.x, a.y - b.y);
-        this.distGoal = Math.max(2.3, Math.min(9, this.dist0 * this.pinch0 / Math.max(1, d)));
-      }
-      this.idleAt = performance.now() + 4000;
-      this.kick();
-    };
-    const up = (e: PointerEvent) => { this.pointers.delete(e.pointerId); if (this.pointers.size < 2) this.pinch0 = 0; };
-    const wheel = (e: WheelEvent) => {
-      e.preventDefault();
-      this.distGoal = Math.max(2.3, Math.min(9, this.distGoal * Math.exp(e.deltaY * 0.0012)));
-      this.idleAt = performance.now() + 4000;
-      this.kick();
-    };
-    cv.addEventListener('pointerdown', down);
-    cv.addEventListener('pointermove', move);
-    cv.addEventListener('pointerup', up);
-    cv.addEventListener('pointercancel', up);
-    cv.addEventListener('wheel', wheel, { passive: false });
-    cv.style.touchAction = 'none';
-    this.cleanup.push(() => {
-      cv.removeEventListener('pointerdown', down); cv.removeEventListener('pointermove', move);
-      cv.removeEventListener('pointerup', up); cv.removeEventListener('pointercancel', up);
-      cv.removeEventListener('wheel', wheel);
-    });
+    this.canvas.style.touchAction = 'none';
   }
+  /** Turn the globe with the hand: dx, dy in CSS px. Slower when closer, so the
+   *  ground under the finger keeps pace with it. */
+  rotateBy(dx: number, dy: number) {
+    const k = 0.0052 * (this.dist / 6.2);
+    this.vYaw = 0; this.vPitch = 0;
+    this.yaw += dx * k; this.pitch = Math.max(-1.35, Math.min(1.35, this.pitch + dy * k));
+    this.idleAt = performance.now() + 4000;
+  }
+  /** Zoom by f (>1 = closer). Clamped to the dolly's range: 2.3 (×2.7) … 9 (×0.69). */
+  zoomBy(f: number) {
+    this.distGoal = Math.max(GlobeEngine.DMIN, Math.min(GlobeEngine.DMAX, this.distGoal / f));
+    this.idleAt = performance.now() + 4000;
+  }
+  /** The home framing: Europe and Africa in front, the default distance. */
+  home() {
+    const lon = 15, phi = ((lon + 180) / 360) * Math.PI * 2;
+    this.yaw = Math.atan2(Math.cos(phi), Math.sin(phi)); this.pitch = 0.32;
+    this.vYaw = 0; this.vPitch = 0; this.distGoal = GlobeEngine.DHOME;
+    this.idleAt = performance.now() + 4000;
+  }
+  /** the camera as numbers, for mapnav's read-only probe */
+  cam() { return { yaw: this.yaw, pitch: this.pitch, dist: this.distGoal }; }
+  /** a hand is on the globe: hold the idle spin off */
+  hold(on: boolean) { this.holding = on; this.idleAt = performance.now() + 4000; }
+  static readonly DMIN = 2.3; static readonly DMAX = 9; static readonly DHOME = 6.2;
+  private holding = false;
 
   // ── time ─────────────────────────────────────────────────────────────────
   private tex(ma: number): THREE.Texture {
@@ -368,7 +356,7 @@ export class GlobeEngine {
   private tick = (now: number) => {
     this.raf = requestAnimationFrame(this.tick);
     const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
-    const dragging = this.pointers.size > 0;
+    const dragging = this.holding;
     if (!dragging) {
       // inertia, then the slow idle spin once the hand has been gone a while
       this.vYaw *= 0.92; this.vPitch *= 0.92;

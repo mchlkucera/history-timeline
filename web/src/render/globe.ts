@@ -23,6 +23,7 @@
 import { $, gotoTab, tokens } from './shared';
 import { ERAS, MOMENTS, posOf, maOf, eraAt, momentNear, fmtMa, DATA_MAX } from './globe/eras';
 import type { GlobeEngine } from './globe/engine';
+import { bindMapNav } from './mapnav';
 import '../styles/globe.css';
 
 // the rail's own Play / Pause glyphs (Lab.tsx I.play / I.pause): one play button app-wide
@@ -66,6 +67,19 @@ export const Globe = {
     cv.id = 'globeCanvas'; cv.width = 1200; cv.height = 760;
     cv.setAttribute('aria-label', 'Globe of the Earth at the chosen age — drag to turn, scroll or pinch to zoom');
     box.append(cv);
+    // THE SAME CONTROLS AS EVERY MAP (mapnav.ts). A globe has no pan, so the
+    // nearest equivalent stands in: a drag TURNS it under the hand, a zoom is
+    // a dolly about the centre, reset puts Europe and Africa back in front.
+    // The engine arrives later (dynamic import); until then the inputs no-op.
+    bindMapNav(cv, {
+      zoomAt: (_x, _y, f) => this.engine?.zoomBy(f),
+      panBy: (dx, dy) => this.engine?.rotateBy(dx, dy),
+      reset: () => this.engine?.home(),
+      stepTime: dir => { this.stopPlay(); this.setPos(this.pos + dir * 0.005); },
+      onGesture: () => this.engine?.hold(true),
+      onGestureEnd: () => this.engine?.hold(false),
+      state: () => ({ pos: this.pos, ...(this.engine?.cam() ?? {}) }),
+    }, { host: box });
 
     // readout — top left, a readout never a control
     const ro = el('div', 'tl-globe__readout');

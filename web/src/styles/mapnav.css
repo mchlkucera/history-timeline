@@ -1,0 +1,16 @@
+/* THE MAP'S ONE CONTROL CLUSTER (render/mapnav.ts) — the same three buttons in
+   the same corner of Borders, Habitation, Horizon and Deep time: + / − / reset,
+   stacked in the stage's bottom-right corner. Not top-right: Horizon keeps its
+   "In transit" panel there. Habitation's legend steps left to make room. */
+.tl-mapnav {
+  position: absolute; right: 12px; bottom: 12px; z-index: 3;
+  display: flex; flex-direction: column; gap: 0;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: var(--shadow, none); overflow: hidden;
+}
+.tl-mapnav__btn.tl-iconbtn { border-radius: 0; border: 0; width: 34px; height: 34px; }
+.tl-mapnav__btn + .tl-mapnav__btn { border-top: 1px solid var(--line); }
+.tl-mapnav__btn svg { width: 16px; height: 16px; }
+@media (pointer: coarse) { .tl-mapnav__btn.tl-iconbtn { width: 40px; height: 40px; } }
+/* Deep time docks its own scrubber across the bottom of the same box */
+.tl-canvasbox--gl > .tl-mapnav { bottom: calc(var(--tl-rail-time, 64px) + 12px); }

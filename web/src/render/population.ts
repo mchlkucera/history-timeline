@@ -28,7 +28,8 @@ import {
   $, GEO, POPS, TimeStore, clamp, fitCanvas, fmtYear, fontUI, hideTip, reduceMotion, repaintOnFonts, showTip,
   tokens, type Tokens,
 } from './shared';
-import { plateFrame, stageHeight } from './frame';
+import { stageHeight } from './frame';
+import { bindMapNav, PlateCam, type MapNav } from './mapnav';
 
 // ---------------------------------------------------------------- geography model
 // A population centre. `w0` is its weight in the agrarian world (~1 CE), `w1` its
@@ -472,6 +473,105 @@ function buildGrid(step: number): Grid | null {
   };
 }
 
+// ---------------------------------------------------------------- the heat
+// "Habitation map could look better. The squares are not good enough. Maybe
+// heatmap?" (owner, 11. 12. 2026). So the default drawing is a smooth density
+// field — the SAME numbers as the grid, shown as people per km² of land:
+//
+//   1. people per 0.5° lattice cell, straight off the field (data × model);
+//   2. summed onto the heat lattice (0.5° for Fine, 1° otherwise) — the
+//      reduced resolution, so a phone scrubbing at 60fps does ~50k cells;
+//   3. a NORMALISED gaussian blur — blur(people) / blur(land area) — so a
+//      coast is not dragged down by the empty sea next to it, and nothing
+//      leaks out to sea; the land clip then masks the rest;
+//   4. log10 density through a perceptual ramp in OKLab, land → society ochre
+//      → ink-ward ochre, which runs light-to-dark on the light plate and
+//      dark-to-light on the dark one. t = 0 IS the land colour.
+// Cached per (year, detail, theme); the land-area blur per (detail).
+const KM_DEG = 111.32;                                  // km per degree at the equator
+const HEAT_LO = Math.log10(0.02), HEAT_HI = Math.log10(1000);   // people per km², the ramp's ends
+interface HeatGrid { r: number; nx: number; ny: number; fl: Int32Array; fh: Int32Array; area: Float32Array }
+const HEATG: Record<number, HeatGrid> = {};
+function heatGrid(r: number): HeatGrid | null {
+  if (HEATG[r]) return HEATG[r];
+  const F = buildField(); if (!F) return null;
+  const nx = Math.ceil(F.nx / r), ny = Math.ceil(F.ny / r);
+  const fl: number[] = [], fh: number[] = [];
+  const area = new Float32Array(nx * ny), cell = (KM_DEG * FINE) ** 2;
+  for (let iy = 0; iy < F.ny; iy++) {
+    const kx = Math.max(Math.cos((85 - (iy + 0.5) * FINE) * D2R), 0.04);
+    for (let ix = 0; ix < F.nx; ix++) {
+      const i = iy * F.nx + ix; if (!F.lf[i] || F.reg[i] < 0) continue;
+      const h = ((iy / r) | 0) * nx + ((ix / r) | 0);
+      fl.push(i); fh.push(h); area[h] += F.lf[i] * kx * cell;
+    }
+  }
+  return HEATG[r] = { r, nx, ny, fl: Int32Array.from(fl), fh: Int32Array.from(fh), area };
+}
+function gaussW(sig: number) {
+  const R = Math.max(1, Math.ceil(sig * 2.5)), w = new Float32Array(2 * R + 1);
+  let t = 0; for (let k = -R; k <= R; k++) { w[k + R] = Math.exp(-(k * k) / (2 * sig * sig)); t += w[k + R]; }
+  for (let k = 0; k < w.length; k++) w[k] /= t;
+  return w;
+}
+/** Separable gaussian: longitude wraps, latitude clamps. */
+function blur(src: Float32Array, dst: Float32Array, tmp: Float32Array, nx: number, ny: number, w: Float32Array) {
+  const R = (w.length - 1) >> 1;
+  for (let y = 0; y < ny; y++) {
+    const row = y * nx;
+    for (let x = 0; x < nx; x++) {
+      let a = 0;
+      for (let k = -R; k <= R; k++) { let xx = x + k; if (xx < 0) xx += nx; else if (xx >= nx) xx -= nx; a += src[row + xx] * w[k + R]; }
+      tmp[row + x] = a;
+    }
+  }
+  for (let y = 0; y < ny; y++) {
+    for (let x = 0; x < nx; x++) {
+      let a = 0;
+      for (let k = -R; k <= R; k++) { const yy = y + k < 0 ? 0 : y + k >= ny ? ny - 1 : y + k; a += tmp[yy * nx + x] * w[k + R]; }
+      dst[y * nx + x] = a;
+    }
+  }
+}
+const AREA_BLUR: Record<string, Float32Array> = {};
+const HEAT_CACHE = new Map<string, { cv: HTMLCanvasElement; D: Float32Array; r: number; nx: number; ny: number }>();
+let HP: Float32Array | null = null, HPB: Float32Array | null = null, HTMP: Float32Array | null = null;
+
+// OKLab, for a ramp whose steps look like steps
+const lin = (c: number) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+const unlin = (c: number) => clamp(Math.round((c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055) * 255), 0, 255);
+function oklab(c: RGB): RGB {
+  const r = lin(c[0]), g = lin(c[1]), b = lin(c[2]);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
+}
+function unoklab(c: RGB): RGB {
+  const l = (c[0] + 0.3963377774 * c[1] + 0.2158037573 * c[2]) ** 3;
+  const m = (c[0] - 0.1055613458 * c[1] - 0.0638541728 * c[2]) ** 3;
+  const s = (c[0] - 0.0894841775 * c[1] - 1.2914855480 * c[2]) ** 3;
+  return [unlin(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s), unlin(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s), unlin(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s)];
+}
+let LUT: Uint8ClampedArray | null = null, LUT_SIG = '';
+/** 256 steps: land (t 0) → ochre (t .5) → 72% of the way from ochre to ink (t 1). */
+function heatLut(land: RGB, ochre: RGB, ink: RGB): Uint8ClampedArray {
+  const sig = land.join() + ochre.join() + ink.join();
+  if (LUT && sig === LUT_SIG) return LUT;
+  const A = oklab(land), B = oklab(ochre), I = oklab(ink);
+  const C = mix(B, I, 0.72);
+  const out = new Uint8ClampedArray(256 * 3);
+  for (let i = 0; i < 256; i++) {
+    const t = i / 255, c = unoklab(t < 0.5 ? mix(A, B, t / 0.5) : mix(B, C, (t - 0.5) / 0.5));
+    out[i * 3] = c[0]; out[i * 3 + 1] = c[1]; out[i * 3 + 2] = c[2];
+  }
+  LUT_SIG = sig; HEAT_CACHE.clear();
+  return LUT = out;
+}
+/** the legend's right margin: clear of the map controls in that corner (mapnav.css) */
+const LEGEND_R = 58;
+const heatT = (d: number) => clamp((Math.log10(Math.max(d, 1e-9)) - HEAT_LO) / (HEAT_HI - HEAT_LO), 0, 1);
+
 // ---------------------------------------------------------------- the view
 const NB = 32;                       // colour buckets, so playback is not a fillStyle storm
 // Per-frame scratch, hoisted: a 60fps scrub should not hand the GC 200 objects a second.
@@ -488,22 +588,30 @@ export const Pop = {
   H: 440,
   ix: 13,
   step: 2,
-  style: 'plate' as 'plate' | 'field',
+  /** 'heat' (default): the smooth density field. 'plate': the cell grid, which
+   *  shows the resolution of the claim. Same numbers in both. */
+  style: 'heat' as 'heat' | 'plate',
+  /** zoom and pan — the camera every flat Map mode shares (mapnav.ts) */
+  cam: new PlateCam('pop'),
+  nav: null as MapNav | null,
+  /** the slice index the field is DRAWN at: eases to `ix` across a jump */
+  _shown: -1, _tw: 0,
+  _heat: null as null | { D: Float32Array; r: number; nx: number; ny: number },
   names: true,
   playing: null as any,
   _init: false,
-  _path: null as Path2D | null, _pw: 0, _ph: 0, _pg: null as any[] | null,
+  _path: null as Path2D | null, _pg: null as any[] | null,
   _wantYear: null as number | null,
   proj: { ox: 0, oy: 0, mw: 1, mh: 1 },
   _capAt: 0, _capNamed: true,
-  _off: null as HTMLCanvasElement | null,
   _hover: null as { lo: number; la: number } | null,
 
   slices(): any[] { return POPS ? POPS.slices : []; },
-  year(): number {
+  year(): number { return this.yearAt(this.ix); },
+  yearAt(ix: number): number {
     const S = this.slices(); if (!S.length) return 2025;
-    const i0 = clamp(Math.floor(this.ix), 0, S.length - 1), i1 = clamp(i0 + 1, 0, S.length - 1);
-    return S[i0].year + (S[i1].year - S[i0].year) * (this.ix - i0);
+    const i0 = clamp(Math.floor(ix), 0, S.length - 1), i1 = clamp(i0 + 1, 0, S.length - 1);
+    return S[i0].year + (S[i1].year - S[i0].year) * (ix - i0);
   },
   /** year() in reverse: the fractional slice index whose interpolated year is y,
    *  clamped to the range the data can actually stand in. */
@@ -540,7 +648,20 @@ export const Pop = {
       if (!cv) return false;
       if (cv !== this.cv) {
         this.cv = cv; this._path = null;
-        cv.addEventListener('mousemove', (e: MouseEvent) => this.onMove(e));
+        const dims = () => [cv.clientWidth, cv.clientHeight] as const;
+        this.nav = bindMapNav(cv, {
+          zoomAt: (sx, sy, f) => { const [w, h] = dims(); if (this.cam.zoomAt(w, h, sx, sy, f)) this.render(); },
+          panBy: (dx, dy) => { const [w, h] = dims(); this.cam.panBy(w, h, dx, dy); this.render(); },
+          reset: () => { this.cam.reset(); this.render(); },
+          // Shift-scroll moves a whole slice, like the rail's ‹ ›
+          stepTime: dir => {
+            const n = this.slices().length; if (!n) return;
+            this.stop(); this.ix = clamp(Math.round(this.ix) + dir, 0, n - 1);
+            TimeStore.set(Math.round(this.year()), 'pop'); this.render();
+          },
+          onGesture: () => { this._hover = null; hideTip(); },
+          state: () => ({ k: this.cam.k, lon: this.cam.lon, lat: this.cam.lat, ix: this.ix }),
+        }, { onHover: e => this.onMove(e) });
         cv.addEventListener('mouseleave', () => { this._hover = null; hideTip(); });
       }
       w.cv = true;
@@ -604,7 +725,7 @@ export const Pop = {
       return true;
     };
     const ok = seg('#popDetail', v => { this.step = +v; })
-      && seg('#popStyle', v => { this.style = v as any; });
+      && seg('#popStyle', v => { this.style = v === 'plate' ? 'plate' : 'heat'; });
     const names = $<HTMLInputElement>('#popNames');
     names?.addEventListener('change', () => { this.names = names.checked; this.render(); });
     this.paintPanel();
@@ -622,13 +743,27 @@ export const Pop = {
   },
 
   // Read-only probe: no repaint, so hovering a 15,000-cell field stays free.
-  onMove(e: MouseEvent) {
+  onMove(e: PointerEvent) {
     const r = this.cv.getBoundingClientRect();
     const { ox, oy, mw, mh } = this.proj;
     const kx = r.width / (this.cv.clientWidth || r.width);
     const mx = (e.clientX - r.left) / kx - ox, my = (e.clientY - r.top) / kx - oy;
     if (mx < 0 || my < 0 || mx > mw || my > mh) { this._hover = null; hideTip(); return; }
     this._hover = { lo: mx / mw * 360 - 180, la: 85 - my / mh * 145 };
+    const H = this._heat;
+    if (this.style === 'heat' && H) {
+      const x = clamp(Math.floor((this._hover.lo + 180) / (FINE * H.r)), 0, H.nx - 1);
+      const y = clamp(Math.floor((85 - this._hover.la) / (FINE * H.r)), 0, H.ny - 1);
+      const d = H.D[y * H.nx + x];
+      const rr = regionAt(this._hover.lo, this._hover.la);
+      if (!(d > 0) || rr < 0 || !POPS) { hideTip(); return; }
+      const per = d >= 100 ? Math.round(d).toLocaleString() : d >= 1 ? d.toFixed(1) : d.toFixed(2);
+      showTip(e.clientX, e.clientY,
+        `<div class="t">≈ ${per} people per km²</div>` +
+        `<div class="m">${fmtDeg(this._hover.la, 'NS')} ${fmtDeg(this._hover.lo, 'EW')} · ${POPS.regions[rr].name}</div>` +
+        `<div class="m">modelled, not measured</div>`);
+      return;
+    }
     const g = GRIDS[this.step];
     if (!g) return;
     const ix = clamp(Math.floor((this._hover.lo + 180) / g.step), 0, g.nx - 1);
@@ -648,6 +783,26 @@ export const Pop = {
   render() {
     if (!this.ensureDom()) return;
     if (this._wantYear != null && this.slices().length) this.syncToYear(this._wantYear);
+    // SMOOTH BETWEEN YEARS: a jump of a slice or more (the rail's ‹ ›, a click
+    // on the rail, another view moving the moment) eases over 380ms instead of
+    // cutting. Scrubbing and Play already move in small steps and are drawn as is.
+    if (this._shown < 0 || this.playing || reduceMotion() || Math.abs(this.ix - this._shown) < 0.3) {
+      if (this._tw) { cancelAnimationFrame(this._tw); this._tw = 0; }
+      this._shown = this.ix;
+    } else if (!this._tw) {
+      const from = this._shown, t0 = performance.now();
+      const tick = () => {
+        const t = Math.min(1, (performance.now() - t0) / 380), e = 1 - (1 - t) ** 3;
+        this._shown = from + (this.ix - from) * e;
+        this._tw = t < 1 ? requestAnimationFrame(tick) : 0;
+        if (t >= 1) this._shown = this.ix;
+        this.paint();
+      };
+      this._tw = requestAnimationFrame(tick);
+    }
+    this.paint();
+  },
+  paint() {
     // THE STAGE, NOT A BAND (audit D25): the canvas takes the whole stage
     // height and the plate is framed exactly as Borders frames it (frame.ts).
     // this.H (Lab's 1000:403 band) is only the fallback for a hidden view.
@@ -672,7 +827,7 @@ export const Pop = {
     // Siberia and the Sahara at the wrong shape, which is precisely what this view is
     // read for — and is framed by the one rule every map mode shares (frame.ts):
     // covering the stage, or on a portrait phone fitting the land.
-    const { mw, mh, ox, oy } = plateFrame(cw, H);
+    const { mw, mh, ox, oy } = this.cam.frame(cw, H);
     this.proj = { ox, oy, mw, mh };
 
     // land silhouette (present-day coastline; coastlines are the one thing that barely moves)
@@ -689,16 +844,20 @@ export const Pop = {
     // documents at buildPaths(); GEO's arrays are built once and never replaced, so
     // identity is the honest key.
     const geo = GEO[1994] || [];
-    if (!this._path || this._pw !== mw || this._ph !== mh || this._pg !== geo) {
+    // In DEGREES (x = lon + 180, y = 85 − lat) and drawn under a scale, so a
+    // zoom or a pan never rebuilds it.
+    if (!this._path || this._pg !== geo) {
       const p = new Path2D();
-      const px = (lo: number) => (lo + 180) / 360 * mw, py = (la: number) => (85 - la) / 145 * mh;
+      const px = (lo: number) => lo + 180, py = (la: number) => 85 - la;
       for (const f of geo) for (const r of f.rings) {
         p.moveTo(px(r[0]), py(r[1]));
         for (let i = 2; i < r.length; i += 2) p.lineTo(px(r[i]), py(r[i + 1]));
         p.closePath();
       }
-      this._path = p; this._pw = mw; this._ph = mh; this._pg = geo;
+      this._path = p; this._pg = geo;
     }
+    const DX = mw / 360, DY = mh / 145;
+    const inDegrees = (f: () => void) => { ctx.save(); ctx.scale(DX, DY); f(); ctx.restore(); };
     ctx.save();
     ctx.translate(ox, oy);
     ctx.beginPath(); ctx.rect(0, 0, mw, mh); ctx.clip();
@@ -708,17 +867,21 @@ export const Pop = {
     for (let la = -60; la <= 85; la += 30) { const y = (85 - la) / 145 * mh; ctx.moveTo(0, y); ctx.lineTo(mw, y); }
     ctx.stroke(); ctx.globalAlpha = 1;
     ctx.fillStyle = `rgb(${land[0]},${land[1]},${land[2]})`;
-    ctx.fill(this._path!);
-    ctx.strokeStyle = T.stroke; ctx.globalAlpha = .55; ctx.lineWidth = .7; ctx.stroke(this._path!);
-    ctx.globalAlpha = 1;
+    inDegrees(() => ctx.fill(this._path!));
+    const coast = () => inDegrees(() => {
+      ctx.strokeStyle = T.stroke; ctx.globalAlpha = .55; ctx.lineWidth = .7 / DX; ctx.stroke(this._path!);
+      ctx.globalAlpha = 1;
+    });
+    if (this.style !== 'heat') coast();
 
     const g = buildGrid(this.step);
-    const yr = this.year();
+    const IX = this._shown >= 0 ? this._shown : this.ix;
+    const yr = this.yearAt(IX);
     if (!g) { ctx.restore(); return; }
 
     // ---- the field: regional totals (data) x within-region shape (model)
-    const i0 = clamp(Math.floor(this.ix), 0, S.length - 1), i1 = clamp(i0 + 1, 0, S.length - 1);
-    const fr = this.ix - i0;
+    const i0 = clamp(Math.floor(IX), 0, S.length - 1), i1 = clamp(i0 + 1, 0, S.length - 1);
+    const fr = IX - i0;
     const m = modernity(yr), a = agrarian(yr);
     let total = 0;
     POPS.regions.forEach((rg: any, k: number) => {
@@ -740,24 +903,51 @@ export const Pop = {
     const LO = Math.log10(1000 * sc), SPAN = 4.5;
     const cellW = step / 360 * mw, cellH = step / 145 * mh;
 
-    if (this.style === 'field') {
-      if (!this._off) this._off = document.createElement('canvas');
-      const off = this._off; off.width = nx; off.height = g.ny;
-      const octx = off.getContext('2d')!;
-      const img = octx.createImageData(nx, g.ny);
-      const px = img.data;
-      for (let k = 0; k < cells.length; k++) {
-        const t = clamp((Math.log10(Math.max(dens[k] * 1e6, 1)) - LO) / SPAN, 0, 1);
-        const c = mix(lowC, hiC, t), o = (0.14 + 0.86 * t) * 255;
-        const j = cells[k] * 4;
-        px[j] = c[0]; px[j + 1] = c[1]; px[j + 2] = c[2]; px[j + 3] = o;
+    const lut = heatLut(land, lowC, hiC);
+    if (this.style === 'heat') {
+      const r = this.step >= 2 ? 2 : 1;                 // the reduced lattice: 1° unless Fine
+      const sig = (this.step * 0.6) / (FINE * r);       // smoothing radius follows Detail
+      const key = `${IX.toFixed(3)}|${r}|${sig.toFixed(2)}|${LUT_SIG}`;
+      let hit = HEAT_CACHE.get(key);
+      const F = FIELD, hg = heatGrid(r);
+      if (!hit && F && hg) {
+        const n = hg.nx * hg.ny, w = gaussW(sig);
+        if (!HP || HP.length < n) { HP = new Float32Array(208800); HPB = new Float32Array(208800); HTMP = new Float32Array(208800); }
+        const P = HP.subarray(0, n), PB = HPB!.subarray(0, n), TMP = HTMP!.subarray(0, n);
+        P.fill(0);
+        for (let q = 0; q < hg.fl.length; q++) {
+          const i = hg.fl[q];
+          P[hg.fh[q]] += (F.B[i] + a * (F.K0[i] * (1 - m) + F.K1[i] * m)) * INV[F.reg[i]];
+        }
+        blur(P, PB, TMP, hg.nx, hg.ny, w);
+        const ak = `${r}|${sig.toFixed(2)}`;
+        let AB = AREA_BLUR[ak];
+        if (!AB) { AB = AREA_BLUR[ak] = new Float32Array(n); blur(hg.area, AB, new Float32Array(n), hg.nx, hg.ny, w); }
+        const cvh = document.createElement('canvas'); cvh.width = hg.nx; cvh.height = hg.ny;
+        const hx = cvh.getContext('2d')!;
+        const img = hx.createImageData(hg.nx, hg.ny), px = img.data;
+        const D = new Float32Array(n);
+        const amin = (KM_DEG * FINE * r) ** 2 * 0.004;
+        for (let h = 0; h < n; h++) {
+          const A = AB[h]; if (A < amin) continue;
+          const d = D[h] = PB[h] / A * 1e6;              // people per km² of land
+          const li = ((heatT(d) * 255) | 0) * 3, j = h * 4;
+          px[j] = lut[li]; px[j + 1] = lut[li + 1]; px[j + 2] = lut[li + 2]; px[j + 3] = 255;
+        }
+        hx.putImageData(img, 0, 0);
+        hit = { cv: cvh, D, r, nx: hg.nx, ny: hg.ny };
+        HEAT_CACHE.set(key, hit);
+        while (HEAT_CACHE.size > 10) HEAT_CACHE.delete(HEAT_CACHE.keys().next().value as string);
       }
-      octx.putImageData(img, 0, 0);
-      ctx.save();
-      ctx.clip(this._path!);
-      ctx.imageSmoothingEnabled = true; (ctx as any).imageSmoothingQuality = 'high';
-      ctx.drawImage(off, 0, 0, nx * cellW, g.ny * cellH);
-      ctx.restore();
+      if (hit) {
+        this._heat = hit;
+        inDegrees(() => {
+          ctx.clip(this._path!);                         // land-masked: nothing reaches the sea
+          ctx.imageSmoothingEnabled = true; (ctx as any).imageSmoothingQuality = 'high';
+          ctx.drawImage(hit!.cv, 0, 0, hit!.nx * FINE * hit!.r, hit!.ny * FINE * hit!.r);
+        });
+      }
+      coast();
     } else {
       // bucketed so we set fillStyle 32 times, not 15,000 times
       for (let b = 0; b < NB; b++) { if (!bucketIdx[b]) bucketIdx[b] = new Int32Array(0); bucketLen[b] = 0; }
@@ -862,7 +1052,8 @@ export const Pop = {
     }
 
     ctx.restore();   // out of the map's translate + clip, back into canvas space
-    this.legend(ctx, Math.min(ox + mw, cw), Math.min(oy + mh, H), T, lowC, hiC, sc);
+    if (this.style === 'heat') this.legendHeat(ctx, Math.min(ox + mw, cw), Math.min(oy + mh, H), T, lut);
+    else this.legend(ctx, Math.min(ox + mw, cw), Math.min(oy + mh, H), T, lowC, hiC, sc);
 
     // ---- rail / readout / caption
     const yEl = this.el('#popYear', '#cartoYear'); if (yEl) yEl.textContent = fmtYear(yr);
@@ -914,12 +1105,34 @@ export const Pop = {
     }
   },
 
+  /** The heat's key: the ramp itself, on the log scale it is drawn with. It
+   *  says "modelled" because the shape inside each region is. */
+  legendHeat(ctx: CanvasRenderingContext2D, cw: number, H: number, T: Tokens, lut: Uint8ClampedArray) {
+    const w = 196, h = 52, x = cw - w - LEGEND_R, y = H - h - 12;
+    ctx.fillStyle = T.panel; ctx.globalAlpha = .93; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1;
+    ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.strokeRect(x + .5, y + .5, w - 1, h - 1);
+    ctx.fillStyle = T.ink2; ctx.font = fontUI(12, 600); ctx.textAlign = 'left';
+    ctx.fillText('People per km² · modelled', x + 11, y + 16);
+    const bx = x + 11, bw = w - 22, by = y + 23, bh = 9;
+    for (let i = 0; i < bw; i++) {
+      const li = ((i / (bw - 1) * 255) | 0) * 3;
+      ctx.fillStyle = `rgb(${lut[li]},${lut[li + 1]},${lut[li + 2]})`;
+      ctx.fillRect(bx + i, by, 1, bh);
+    }
+    ctx.strokeStyle = T.line; ctx.strokeRect(bx - .5, by - .5, bw + 1, bh + 1);
+    ctx.fillStyle = T.ink3; ctx.font = fontUI(12);
+    const at = (d: number) => bx + heatT(d) * bw;
+    ctx.fillText('0.02', bx, y + 45);
+    ctx.textAlign = 'center'; ctx.fillText('1', at(1), y + 45);
+    ctx.textAlign = 'right'; ctx.fillText('1,000+', bx + bw, y + 45);
+    ctx.textAlign = 'left';
+  },
   // anchored to the bottom-right corner of the map plate, which is not the canvas corner
   legend(ctx: CanvasRenderingContext2D, cw: number, H: number, T: Tokens, lowC: RGB, hiC: RGB, sc: number) {
     // SENTENCE CASE, ON THE TYPE SCALE (audit D14, 10. 12. 2026): the header
     // was "PEOPLE PER 2° CELL" in 9px caps. One sans, 12px, like every meta line.
     const n = 7, sw = 17, sh = 9, w = n * sw + 22, h = 50;
-    const x = cw - w - 12, y = H - h - 12;
+    const x = cw - w - LEGEND_R, y = H - h - 12;
     ctx.fillStyle = T.panel; ctx.globalAlpha = .93; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1;
     ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.strokeRect(x + .5, y + .5, w - 1, h - 1);
     ctx.fillStyle = T.ink2; ctx.font = fontUI(12, 600);

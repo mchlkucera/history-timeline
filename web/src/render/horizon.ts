@@ -5,7 +5,8 @@ import {
   $, EVENTS, GEO, YEARS, catColor, fitCanvas, fmtYear, fontUI, repaintOnFonts,
   TimeStore, tokens,
 } from './shared';
-import { plateFrame, stageHeight } from './frame';
+import { stageHeight } from './frame';
+import { bindMapNav, PlateCam } from './mapnav';
 import '../styles/horizon.css';
 
 /** The two states a news row can be in: heard here already (a tick), or
@@ -93,7 +94,8 @@ export const Horizon = {
     const { cw, ctx } = d; const T = tokens(); const H = d.ch;
     const c = this.city || this.CITIES[0];
     ctx.fillStyle = T.sea; ctx.fillRect(0, 0, cw, H);
-    const { mw: MW, mh: MH, ox, oy } = plateFrame(cw, H);
+    // the shared plate camera (mapnav.ts): zoom and pan like every Map mode
+    const { mw: MW, mh: MH, ox, oy } = this.cam.frame(cw, H);
     const px = (lon: number) => ox + (lon + 180) / 360 * MW, py = (lat: number) => oy + (85 - lat) / 145 * MH;
     const snap = this.nearestYear(this.year);
     // ONE LAND, NOT A STACK OF FILMS (audit D25: "a grey wedge over northern
@@ -171,8 +173,19 @@ export const Horizon = {
       `Each spoke is one event reporting back to you. A bold spoke is still on the road — it had already happened, ` +
       `but word had not arrived; those carry an arrow in the panel. The faded spokes, ticked there, had been heard here already.`;
   },
+  /** Zoom and pan, the same camera Borders and Habitation move (mapnav.ts). */
+  cam: new PlateCam('horizon'),
   init() {
     this.cv = $<HTMLCanvasElement>('#hzCanvas')!;
+    const cv = this.cv, dims = () => [cv.clientWidth, cv.clientHeight] as const;
+    bindMapNav(cv, {
+      zoomAt: (sx, sy, f) => { const [w, h] = dims(); if (this.cam.zoomAt(w, h, sx, sy, f)) this.render(); },
+      panBy: (dx, dy) => { const [w, h] = dims(); this.cam.panBy(w, h, dx, dy); this.render(); },
+      reset: () => { this.cam.reset(); this.render(); },
+      // Shift-scroll moves the standpoint's year, a year a step — the rail's ‹ › unit
+      stepTime: dir => { this.setYear(this.year + dir); },
+      state: () => ({ k: this.cam.k, lon: this.cam.lon, lat: this.cam.lat, year: this.year }),
+    });
     const sel = $<HTMLSelectElement>('#hzCity')!;
     this.CITIES.forEach((c, i) => { const o = document.createElement('option'); o.value = String(i); o.textContent = c[0]; sel.appendChild(o); });
     this.city = this.CITIES[0];
