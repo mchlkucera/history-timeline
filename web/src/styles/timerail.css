@@ -54,3 +54,15 @@
   #timerail > .tl-timerail__year { padding: 0 var(--tl-space-3) 0 var(--tl-space-2); }
   #timerail > .tl-timerail__year .tl-year { font-size: var(--tl-text-base); }
 }
+
+/* ── THE ENGRAVING: ticks from the shared generator, drawn per window ──────── */
+#timerail .tl-scale__marks { position: absolute; inset: 0; pointer-events: none; }
+#timerail .tl-scale__tick {
+  position: absolute;
+  bottom: var(--tl-scale-base, 16px);
+  width: 1px;
+  height: 12px;
+  background: var(--tl-tick-major);
+}
+#timerail .tl-scale__tick[data-minor] { height: 6px; background: var(--tl-tick); }
+#timerail .tl-scale__marks .tl-scale__label { transform: translateX(-50%); }

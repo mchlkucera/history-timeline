@@ -45,15 +45,10 @@ import { searchCorpus, searchLayers, queryMatch, setSearchAliases, yearOf, type 
 import { Layers, layerDef, lanesOf, pickLane, planReveal, reveal, type RevealPlan } from '@/render/layers';
 import { kidsOf } from '@/render/pocket';
 import { describe, perspectiveSpan, setPolityAliases, type Subject } from '@/render/subject';
-import { railPos, railYear } from './rail';
-import { bindReadingTooltip } from '@/render/timerail';
+import { bindReadingTooltip, Rail, railDragBegin, railDragEnd, railDragMove, railFollow, railPaint, railPos, railYear } from '@/render/timerail';
 import { ViewNotes, VIEW_NOTES, Welcome, type WelcomeState } from './Onboarding';
 import { AnchoredMenu } from './TopMenu';
 
-// The extent the engraved scale actually covers (rail.ts's first and last stop).
-// A subject that runs past either end is drawn with an OPEN edge there rather
-// than a cap, because railPos clamps and a cap would claim a date it does not have.
-const RAIL_FLOOR = -3000, RAIL_CEIL = 2060;
 /** ONE SCALE ON EVERY VIEW (timerail.ts). The map's deep-time stub — eras,
  *  1 Ga, 250 Ma, 66 Ma squeezed into the left quarter — is gone: Deep time is
  *  the globe's own scale, and a map year before 3000 BCE pins the needle to
@@ -1733,37 +1728,10 @@ export default function Lab() {
      and, on the timeline, is the window's centre. */
   const heldCursor = useRef<number | null>(null);
 
-  /* RAIL LABELS NEVER TOUCH (audit 10 Dec, N4). The labels sit at fixed years,
-     so at 820 "3000 BCE 1000 BCE" and "1800 1900 2000" ran into each other.
-     Measured, not guessed: the edges win, then the major years, then the
-     minor and deep ones, and a label is drawn only with ≥ 12px clear of every
-     label already drawn. Re-run on any resize of the scale, on a view switch
-     (each view has its own set) and once the fonts settle. */
-  useEffect(() => {
-    const scale = document.getElementById('railScale');
-    if (!scale) return;
-    const GAP = 12;
-    const thin = () => {
-      const labs = [...scale.querySelectorAll<HTMLElement>('.tl-scale__label')];
-      labs.forEach(l => { delete l.dataset.thin; });
-      const cands = labs
-        .filter(l => l.offsetWidth > 0 && getComputedStyle(l).visibility !== 'hidden')
-        .map(l => ({ l, r: l.getBoundingClientRect(), p: l.dataset.edge !== undefined ? 0 : l.dataset.minor !== undefined || l.dataset.deeplab !== undefined ? 2 : 1 }))
-        .sort((a, b) => a.p - b.p);
-      const kept: DOMRect[] = [];
-      for (const c of cands) {
-        if (kept.some(k => c.r.left < k.right + GAP && k.left < c.r.right + GAP)) c.l.dataset.thin = '';
-        else kept.push(c.r);
-      }
-    };
-    let raf = 0;
-    const later = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(thin); };
-    const ro = new ResizeObserver(later);
-    ro.observe(scale);
-    later();
-    (document as Document & { fonts?: FontFaceSet }).fonts?.ready.then(later).catch(() => { });
-    return () => { ro.disconnect(); cancelAnimationFrame(raf); };
-  }, [view]);
+  /* RAIL LABELS NEVER TOUCH: the bar's labels come from shared.ts timeTicks,
+     which culls by measured label width before anything is drawn (timerail.ts
+     railPaint), so the old after-the-fact thinning pass is gone with the fixed
+     labels it thinned. */
 
   const syncRail = useCallback(() => {
     const app = document.getElementById('app');
@@ -1783,6 +1751,23 @@ export default function Lab() {
     const index = document.getElementById('railIndex');
     const line = document.getElementById('indexLine');
     const generic = document.getElementById('railRange') as HTMLInputElement | null;
+
+    /* THE BAR'S WINDOW (timerail.ts). One window for every view: follow what
+       this view means — the board's band, or the one year — then engrave the
+       ticks. Everything below places itself with railPos, i.e. in that window. */
+    if (mode !== 'off') {
+      if (mode === 'legend') railFollow(-3000, 1994);
+      else if (mode === 'live') railFollow(...(() => {
+        const y = v === 'map' ? TimeStore.year : v === 'pop' ? Pop.year() : Horizon.year;
+        return [y, y] as [number, number];
+      })());
+      else {
+        const s0: any = v === 'flow' ? Flow : v === 'braid' ? Braids.religion
+          : v === 'ideology' ? Braids.ideology : v === 'conn' ? Conn : TL;
+        railFollow(Number(s0.d0), Number(s0.d1));
+      }
+      railPaint(scale);
+    }
 
     /* THE SELECTED THING'S SPAN. Runs before every mode branch below, because
        it is true in all of them: the map has no time axis of its own and the
@@ -1804,7 +1789,7 @@ export default function Lab() {
         // nothing at all — the same floor #railSpan uses.
         selEl.style.width = Math.max(0.5, b0 - a0) + '%';
         selEl.style.setProperty('--tl-sel-hue', dotVar(sub.cat));
-        selEl.dataset.open = (Math.min(sub.start, sub.end) < RAIL_FLOOR ? 'l' : '') + (Math.max(sub.start, sub.end) > RAIL_CEIL ? 'r' : '');
+        selEl.dataset.open = (Math.min(sub.start, sub.end) < Rail.a ? 'l' : '') + (Math.max(sub.start, sub.end) > Rail.b ? 'r' : '');
       }
     }
 
@@ -1917,6 +1902,9 @@ export default function Lab() {
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     return () => { removeEventListener('resize', onResize); mq.removeEventListener('change', rerenderAll); mo.disconnect(); };
   }, [ready, syncRail]);
+
+  // the bar's own easing and edge-scroll repaint through the same function
+  useEffect(() => { Rail.onChange = syncRail; return () => { Rail.onChange = null; }; }, [syncRail]);
 
   // THE READING, MOVED INTO THE READOUT'S TOOLTIP (timerail.ts). The right
   // cell of the bar is gone; its one line is the hover text of the year.
@@ -4720,25 +4708,22 @@ export default function Lab() {
               range inputs stacked on top of it — see scrubTo() above. They keep
               the keyboard; app.css takes their pointer events away. */}
           <div className="tl-scale" id="railScale" data-inert={String(meta.rail === 'legend')}
-            onPointerDown={onRailDown} onPointerMove={onRailMove}
-            onPointerUp={onRailUp} onPointerCancel={onRailUp}>
+            onPointerDown={e => {
+              onRailDown(e);
+              if (railDrag.current.down) railDragBegin(e.currentTarget, e.clientX, y => scrubTo(y, true));
+            }}
+            onPointerMove={e => { railDragMove(e.clientX); onRailMove(e); }}
+            onPointerUp={e => { onRailUp(e); railDragEnd(); }}
+            onPointerCancel={e => { onRailUp(e); railDragEnd(); }}>
             {/* The era bands are gone. They shaded the scale at a FIXED
                 32/58/78% of its width regardless of what years those positions
                 actually held, so the stripes claimed era boundaries they had no
                 knowledge of — decoration wearing the costume of data. The ticks
                 and the labels below carry the structure, and they are true. */}
-            <span className="tl-scale__label tl-scale__label--start" data-edge>{fmtYear(-3000, 'axis')}</span>
-            {([[-1000, true], [1, false], [500, true], [1000, true],
-            [1500, true], [1800, false], [1900, true]] as [number, boolean][])
-              .map(([y, minor]) => [y, fmtYear(y, 'axis'), minor] as [number, string, boolean])
-              .map(([y, lab, minor]) => (
-                <span key={lab} className="tl-scale__label" style={{ left: railPos(y) + '%' }}
-                  {...(minor ? { 'data-minor': true } : {})}>{lab}</span>
-              ))}
-            <span className="tl-scale__label tl-scale__label--end" data-edge>{fmtYear(2000, 'axis')}</span>
-
-            <div className="tl-scale__ticks" aria-hidden="true" />
-            <div className="tl-scale__ticks tl-scale__ticks--major" aria-hidden="true" />
+            {/* A WINDOW, NOT ALL OF HISTORY: the ticks and labels are drawn by
+                timerail.ts railPaint() from the shared tick generator, into
+                this one layer, for whatever window the bar is showing. */}
+            <div className="tl-scale__marks" id="railMarks" aria-hidden="true" />
 
             {/* TWO BRACKETS, TWO DIFFERENT FACTS, AND THEY MUST NOT BE THE SAME
                 INK. #railSpan is the WINDOW — how much of time the canvas is
