@@ -253,12 +253,41 @@
    top, its height the header plus the pocket, so the stroke runs exactly as far
    as the thing it names ("its coloured stroke runs far below its text" was the
    complaint). The first line sits level with the header's title: "27 BCE – 395
-   · empire" in the sans at 12, then the one-line about. Not interactive. */
+   · empire" in the sans at 12, then the one-line about. Not interactive.
+   ROUND 3 (11. 12. 2026): "the heading on left should also say mozart and show
+   minimal information, also a button to collapse him. i should be able to click
+   the left detail to open the mozart window". The name (13/600) level with the
+   header's title, the quiet years and kind under it (12, ink-3), no summary; a
+   collapse glyph right of the name; the whole detail opens the card, with the
+   row's hover fill. */
 .tl-lpocket {
   position: absolute; left: 0; right: 0; z-index: 1;
-  padding: 0 var(--tl-space-3) 0 calc(var(--tl-space-2) + 7px + var(--tl-space-3));
-  overflow: hidden; pointer-events: none;
+  padding: 0 var(--tl-space-1) 0 calc(var(--tl-space-2) + 7px + var(--tl-space-3));
+  overflow: hidden; cursor: pointer;
+  border-radius: var(--tl-radius-control, 6px);
 }
+.tl-lpocket:hover { background: var(--tl-hover); }
+.tl-lpocket__hd { display: flex; align-items: flex-start; gap: 2px; }
+.tl-lpocket__open {
+  appearance: none; margin: 0; padding: 0; border: 0; background: none; color: inherit;
+  flex: 1 1 auto; min-width: 0; text-align: left; cursor: pointer;
+  display: flex; flex-direction: column;
+}
+.tl-lpocket__open:focus-visible, .tl-lpocket__x:focus-visible {
+  outline: 2px solid var(--tl-focus-ring); outline-offset: 1px; border-radius: 4px;
+}
+.tl-lpocket__n {
+  display: block; height: var(--hh, 20px); line-height: var(--hh, 20px);
+  font-size: 13px; font-weight: 600; font-family: var(--tl-font-ui); color: var(--tl-ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tl-lpocket__x {
+  appearance: none; margin: 0; padding: 0; border: 0; background: none;
+  flex: none; display: grid; place-items: center;
+  width: 24px; height: max(24px, var(--hh, 20px)); border-radius: 4px;
+  color: var(--tl-ink-3); cursor: pointer;
+}
+.tl-lpocket__x:hover { color: var(--tl-ink); background: var(--tl-hover); }
 .tl-lpocket::before {
   content: ""; position: absolute; left: calc(var(--tl-space-2) + 2.5px); top: 0; bottom: 0;
   width: 2px; border-radius: 1px; background: var(--c, var(--tl-ink-3)); opacity: .8;
@@ -266,13 +295,9 @@
 .tl-lpocket--in { padding-left: calc(18px + 7px + var(--tl-space-3)); }
 .tl-lpocket--in::before { left: calc(18px + 2.5px); }
 .tl-lpocket__k {
-  display: flex; align-items: center; height: var(--hh, 20px);
-  font: 500 12px/1.35 var(--tl-font-ui); font-variant-numeric: tabular-nums; color: var(--tl-ink);
+  display: block; margin-top: 1px;
+  font: 400 12px/1.35 var(--tl-font-ui); font-variant-numeric: tabular-nums; color: var(--tl-ink-3);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.tl-lpocket__t {
-  margin-top: 4px; font: 400 12px/1.35 var(--tl-font-ui); color: var(--tl-ink-2);
-  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
 
 /* ── §6 · THE CARD'S "INSIDE" ROW (inside.ts) — the expansion, in the window.
