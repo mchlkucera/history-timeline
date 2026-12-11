@@ -3025,9 +3025,15 @@ export default function Lab() {
       const sub = describe(h.id);
       return { k: 'c', h, p, to: sub ? (landingFor(view, sub, p)?.view ?? null) : null };
     });
-    const lRows: SRow[] = layers.map(l => ({ k: 'l', l }));
+    /* A PLACE'S STORY LEADS. "czechia" asks about a country, and the answer is
+       its history lane (Great Moravia … today), not the 1993 Czech Republic bar,
+       which stays one row down under "Also". A national-history lane is a
+       region-kind lane of its own subject (layers.ts LANE_KIND: CZ). */
+    const story = layers.find(l => { const d = layerDef(l.id); return !!d && d.kind === 'region' && d.facet === 'all' && d.subject !== 'CO'; });
+    const lRows: SRow[] = layers.filter(l => l !== story).map(l => ({ k: 'l', l }));
     const vRows: SRow[] = views.map(v => ({ k: 'v', v }));
-    const body: SRow[] = laneFirst ? [...lRows, ...cRows] : [...cRows, ...lRows];
+    const body: SRow[] = story ? [{ k: 'l', l: story, story: true }, ...cRows, ...lRows]
+      : laneFirst ? [...lRows, ...cRows] : [...cRows, ...lRows];
     return {
       rows: navFirst ? [...vRows, ...body] : [...body, ...vRows],
       total: total - hits.length,
