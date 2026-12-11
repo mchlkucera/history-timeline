@@ -489,7 +489,9 @@ function buildGrid(step: number): Grid | null {
 //      dark-to-light on the dark one. t = 0 IS the land colour.
 // Cached per (year, detail, theme); the land-area blur per (detail).
 const KM_DEG = 111.32;                                  // km per degree at the equator
-const HEAT_LO = Math.log10(0.02), HEAT_HI = Math.log10(1000);   // people per km², the ramp's ends
+// The low end sits at 0.2/km², not 0.02: from 0.02 most of the inhabited land
+// fell in the mid browns and Siberia read as busy as the Deccan's edge.
+const HEAT_LO = Math.log10(0.2), HEAT_HI = Math.log10(1000);   // people per km², the ramp's ends
 interface HeatGrid { r: number; nx: number; ny: number; fl: Int32Array; fh: Int32Array; area: Float32Array }
 const HEATG: Record<number, HeatGrid> = {};
 function heatGrid(r: number): HeatGrid | null {
@@ -1122,8 +1124,8 @@ export const Pop = {
     ctx.strokeStyle = T.line; ctx.strokeRect(bx - .5, by - .5, bw + 1, bh + 1);
     ctx.fillStyle = T.ink3; ctx.font = fontUI(12);
     const at = (d: number) => bx + heatT(d) * bw;
-    ctx.fillText('0.02', bx, y + 45);
-    ctx.textAlign = 'center'; ctx.fillText('1', at(1), y + 45);
+    ctx.fillText('0.2', bx, y + 45);
+    ctx.textAlign = 'center'; ctx.fillText('10', at(10), y + 45);
     ctx.textAlign = 'right'; ctx.fillText('1,000+', bx + bw, y + 45);
     ctx.textAlign = 'left';
   },
