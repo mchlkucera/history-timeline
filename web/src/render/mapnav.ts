@@ -23,7 +23,7 @@
    each one adopts it on arrival. Deep time is a globe: the nearest equivalent
    of a pan is a turn, of a zoom is a dolly, and its place is its own.
    ============================================================================= */
-import { bindPinch, slopFor, armSafariGestureGuard, refuseSafariGestures, type PointerSet } from './gesture';
+import { bindPinch, slopFor, armSafariGestureGuard, refuseSafariGestures, type Pinch2, type PointerSet } from './gesture';
 import { PLATE_W, PLATE_H, plateScale } from './frame';
 import '../styles/mapnav.css';
 
@@ -33,6 +33,10 @@ export interface NavTarget {
   zoomAt(sx: number, sy: number, f: number): void;
   /** Move the picture with the hand: dx, dy in canvas px. On a globe, a turn. */
   panBy(dx: number, dy: number): void;
+  /** One pinch frame: zoomAt(sx, sy, f) then panBy(dx, dy), PAINTED ONCE. Optional —
+   *  without it the two are called in turn, which on a mode that paints in each is two
+   *  paints for one frame. */
+  pinchAt?(sx: number, sy: number, f: number, dx: number, dy: number): void;
   /** Put the framing back to the mode's home. */
   reset(): void;
   /** Shift-scroll / a sideways swipe moves through time by one step. Returns
@@ -129,14 +133,33 @@ export function bindMapNav(cv: HTMLCanvasElement, t: NavTarget, o: NavOpts = {})
   };
 
   // two fingers: zoom about the midpoint and carry the sheet with it — the hand holds the map
+  /* ONE PAINT PER FRAME (timeline.ts TL.schedule is the same idea). Each finger is its own
+     pointermove, so a pinch handed over two samples a frame and each one painted — zoom
+     and carry, so up to four paints for one frame on a phone. The samples are now kept
+     and applied once on the next animation frame, from where the fingers were when the
+     frame began (`a`) to where they are now (`b`). That is the same move: a zoom about a
+     point and a carry compose into a zoom about the first point by the product of the
+     ratios and a carry by the sum, so the ground under the hand ends under the hand
+     exactly as before (only the k and pan clamps can round it differently). Input is
+     dispatched before rAF callbacks, so it lands in the frame the fingers moved in. Lift
+     a finger and anything pending is applied at once. */
+  let pin: { a: Pinch2; b: Pinch2 } | null = null, pinRaf = 0;
+  const flushPinch = () => {
+    if (pinRaf) { cancelAnimationFrame(pinRaf); pinRaf = 0; }
+    const q = pin; pin = null;
+    if (!q) return;
+    const [sx, sy] = local(q.a.cx, q.a.cy);
+    const f = q.b.d / Math.max(1, q.a.d), dx = q.b.cx - q.a.cx, dy = q.b.cy - q.a.cy;
+    if (t.pinchAt) t.pinchAt(sx, sy, f, dx, dy);
+    else { t.zoomAt(sx, sy, f); t.panBy(dx, dy); }
+  };
   const P = bindPinch(cv, {
     onStart: () => { drag = null; halt(); t.onGesture?.(); },
     onPinch: (now, prev) => {
-      const [sx, sy] = local(prev.cx, prev.cy);
-      t.zoomAt(sx, sy, now.d / Math.max(1, prev.d));
-      t.panBy(now.cx - prev.cx, now.cy - prev.cy);
+      if (pin) pin.b = now; else pin = { a: prev, b: now };
+      if (!pinRaf) pinRaf = requestAnimationFrame(() => { pinRaf = 0; flushPinch(); });
     },
-    onEnd: () => t.onGestureEnd?.(),
+    onEnd: () => { flushPinch(); t.onGestureEnd?.(); },
     onRebase: p => startDrag(p),
   });
 

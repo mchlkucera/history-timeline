@@ -3,8 +3,8 @@
 // Ported from prototypes/partB.html. Ribbons() is shared with ⑥a braid.ts, exactly as in
 // the original. Only change: `cv` is resolved in init().
 import {
-  $, POLITIES, SelStore, clamp, fitCanvas, fmtRange, fmtYear, fontUI, hideTip, mix, reduceMotion, repaintOnFonts,
-  showTip, TimeStore, contrast, tokens, yearPill, type Tokens,
+  $, POLITIES, SelStore, clamp, clearTextCache, fitCanvas, fmtRange, fmtYear, fontUI, hideTip, mix, reduceMotion,
+  repaintOnFonts, showTip, textW, TimeStore, contrast, tokens, yearPill, type Tokens,
 } from './shared';
 import { SelCard } from './selcard';
 import { REGION_NAME } from './layers';
@@ -49,8 +49,7 @@ function wAt(p: any, y: number): number {
    isolating Africa would draw the continent as a 5%-tall sliver of empty plate. */
 const REF_CACHE = new Map<string, number>();
 
-export function refMaxTotal(items: any[]): number {
-  const sig = itemsSig(items);
+export function refMaxTotal(items: any[], sig = itemsSig(items)): number {
   const hit = REF_CACHE.get(sig); if (hit !== undefined) return hit;
   const ys = new Set<number>();
   for (const p of items) {
@@ -98,9 +97,16 @@ const itemsSig = (items: any[]) => {
   return sig;
 };
 
-// Lineage-ordered stacked ribbons: children sit next to their parent, so a split
-// renders as a fork. Thickness = weight. This is the Histomap mechanic.
-export function flowLayout(items: any[], W: number, H: number, d0: number, d1: number, mode: string) {
+/* THE STACK'S ORDER DOES NOT MOVE WITH THE WINDOW. Who sits next to whom is a function
+   of the item set alone (lineage, region, start), so a pan or a pinch, which only moves
+   d0 and d1, gets the same answer every frame. It is kept per items ARRAY and its length
+   (POLITIES only ever grows by push), so a caller that hands the same list again (Flow
+   keeps its filtered list while the region chips stand) skips the sorts, and one that
+   builds a fresh list each time (Connections) simply computes it as before. */
+const ORDER_CACHE = new WeakMap<any[], { n: number; sig: string; set: Map<string, any>; kids: Map<string, string[]>; pars: Map<string, string[]>; order: Map<string, number>; ord: any[] }>();
+function lineageOrder(items: any[]) {
+  const hit = ORDER_CACHE.get(items);
+  if (hit && hit.n === items.length) return hit;
   const set = new Map(items.map(i => [i.id, i]));
   const kids = new Map<string, string[]>(), pars = new Map<string, string[]>();
   for (const it of items) { kids.set(it.id, []); pars.set(it.id, []); }
@@ -166,8 +172,18 @@ export function flowLayout(items: any[], W: number, H: number, d0: number, d1: n
   // would drop a European polity underneath Asia and undo the reading above.
   items.slice().sort((a, b) => rank(a) - rank(b) || a.start - b.start).forEach(i => visit(i.id));
   const ord = [...items].sort((a, b) => order.get(a.id)! - order.get(b.id)!);
-  const REF = mode === 'norm' ? 0 : refMaxTotal(items);
-  const KNEE = mode === 'norm' ? 0 : Math.min(REF, refKnee(items, itemsSig(items)));
+  const r = { n: items.length, sig: '', set, kids, pars, order, ord };
+  ORDER_CACHE.set(items, r);
+  return r;
+}
+
+// Lineage-ordered stacked ribbons: children sit next to their parent, so a split
+// renders as a fork. Thickness = weight. This is the Histomap mechanic.
+export function flowLayout(items: any[], W: number, H: number, d0: number, d1: number, mode: string) {
+  const lo = lineageOrder(items), { set, kids, pars, order, ord } = lo;
+  if (mode !== 'norm' && !lo.sig) lo.sig = itemsSig(items);
+  const REF = mode === 'norm' ? 0 : refMaxTotal(items, lo.sig);
+  const KNEE = mode === 'norm' ? 0 : Math.min(REF, refKnee(items, lo.sig));
   const TOPD = KNEE > 0 ? Math.min(REF, KNEE * 1.15) : REF;      // the displayed peak
   /** a column's total as drawn: itself up to the knee, compressed above it */
   const shown = (t: number) => (t <= KNEE || REF <= KNEE ? t : KNEE + (t - KNEE) * (TOPD - KNEE) / (REF - KNEE));
@@ -176,11 +192,16 @@ export function flowLayout(items: any[], W: number, H: number, d0: number, d1: n
      last whole step happened to reach. N equal steps with the last one pinned to d1. */
   const STEP = Math.max(2, (d1 - d0) / Math.max(W, 1) * 2);
   const N = Math.max(1, Math.ceil((d1 - d0) / STEP));
+  // Only the ribbons whose span meets the window can weigh anything in it: wAt is exactly
+  // 0 outside a span, so the rest add nothing to any column and draw no path. Walking just
+  // these, in stack order, gives the same columns and paths as walking all of them.
+  const live: number[] = [];
+  for (let k = 0; k < ord.length; k++) if (!(ord[k].end < d0 || ord[k].start > d1)) live.push(k);
   const cols: any[] = []; let maxTotal = 0;
   for (let i = 0; i <= N; i++) {
     const y = i === N ? d1 : d0 + (d1 - d0) * i / N;
     const act: any[] = []; const ws = new Float64Array(ord.length); let tot = 0;
-    for (let k = 0; k < ord.length; k++) {
+    for (const k of live) {
       const w = wAt(ord[k], y);
       if (w > 0.001) { act.push([ord[k], w]); ws[k] = w; tot += w; }
     }
@@ -200,7 +221,7 @@ export function flowLayout(items: any[], W: number, H: number, d0: number, d1: n
     const scale = mode === 'norm' ? (c.tot > 0 ? H / c.tot : 0)
       : (TOPD > 0 && c.tot > 0 ? H * 0.94 / TOPD * shown(c.tot) / c.tot : 0);
     let acc = mode === 'norm' ? 0 : (H - c.tot * scale) / 2;
-    for (let k = 0; k < ord.length; k++) {
+    for (const k of live) {
       const w = c.ws[k], h = w * scale;
       if (w > 0 || (prev && prev.ws[k] > 0) || (next && next.ws[k] > 0)) {
         const p = ord[k];
@@ -301,6 +322,20 @@ export function Ribbons(cfg: RibbonCfg) {
     /** the tree's height at the card's width, kept so a card with no room around it is not
      *  re-measured on every paint before the fallback is taken */
     stripFitK: '', stripFitH: 0,
+    /* ONE PAINT PER FRAME FOR THE GESTURES THAT ASK MORE OFTEN (timeline.ts TL.schedule
+       is the same idea). A two-finger pinch is two pointermoves a frame, one per finger,
+       and each used to paint the whole plate; a trackpad sends several wheels a frame.
+       Those handlers now change the window and ASK, and the frame paints once. Input is
+       dispatched at the top of the frame, before rAF callbacks, so the one paint lands in
+       the frame the fingers moved in. A render() from anywhere else takes the slot over. */
+    /** The visible list, kept while the items and the region chips stand, so the stack's
+     *  order (flowLayout's lineageOrder) is worked out once and not on every frame. */
+    _vis: { items: null as any[] | null, n: -1, off: '', list: [] as any[] },
+    _raf: 0,
+    schedule() {
+      if (this._raf) return;
+      this._raf = requestAnimationFrame(() => { this._raf = 0; this.render(); });
+    },
     // Side inset, in px. This used to be a bare 10 and the canvas used to sit inside a
     // padded card that supplied the rest; full-bleed, 10px put centred axis labels and
     // edge-most ribbon names half off the plate. Paint, hit-test, wheel and drag all read
@@ -402,12 +437,19 @@ export function Ribbons(cfg: RibbonCfg) {
       };
     },
     render() {
+      if (this._raf) { cancelAnimationFrame(this._raf); this._raf = 0; }
       if (!this.cv) return;
       const d = fitCanvas(this.cv, this.H); if (!d) return;
       const { cw, ctx } = d; const T = tokens(); const H = this.H;
       ctx.fillStyle = T.panel; ctx.fillRect(0, 0, cw, H);
       const G = this.PAD, Wp = cw - G * 2, TOP = 26, BOT = H - 30, PH = BOT - TOP;
-      const vis = this.items.filter(i => !this.off.has(i.region));
+      const offK = this.off.size ? [...this.off].sort().join(',') : '';
+      const V = this._vis;
+      if (V.items !== this.items || V.n !== this.items.length || V.off !== offK) {
+        V.items = this.items; V.n = this.items.length; V.off = offK;
+        V.list = this.items.filter(i => !this.off.has(i.region));
+      }
+      const vis = V.list;
       if (!vis.length) {
         // "None" is now a button, so an empty canvas is usually the reader's own doing —
         // saying "no data loaded" there would be a lie and a dead end.
@@ -515,13 +557,19 @@ export function Ribbons(cfg: RibbonCfg) {
          one year format (fmtYear's axis form), 8px clear of the plate's edges. The grid
          lines go down BEFORE the ribbons: drawn over them they read as seams. */
       const span = this.d1 - this.d0;
-      ctx.font = fontUI(12);
+      const fAxis = fontUI(12);
+      ctx.font = fAxis;
       let ticks: { y: number; text: string; w: number }[] = [];
-      for (const st of [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2000, 5000]) {
+      const STEPS = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2000, 5000];
+      for (const st of STEPS) {
+        // A step whose ticks stand under 16px apart can never pass the test below (no label
+        // is narrower than 0), so it is not measured at all; the last step is the fallback
+        // and always is. The step chosen is the one it always was.
+        if (st / span * Wp < 16 && st !== STEPS[STEPS.length - 1]) continue;
         const ts: { y: number; text: string; w: number }[] = [];
         for (let y = Math.ceil(this.d0 / st) * st; y <= this.d1 && ts.length < 60; y += st) {
           // the zero tick is written "1 CE", as the rail writes it: there is no year 0
-          const text = fmtYear(y === 0 ? 1 : y, 'axis'); ts.push({ y, text, w: ctx.measureText(text).width });
+          const text = fmtYear(y === 0 ? 1 : y, 'axis'); ts.push({ y, text, w: textW(ctx, text, fAxis) });
         }
         ticks = ts;
         if (ts.length < 60 && st / span * Wp >= Math.max(0, ...ts.map(t => t.w)) + 16) break;
@@ -634,8 +682,9 @@ export function Ribbons(cfg: RibbonCfg) {
       ctx.textAlign = 'center';
       const named: string[] = [];
       for (const L of labels.slice().sort((a, b) => b.bt - a.bt)) {
-        ctx.font = fontUI(L.size, 600);                    // a polity name is language
-        const at = this.fitName(ctx, L.text, L.size, X, TOP, cw, placed, L.a);
+        const f = fontUI(L.size, 600);                     // a polity name is language
+        ctx.font = f;
+        const at = this.fitName(ctx, L.text, L.size, X, TOP, cw, placed, L.a, f);
         if (!at) continue;
         placed.push(at.box);
         this.nameIn(ctx, at.text, at.x, at.y, L.fill, at.tilt);
@@ -742,12 +791,14 @@ export function Ribbons(cfg: RibbonCfg) {
      *  name of any other ribbon on the plate ("Roman" beside "Roman Republic" would name
      *  two ribbons at once). Otherwise the ribbon stays unnamed. */
     fitName(ctx: CanvasRenderingContext2D, text: string, size: number, X: (y: number) => number, TOP: number,
-      cw: number, placed: number[][], a: any) {
+      cw: number, placed: number[][], a: any, font: string) {
       const sh = this.shortName(text);
       const clear = sh && !this.plateNames.some(n => n !== text && (n === sh || n.startsWith(sh + ' ')));   // whole words: "Song" is not "Songhai"
       for (const t of [text, clear ? sh : null]) {
         if (!t) continue;
-        const at = this.spotFor(a, ctx.measureText(t).width / 2, size, X, TOP, cw, placed);
+        // a name's width only moves with its font: measured once, then a lookup (shared.ts
+        // textW), where it was ~490 measureText calls on every paint of a pan
+        const at = this.spotFor(a, textW(ctx, t, font) / 2, size, X, TOP, cw, placed);
         if (at) return { ...at, text: t };
       }
       return null;
@@ -790,14 +841,16 @@ export function Ribbons(cfg: RibbonCfg) {
         // 1. inside the ribbon, when it fits — the labeller's own grammar
         if (F.bt >= 13) {
           const size = F.bt >= 24 ? 13 : 12;
-          ctx.font = fontUI(size, F.role === 'sel' ? 700 : 600);
-          const at = this.fitName(ctx, F.text, size, X, TOP, cw, placed, F.a);
+          const f = fontUI(size, F.role === 'sel' ? 700 : 600);
+          ctx.font = f;
+          const at = this.fitName(ctx, F.text, size, X, TOP, cw, placed, F.a, f);
           if (at) { placed.push(at.box); this.nameIn(ctx, at.text, at.x, at.y, F.fill, at.tilt); continue; }
         }
         // 2. a tag at the end that touches the selection
-        ctx.font = fontUI(12, F.role === 'sel' ? 700 : 600);
+        const ft = fontUI(12, F.role === 'sel' ? 700 : 600);
+        ctx.font = ft;
         const TH = 18, PX = 6, SW = 8;
-        const w = ctx.measureText(F.text).width + PX * 2 + SW + 5;
+        const w = textW(ctx, F.text, ft) + PX * 2 + SW + 5;
         const n = F.a.top.length;
         const si = F.role === 'before' ? n - 1 : (F.role === 'after' ? 0 : F.bi);
         const ax = clamp(X(F.a.top[si][0]), G, cw - G);
@@ -1223,7 +1276,7 @@ export function Ribbons(cfg: RibbonCfg) {
           this.d0 = yc - frac * s; this.d1 = this.d0 + s;
           const dy = (now.cx - prev.cx) / Wp * s;         // then carry it with the midpoint
           this.d0 -= dy; this.d1 -= dy;
-          this.render();
+          this.schedule();                                 // both fingers' moves are one frame: one paint
         },
         onRebase: p => startDrag(p),
       });
@@ -1276,7 +1329,7 @@ export function Ribbons(cfg: RibbonCfg) {
         const yc = this.d0 + (e.clientX - r.left - G) / Wp * (this.d1 - this.d0);
         const f = Math.pow(1.0018, e.deltaY); const s = clamp((this.d1 - this.d0) * f, 60, 16000);
         const frac = (yc - this.d0) / (this.d1 - this.d0);
-        this.d0 = yc - frac * s; this.d1 = this.d0 + s; this.render();
+        this.d0 = yc - frac * s; this.d1 = this.d0 + s; this.schedule();   // a trackpad sends several a frame
       }, { passive: false });
       cv.addEventListener('pointerdown', e => {
         if (P.multi) { drag = null; hideTip(); return; }
@@ -1328,7 +1381,8 @@ export function Ribbons(cfg: RibbonCfg) {
       // up its ribbon here, and one made here survives leaving the view, because
       // both directions are the same one global store.
       SelStore.subscribe(() => this.render());
-      repaintOnFonts(() => this.render());
+      // the webfont changes every name's width: the measured widths go with it (textW)
+      repaintOnFonts(() => { clearTextCache(); this.render(); });
     },
     /** WHAT THE "Find a polity…" FIELD DROVE, now that the field is gone.
      *  A query DIMS every ribbon whose name does not contain it and leaves the
@@ -1394,7 +1448,13 @@ export const Flow = Ribbons({
   canvas: '#flowCanvas', d0: -1200, d1: 2026, height: 600, mode: 'abs', colorBy: 'region', lineage: true,
   onRender(r) {
     const n = r.items.length;
-    $('#flowCap')!.innerHTML = `<b>${n} polities, ${r.mode === 'norm' ? 'share of world weight' : 'absolute weight'}.</b> ` +
+    // WRITTEN ONLY WHEN IT CHANGES (shared.ts setText has the why): it says the same thing
+    // on every frame of a pan, and rewriting it each paint dirtied the layout that the next
+    // pointermove's getBoundingClientRect then had to recompute synchronously
+    const key = n + r.mode, cap = $('#flowCap')!;
+    if (cap.dataset.k === key) return;
+    cap.dataset.k = key;
+    cap.innerHTML = `<b>${n} polities, ${r.mode === 'norm' ? 'share of world weight' : 'absolute weight'}.</b> ` +
       `Thickness is an editorial estimate of scale and influence (10 = the dominant power on Earth of its era, 1 = a small local culture) — an argument, not a measurement. ` +
       `Dashed curves are lineage links that jump across the stack: a conquest, a partition, a revival.`;
   },

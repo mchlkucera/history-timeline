@@ -654,6 +654,7 @@ export const Pop = {
         this.nav = bindMapNav(cv, {
           zoomAt: (sx, sy, f) => { const [w, h] = dims(); if (this.cam.zoomAt(w, h, sx, sy, f)) this.render(); },
           panBy: (dx, dy) => { const [w, h] = dims(); this.cam.panBy(w, h, dx, dy); this.render(); },
+          pinchAt: (sx, sy, f, dx, dy) => { const [w, h] = dims(); this.cam.zoomAt(w, h, sx, sy, f); this.cam.panBy(w, h, dx, dy); this.render(); },
           reset: () => { this.cam.reset(); this.render(); },
           // Shift-scroll moves a whole slice, like the rail's ‹ ›
           stepTime: dir => {

@@ -181,6 +181,7 @@ export const Horizon = {
     bindMapNav(cv, {
       zoomAt: (sx, sy, f) => { const [w, h] = dims(); if (this.cam.zoomAt(w, h, sx, sy, f)) this.render(); },
       panBy: (dx, dy) => { const [w, h] = dims(); this.cam.panBy(w, h, dx, dy); this.render(); },
+      pinchAt: (sx, sy, f, dx, dy) => { const [w, h] = dims(); this.cam.zoomAt(w, h, sx, sy, f); this.cam.panBy(w, h, dx, dy); this.render(); },
       reset: () => { this.cam.reset(); this.render(); },
       // Shift-scroll moves the standpoint's year, a year a step — the rail's ‹ › unit
       stepTime: dir => { this.setYear(this.year + dir); },
