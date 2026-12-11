@@ -119,10 +119,11 @@ export function insideRow(id: string, view: string): string {
   const total = g.reduce((n, x) => n + x.c, 0);
   const named = !!names && names.length === total && total <= 3;
   const what = named ? names!.join(' · ') : g.map(x => counted(x.n, x.c)).join(' · ');
-  // ONE QUIET LINE (11. 12. 2026): the verb and where it acts, then what it
-  // holds — a short pocket's names, else the count ("8 inside", the number the
-  // bar chip and search print). The breakdown by kind is in the tooltip.
-  const short = named ? what : `${total} inside`;
+  // ONE QUIET LINE (11. 12. 2026): the verb and where it acts, then the count
+  // alone — "Expand on the timeline · 3", the number the bar chip prints, the
+  // same for every pocket. The founder: no names, no breakdown on the button;
+  // those are the tooltip and the accessible name.
+  const short = String(total);
   return `<button type="button" class="tl-selcard__inside" data-id="${esc(id)}" data-full="${esc(what)}"` +
     ` aria-expanded="${open}" title="${esc(hint(open, what))}" aria-label="${esc(label(open, what))}">` +
     GLYPH +
