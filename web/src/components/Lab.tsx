@@ -933,7 +933,6 @@ function showInFlow(pid: string) {
     Flow.animTo(f0, f1);
     TimeStore.set(Math.min(f1, Math.max(f0, item ? item.start : (f0 + f1) / 2)), 'ui');   // the needle lands too (N15)
   }
-  seenSel.flow = SelStore.id;                  // Flow has shown it: arriving there does not land again
 }
 
 /**
@@ -1052,15 +1051,12 @@ let landingGen = 0;
    currently selected entity." (Michal, 11. 12. 2026)
 
    So a switch by tab or key does what the card's own button for that view does
-   (Lab's arriveRef) — but ONLY for a selection that view has not shown yet, and
-   only when it is not already on screen there. This is the memory half: the
-   selection each view last showed. A selection made ON a view is shown by it; a
-   card or search landing marks its destination. Flipping 1 → 2 → 1 with nothing
-   new selected therefore never moves anything, even if the reader has since
-   scrolled the thing away: that was their hand, and 3405cf7's rule
-   ("switching views never moves the Timeline") stands for it. */
+   (Lab's arriveRef) whenever the selection is not on screen there. No memory
+   of what a view has already shown: a first version kept one, and the search
+   that took Michal to Flow counted as the Timeline having shown it, so 1 went
+   nowhere. A selection already in view is left alone, which is what keeps a
+   1 → 2 → 1 flip still. */
 type Seat = 'tl' | 'map' | 'flow';
-const seenSel: Record<Seat, string | null> = { tl: null, map: null, flow: null };
 const seatOf = (v: ViewId): Seat | null =>
   v === 'zoom' || v === 'vertical' ? 'tl' : v === 'map' ? 'map' : v === 'flow' ? 'flow' : null;
 
@@ -1733,7 +1729,6 @@ export default function Lab() {
             } else {
               WorldMap.syncToYear(TimeStore.year);
             }
-            seenSel.map = SelStore.id;           // the map has shown it
             go('map');
           },
           /* SHOW THIS IN FLOW. "Timeline / Map / Cube — i am missing Flow here!"
@@ -2086,8 +2081,6 @@ export default function Lab() {
     heldCursor.current = null;            // a hover only previews: it never follows the reader to another view (N15)
     if (ready) { renderTab(view); arriveAtMoment(view, spanHome.current[view]); syncRail(); SelCard.setView(view); arriveRef.current?.(view); }
   }, [view, ready, syncRail, writeUrl]);
-  // A selection made ON a view is one that view is showing (seenSel)
-  useEffect(() => SelStore.subscribe(() => { const s = seatOf(viewRef.current); if (s) seenSel[s] = SelStore.id; }), []);
   // …nor outlives a new moment: a landing moves the needle even under a held hover (N15)
   useEffect(() => TimeStore.subscribe(() => { heldCursor.current = null; }), []);
 
@@ -2799,7 +2792,6 @@ export default function Lab() {
     if (!sub) return;
     const plan = planReveal(id);
     if (plan.need === 'never') return;                 // frame nothing
-    seenSel.tl = id;                                   // the timeline has shown it
     laneClaimed = plan.layer;                          // this one is mine to announce
     const moved = reveal(plan);
     laneClaimed = null;
@@ -2851,7 +2843,7 @@ export default function Lab() {
   }, [go, flashLayer, centreMark]);
   useEffect(() => { showTlRef.current = (id: string) => goToSubject(id, 'zoom', 'point'); }, [goToSubject]);
 
-  /* LAND ON THE SELECTION WHEN THE READER ARRIVES (see seenSel). Called by the
+  /* LAND ON THE SELECTION WHEN THE READER ARRIVES. Called by the
      view effect after the arrival's own courtesies (renderTab's moment pan,
      arriveAtMoment) have run, so "is it on screen?" is asked of the window the
      reader is about to see. Each branch is the card's own button for that view:
@@ -2863,7 +2855,6 @@ export default function Lab() {
   const landHere = useCallback((v: ViewId, id: string, force: boolean) => {
     const seat = seatOf(v);
     if (!seat) return;
-    if (!force) { if (seenSel[seat] === id) return; seenSel[seat] = id; }
     const sub = describe(id);
     if (!sub) return;
     if (seat === 'tl') {
