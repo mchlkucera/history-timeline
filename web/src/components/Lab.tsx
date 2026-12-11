@@ -77,7 +77,12 @@ type RailMode = 'live' | 'span' | 'legend' | 'off';
 // order of the switcher, and the first group is where an empty localStorage
 // and a bare URL land.
 const GROUPS: { id: string; label: string; members: ViewId[] }[] = [
-  { id: 'g-time', label: 'Timeline', members: ['vertical', 'zoom'] },
+  // THE VERTICAL TIMELINE IS HIDDEN (Michal, 11. 12. 2026: "Remove the
+  // vertical timeline (hide it)"). Hidden, not deleted: VT and its section
+  // stay, but no switcher, mode control, search row or ?v= reaches it — ORDER
+  // no longer validates 'vertical', so an old link lands on the horizontal one.
+  // With one member the Timeline group shows no mode control at all.
+  { id: 'g-time', label: 'Timeline', members: ['zoom'] },
   { id: 'g-map', label: 'Map', members: ['map', 'pop', 'horizon', 'globe'] },
   // EMPIRES · BELIEFS · IDEOLOGIES. "I think it should be Empires/Beliefs/
   // Ideologies." The two belief corpora used to be one member of this seg with
@@ -103,7 +108,7 @@ const GROUP_DEFAULT: Record<string, ViewId> = {
 // adds its short label. Drawn at 16px, one stroke weight, currentColor. Order
 // is the reading order the spec names (horizontal first), not GROUPS' order.
 const MODE_ORDER: Record<string, ViewId[]> = {
-  'g-time': ['zoom', 'vertical'],
+  'g-time': ['zoom'],
   'g-map': ['map', 'pop', 'horizon', 'globe'],
   'g-flow': ['flow', 'braid', 'ideology'],
 };
@@ -268,7 +273,7 @@ const VIEWS: Record<ViewId, ViewMeta> = {
   },
 };
 
-const ORDER: ViewId[] = ['zoom', 'vertical', 'map', 'pop', 'horizon', 'globe', 'flow', 'braid', 'ideology', 'conn', 'cube', 'concepts'];
+const ORDER: ViewId[] = ['zoom', 'map', 'pop', 'horizon', 'globe', 'flow', 'braid', 'ideology', 'conn', 'cube', 'concepts'];
 
 /* A VIEW IS A HAYSTACK TOO. The three kinds of row in the dropdown used to be
    matched three different ways; they are all queryMatch() now, so "usa" cannot
