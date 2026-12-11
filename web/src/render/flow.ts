@@ -246,6 +246,37 @@ export interface RibbonCfg {
 /** One ribbon the lineage reading insists on naming — the selection itself or one
  *  generation either side of it. Collected during the fill, placed before every other
  *  name so the ordinary labeller has to go around them. */
+/** The lineage strip as it stood the instant before a walk rebuilt it: the box and every
+ *  chip on screen (transforms included), and the chips and connectors themselves, kept
+ *  so the ones that leave can fade where they stood. */
+interface StripSnap {
+  box: DOMRect;
+  chips: Map<string, { r: DOMRect; el: HTMLElement }>;
+  joins: { el: Element; r: DOMRect } | null;
+}
+
+/** The card system's breathing room (selcard.ts GAP): card to strip, strip to edge. */
+const STRIP_GAP = 10;
+
+/** Where `position: fixed` puts 0,0 for this element: the viewport, unless an ancestor
+ *  makes itself the containing block of fixed descendants (a transform, a filter, a
+ *  backdrop filter, layout containment). The strip is fixed so that it can line up with
+ *  the card, which is fixed to the viewport; this keeps that true whatever the shell does. */
+function fixedOrigin(el: HTMLElement): { x: number; y: number } {
+  for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+    const c = getComputedStyle(a) as CSSStyleDeclaration & { backdropFilter?: string; containerType?: string };
+    if (c.transform !== 'none' || c.filter !== 'none' || c.perspective !== 'none'
+      || (c.backdropFilter && c.backdropFilter !== 'none')
+      || /paint|layout|strict|content/.test(c.contain || '')
+      || /transform|filter|perspective/.test(c.willChange || '')
+      || (c.containerType && c.containerType !== 'normal')) {
+      const r = a.getBoundingClientRect();
+      return { x: r.left + a.clientLeft, y: r.top + a.clientTop };
+    }
+  }
+  return { x: 0, y: 0 };
+}
+
 interface ForcedName {
   role: 'sel' | 'before' | 'after'; text: string; a: any; col: string; fill: string;
   bi: number; bt: number; x0: number; x1: number; bx: number; by: number;
@@ -263,6 +294,10 @@ export function Ribbons(cfg: RibbonCfg) {
      *  what it currently shows so a pointer-move repaint does not rebuild its DOM, and
      *  the chip under the pointer, which outlines its ribbon on the plate. */
     strip: null as HTMLElement | null, stripKey: '', stripHover: null as string | null,
+    /** The selection the strip last showed (a change of it is a WALK, and animates), the
+     *  key of the layout last measured and the height it measured, the FIRST positions of
+     *  a walk waiting to be played (runFlip), and the frame a card move is coalesced to. */
+    stripSel: '', stripLay: '', stripH: 0, stripFlip: null as StripSnap | null, stripRaf: 0,
     // Side inset, in px. This used to be a bare 10 and the canvas used to sit inside a
     // padded card that supplied the rest; full-bleed, 10px put centred axis labels and
     // edge-most ribbon names half off the plate. Paint, hit-test, wheel and drag all read
@@ -582,14 +617,15 @@ export function Ribbons(cfg: RibbonCfg) {
       // its neighbour.
       ctx.textAlign = 'center';
       const placed: number[][] = [];
-      // The strip is a DOM element over the plate. It is painted first so that it has its
-      // final size, and then it is an obstacle like any placed name: nothing is labelled
-      // underneath it.
+      // The strip is a DOM element that may lie over the plate (under a card that stands
+      // over it, or in its fallback spot). It is painted and placed first so that it has
+      // its final box, and then it is an obstacle like any placed name: nothing is
+      // labelled underneath it.
       this.paintStrip(lin, selId, T);
       if (lin && selId) this.placeStrip(selId, X, TOP, BOT, cw);
-      if (lin && this.strip && this.strip.offsetWidth) {
-        const s = this.strip;
-        placed.push([s.offsetLeft - 4, s.offsetTop - 4, s.offsetLeft + s.offsetWidth + 4, s.offsetTop + s.offsetHeight + 4]);
+      if (lin && this.strip && this.strip.style.display !== 'none') {
+        const r = this.strip.getBoundingClientRect(), c = this.cv.getBoundingClientRect();
+        if (r.width) placed.push([r.left - c.left - 4, r.top - c.top - 4, r.right - c.left + 4, r.bottom - c.top + 4]);
       }
       this.placeForced(ctx, T, forced, placed, X, cw, G, TOP, BOT);
       ctx.textAlign = 'center';
@@ -806,7 +842,7 @@ export function Ribbons(cfg: RibbonCfg) {
       const s = this.strip; if (!s) return;
       if (!lin || !selId || !T) {
         if (s.style.display !== 'none') { s.style.display = 'none'; s.replaceChildren(); }
-        this.stripKey = ''; this.stripHover = null;
+        this.stripKey = ''; this.stripHover = null; this.stripSel = ''; this.stripLay = ''; this.stripFlip = null;
         return;
       }
       const L = this.lay;
@@ -814,38 +850,38 @@ export function Ribbons(cfg: RibbonCfg) {
       const key = [selId, ...lin.before.map(i => i + inWin(i)), '>', ...lin.after.map(i => i + inWin(i)), T.panel].join(',');
       if (key === this.stripKey && s.style.display !== 'none') return;
       const hadFocus = s.contains(document.activeElement);
-      this.stripKey = key;
+      // A WALK IS A MOVE, NOT A SWAP. When the selection itself changed under a standing
+      // tree, remember where every chip stood on screen before the rebuild; placeStrip()
+      // plays the move once the new tree has its place (see runFlip).
+      this.stripFlip = s.style.display !== 'none' && this.stripSel && this.stripSel !== selId ? this.snapStrip() : null;
+      for (const a of s.getAnimations({ subtree: true })) a.cancel();
+      this.stripKey = key; this.stripSel = selId; this.stripLay = '';
       s.replaceChildren();
       const chip = (id: string, role: 'sel' | 'before' | 'after') => {
         const p = L.set.get(id);
         const b = document.createElement('button');
-        b.type = 'button'; b.dataset.id = id;
+        b.type = 'button'; b.dataset.id = id; b.className = 'flow-lineage__chip';
         const here = L.paths.has(id);
         b.title = `${p.name} · ${fmtRange(p.start, p.end)}` + (role === 'sel'
           ? ' — selected'
           : (here ? ' — click to select it and read its lineage' : ' — off this window; click to pan there and select it'));
         if (role === 'sel') b.setAttribute('aria-current', 'true');
-        b.style.cssText = 'display:inline-flex;align-items:center;gap:5px;padding:2px 7px;margin:0;min-width:0;max-width:100%;' +
-          'border-radius:var(--tl-radius-sm,3px);background:transparent;color:var(--tl-ink);font:inherit;' +
-          'white-space:nowrap;line-height:1.45;' +
-          (role === 'sel'
-            ? 'border:1px solid var(--tl-ink);font-weight:700;cursor:default;'
-            : 'border:1px solid var(--tl-rule);font-weight:500;cursor:pointer;') +
-          (here || role === 'sel' ? '' : 'border-style:dashed;');
+        else if (!here) b.dataset.off = '';
         const sw = document.createElement('span');
         sw.setAttribute('aria-hidden', 'true');
-        sw.style.cssText = `flex:none;width:9px;height:9px;border-radius:2px;background:${this.colorOf(p, T)}`;
+        sw.className = 'flow-lineage__sw';
+        sw.style.background = this.colorOf(p, T);
         const nm = document.createElement('span');
+        nm.className = 'flow-lineage__nm';
         nm.textContent = p.name;
-        nm.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis';
         b.append(sw, nm);
         return b;
       };
       const word = (t: string, title?: string) => {
         const w = document.createElement('span');
+        w.className = 'flow-lineage__none';
         w.textContent = t;
         if (title) w.title = title;
-        w.style.cssText = 'color:var(--tl-ink-3);padding:0 2px;white-space:nowrap';
         return w;
       };
       /* A TREE, NOT A SENTENCE (audit N18). The strip was one wrapping line of chips with
@@ -854,10 +890,11 @@ export function Ribbons(cfg: RibbonCfg) {
          the left, the selection in the middle and what came after stacked on the right,
          joined by drawn connectors: every predecessor runs into the selection and the
          selection branches into every successor. The connectors are an SVG laid over the
-         two gutters after the chips have their sizes. */
-      const column = (align: string) => {
+         chips once they have their sizes (drawJoins). Under a card too narrow for three
+         columns the same three blocks wrap into one (data-mode="stack"). */
+      const column = (side: 'before' | 'after') => {
         const d = document.createElement('div');
-        d.style.cssText = `display:flex;flex-direction:column;gap:4px;align-items:${align};min-width:0`;
+        d.className = 'flow-lineage__col'; d.dataset.side = side;
         return d;
       };
       const group = (box: HTMLElement, ids: string[], role: 'before' | 'after') => {
@@ -868,57 +905,213 @@ export function Ribbons(cfg: RibbonCfg) {
         }
         ids.forEach(id => box.append(chip(id, role)));
       };
-      const left = column('flex-end'), right = column('flex-start'), mid = chip(selId, 'sel');
+      const left = column('before'), right = column('after'), mid = chip(selId, 'sel');
       group(left, lin.before, 'before'); group(right, lin.after, 'after');
-      const NS = 'http://www.w3.org/2000/svg';
-      const svg = document.createElementNS(NS, 'svg');
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.setAttribute('aria-hidden', 'true');
-      svg.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;overflow:visible;color:var(--tl-ink-3)';
+      svg.setAttribute('class', 'flow-lineage__joins');
       s.append(left, mid, right, svg);
-      s.style.display = 'grid';
-      const sr = s.getBoundingClientRect(), mr = mid.getBoundingClientRect();
-      const my = mr.top + mr.height / 2 - sr.top;
-      let d = '';
-      const join = (box: HTMLElement, side: 'before' | 'after') => {
-        const chips = [...box.querySelectorAll<HTMLElement>('button')];
-        if (!chips.length) return;
-        const edge = side === 'before' ? mr.left - sr.left : mr.right - sr.left;
-        for (const c of chips) {
-          const r = c.getBoundingClientRect(), y = r.top + r.height / 2 - sr.top;
-          const x = side === 'before' ? r.right - sr.left : r.left - sr.left;
-          const xm = (x + edge) / 2;
-          d += `M${x.toFixed(1)} ${y.toFixed(1)}H${xm.toFixed(1)}V${my.toFixed(1)}H${edge.toFixed(1)}`;
-        }
-      };
-      join(left, 'before'); join(right, 'after');
-      const path = document.createElementNS(NS, 'path');
-      path.setAttribute('d', d); path.setAttribute('fill', 'none');
-      path.setAttribute('stroke', 'currentColor'); path.setAttribute('stroke-width', '1');
-      svg.append(path);
+      s.style.display = '';
       // a chip click rebuilds the strip under the keyboard's focus — hand it to the new
       // selection's chip so a keyboard walk can keep going
-      if (hadFocus) s.querySelector<HTMLElement>('[aria-current]')?.focus();
+      if (hadFocus) mid.focus({ preventScroll: true });
     },
-    /** THE TREE SITS BY ITS SUBJECT (audit N18). Pinned to the top of the plate it could
-     *  float 130px from the ribbon it describes. It now stands just above the selection's
-     *  widest visible slice, centred on it, or just below when there is no room above, and
-     *  at the top only when the ribbon fills the plate. 8px clear of every edge. Run on
-     *  every paint, because a pan moves the ribbon. */
+    /** Where every chip of the standing tree is on screen, and the box — the FIRST of a
+     *  FLIP. Read off the screen, transforms included, so a walk that interrupts a walk
+     *  starts from where the chips visibly are. */
+    snapStrip(): StripSnap {
+      const s = this.strip!;
+      const chips = new Map<string, { r: DOMRect; el: HTMLElement }>();
+      s.querySelectorAll<HTMLElement>('.flow-lineage__chip[data-id]').forEach(el => chips.set(el.dataset.id!, { r: el.getBoundingClientRect(), el }));
+      const j = s.querySelector<SVGSVGElement>(':scope > .flow-lineage__joins');
+      return { box: s.getBoundingClientRect(), chips, joins: j ? { el: j, r: j.getBoundingClientRect() } : null };
+    },
+    /** THE TREE SITS UNDER THE CARD. "In flow I suggest we could move this under the
+     *  window view?" (the owner). It stands on the card's left edge, at the card's width,
+     *  the card system's 10px below it, so card and tree read as one unit and the tree
+     *  goes wherever the card goes — a drag, a re-place, a resize (mountStrip watches the
+     *  card). No room under the card: above it. Room for neither: back over the plate by
+     *  its ribbon (audit N18's spot), and never on top of the card. A phone's card is the
+     *  bottom sheet: the tree is one sideways-scrolling row just above it.
+     *  Run on every paint; the measuring is done only when what it shows or the width
+     *  it has changes, because render() runs on every pointer move. */
     placeStrip(selId: string, X: (y: number) => number, TOP: number, BOT: number, cw: number) {
-      const s = this.strip, a = this.lay && this.lay.paths.get(selId);
-      if (!s || !a || s.style.display === 'none') return;
-      const w = s.offsetWidth, h = s.offsetHeight;
-      let bi = -1, bt = -1;
-      for (let i = 0; i < a.top.length; i++) {
-        const x = X(a.top[i][0]); if (x < 8 || x > cw - 8) continue;
-        const t = a.bot[i][1] - a.top[i][1]; if (t > bt) { bt = t; bi = i; }
+      const s = this.strip;
+      if (!s || s.style.display === 'none') return;
+      const card = document.getElementById('selCard');
+      const cr = card && !card.hidden ? card.getBoundingClientRect() : null;
+      const st = document.getElementById('stage');
+      const sr = st ? st.getBoundingClientRect() : null;
+      // the card's own band (selcard.ts vBand): the stage, 8px in from top and bottom
+      const bT = Math.max(STRIP_GAP, (sr && sr.height >= 160 ? sr.top : 0) + 8);
+      const bB = Math.min(innerHeight - STRIP_GAP, (sr && sr.height >= 160 ? sr.bottom : innerHeight) - 8);
+      const phone = innerWidth < 760;
+      // WHAT IT SHOWS AND HOW WIDE: the layout, measured only when one of them changes
+      const layout = (where: string, mode: 'row' | 'stack', width: string, maxW: string) => {
+        const k = `${this.stripKey}|${where}|${width}|${maxW}`;
+        if (k === this.stripLay) return false;
+        this.stripLay = k;
+        s.dataset.mode = mode;
+        if (where === 'plate' || where === 'sheet') s.dataset.where = where; else delete s.dataset.where;
+        s.style.width = width; s.style.maxWidth = maxW; s.style.maxHeight = ''; delete s.dataset.clamp;
+        // a row wider than the card wraps into the stacked tree
+        if (mode === 'row' && where === 'card' && s.scrollWidth > s.clientWidth + 1) s.dataset.mode = 'stack';
+        this.stripH = s.offsetHeight;
+        this.drawJoins();
+        // the sheet's row scrolls: the selection starts in the middle of it
+        const mid = s.querySelector<HTMLElement>('[aria-current]');
+        s.scrollLeft = where === 'sheet' && mid ? mid.offsetLeft + mid.offsetWidth / 2 - s.clientWidth / 2 : 0;
+        return true;
+      };
+      let x = NaN, y = NaN, maxH = 0, where = '';
+      if (cr && cr.width && phone) {
+        layout('sheet', 'row', Math.round(cr.width - 16) + 'px', '');
+        x = cr.left + 8; y = cr.top - 8 - this.stripH; where = 'sheet';
+      } else if (cr && cr.width) {
+        layout('card', 'row', Math.round(cr.width) + 'px', '');
+        const h = this.stripH, MIN = Math.min(h, 96);
+        const below = bB - (cr.bottom + STRIP_GAP), above = cr.top - STRIP_GAP - bT;
+        if (below >= h) { y = cr.bottom + STRIP_GAP; where = 'below'; }
+        else if (above >= h) { y = cr.top - STRIP_GAP - h; where = 'above'; }
+        else if (Math.max(below, above) >= MIN) {
+          // the room that is there, and the list scrolls inside it
+          if (below >= above) { maxH = below; y = cr.bottom + STRIP_GAP; where = 'below'; }
+          else { maxH = above; y = cr.top - STRIP_GAP - above; where = 'above'; }
+        }
+        if (where) x = cr.left;
       }
-      if (bi < 0) return;
-      const ax = X(a.top[bi][0]), aT = TOP + a.top[bi][1], aB = TOP + a.bot[bi][1];
-      let top = aT - 12 - h;
-      if (top < 8) top = aB + 12 + h <= BOT ? aB + 12 : 8;
-      s.style.left = clamp(ax - w / 2, 8, Math.max(8, cw - w - 8)) + 'px';
-      s.style.top = top + 'px';
+      if (!where) {
+        // TODAY'S SPOT, the fallback: by the selection's widest visible slice, over the plate
+        layout('plate', 'row', '', Math.max(120, cw - 16) + 'px');
+        const a = this.lay && this.lay.paths.get(selId), cv = this.cv.getBoundingClientRect();
+        const w = s.offsetWidth, h = this.stripH;
+        let bi = -1, bt = -1;
+        if (a) for (let i = 0; i < a.top.length; i++) {
+          const px = X(a.top[i][0]); if (px < 8 || px > cw - 8) continue;
+          const t = a.bot[i][1] - a.top[i][1]; if (t > bt) { bt = t; bi = i; }
+        }
+        let left = 8, top = 8;
+        if (bi >= 0) {
+          const ax = X(a.top[bi][0]), aT = TOP + a.top[bi][1], aB = TOP + a.bot[bi][1];
+          top = aT - 12 - h;
+          if (top < 8) top = aB + 12 + h <= BOT ? aB + 12 : 8;
+          left = clamp(ax - w / 2, 8, Math.max(8, cw - w - 8));
+        }
+        x = cv.left + left; y = cv.top + top; where = 'plate';
+        // ...and never over the card: step to whichever side of it has the room
+        if (cr && cr.width && x < cr.right + STRIP_GAP && x + w > cr.left - STRIP_GAP && y < cr.bottom && y + h > cr.top) {
+          x = cr.left - STRIP_GAP - w >= cv.left + 8 ? cr.left - STRIP_GAP - w : Math.min(cr.right + STRIP_GAP, cv.right - w - 8);
+        }
+      }
+      const clampV = maxH ? Math.floor(maxH) + 'px' : '';
+      if (s.style.maxHeight !== clampV) {
+        s.style.maxHeight = clampV;
+        if (clampV) s.dataset.clamp = ''; else delete s.dataset.clamp;
+      }
+      s.dataset.at = where;
+      // fixed, but measured against whatever box fixed resolves to (an ancestor with a
+      // transform or a filter would otherwise shift it)
+      const o = fixedOrigin(s);
+      const L = Math.round(x - o.x) + 'px', Tp = Math.round(y - o.y) + 'px';
+      if (s.style.left !== L) s.style.left = L;
+      if (s.style.top !== Tp) s.style.top = Tp;
+      if (this.stripFlip) this.runFlip();
+    },
+    /** The tree's connectors, drawn from the chips' LAYOUT boxes (offsetLeft/Top — not
+     *  their on-screen rects, which a walk in progress has transformed). Each connector is
+     *  its own path, so a walk can draw each one on. */
+    drawJoins() {
+      const s = this.strip; if (!s) return;
+      const svg = s.querySelector(':scope > .flow-lineage__joins');
+      const mid = s.querySelector<HTMLElement>(':scope > [aria-current]');
+      if (!svg || !mid) return;
+      svg.replaceChildren();
+      const bx = (el: HTMLElement) => ({
+        l: el.offsetLeft, r: el.offsetLeft + el.offsetWidth, t: el.offsetTop,
+        b: el.offsetTop + el.offsetHeight, m: el.offsetTop + el.offsetHeight / 2,
+      });
+      const f = (n: number) => n.toFixed(1);
+      const add = (d: string) => {
+        const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        p.setAttribute('d', d); p.setAttribute('pathLength', '1');
+        svg.append(p);
+      };
+      const m = bx(mid);
+      const side = (k: 'before' | 'after') => [...s.querySelectorAll<HTMLElement>(`:scope > [data-side="${k}"] > .flow-lineage__chip`)].map(bx);
+      if (s.dataset.mode === 'stack') {
+        // a bracket on the left joins what came before to the selection; a branch under
+        // the selection fans out to what came after
+        const sx = m.l - 8, cx = m.l + 8;
+        for (const c of side('before')) add(`M${f(c.l)} ${f(c.m)}H${f(sx)}V${f(m.m)}H${f(m.l)}`);
+        for (const c of side('after')) add(`M${f(cx)} ${f(m.b)}V${f(c.m)}H${f(c.l)}`);
+        return;
+      }
+      for (const c of side('before')) {
+        const xm = (c.r + m.l) / 2;
+        add(`M${f(c.r)} ${f(c.m)}H${f(xm)}V${f(m.m)}H${f(m.l)}`);
+      }
+      for (const c of side('after')) {
+        const xm = (m.r + c.l) / 2;
+        add(`M${f(m.r)} ${f(m.m)}H${f(xm)}V${f(c.m)}H${f(c.l)}`);
+      }
+    },
+    /** THE WALK, ANIMATED — "When I click around the ancestors or children, nicely
+     *  animate." A FLIP: snapStrip() took the FIRST positions, the rebuild and the
+     *  placement made the LAST; each chip that is in both is put back where it was with
+     *  a transform and let go. So the clicked chip slides into the middle, the old
+     *  selection slides to the side it now belongs on, chips that leave the tree fade
+     *  where they stood, new ones fade in, and the connectors draw themselves on once
+     *  the chips have nearly landed. The box glides from its old size and place to the
+     *  new with the same timing, so the chips inside it never drift.
+     *  --tl-dur-slow and --tl-ease, the app's own. Reduced motion: no movement at all,
+     *  the tree is simply swapped (the tokens would also be ~0 there). Nothing here
+     *  touches focus, the DOM order or the chips' labels. */
+    runFlip() {
+      const f = this.stripFlip, s = this.strip;
+      this.stripFlip = null;
+      if (!f || !s || reduceMotion() || typeof s.animate !== 'function') return;
+      const root = getComputedStyle(document.documentElement);
+      const dur = parseFloat(root.getPropertyValue('--tl-dur-slow')) || 260;
+      const easing = root.getPropertyValue('--tl-ease').trim() || 'ease-out';
+      const nb = s.getBoundingClientRect(), o = fixedOrigin(s);
+      const px = (n: number) => Math.round(n * 10) / 10 + 'px';
+      s.animate([
+        { left: px(f.box.left - o.x), top: px(f.box.top - o.y), width: px(f.box.width), height: px(f.box.height) },
+        { left: px(nb.left - o.x), top: px(nb.top - o.y), width: px(nb.width), height: px(nb.height) },
+      ], { duration: dur, easing });
+      const stay = new Set<string>();
+      for (const el of s.querySelectorAll<HTMLElement>(':scope .flow-lineage__chip[data-id]')) {
+        const was = f.chips.get(el.dataset.id!);
+        if (!was) {
+          el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: dur * .7, delay: dur * .3, easing, fill: 'backwards' });
+          continue;
+        }
+        stay.add(el.dataset.id!);
+        const r = el.getBoundingClientRect();
+        // relative to the box, which is gliding on the same curve
+        const dx = (was.r.left - f.box.left) - (r.left - nb.left), dy = (was.r.top - f.box.top) - (r.top - nb.top);
+        if (Math.abs(dx) + Math.abs(dy) < .5) continue;
+        el.animate([{ transform: `translate(${px(dx)}, ${px(dy)})` }, { transform: 'none' }], { duration: dur, easing });
+      }
+      // the chips that left, faded where they stood (inert copies: no focus, no reading)
+      const ghost = (src: Element, r: DOMRect, ms: number) => {
+        const g = src.cloneNode(true) as HTMLElement;
+        g.removeAttribute('data-id'); g.removeAttribute('aria-current');
+        g.setAttribute('aria-hidden', 'true'); g.setAttribute('inert', '');
+        g.classList.add('flow-lineage__ghost');
+        g.style.left = px(r.left - f.box.left - s.clientLeft + s.scrollLeft);
+        g.style.top = px(r.top - f.box.top - s.clientTop + s.scrollTop);
+        g.style.width = px(r.width); g.style.height = px(r.height);
+        s.append(g);
+        const a = g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing, fill: 'forwards' });
+        a.finished.then(() => g.remove(), () => g.remove());
+      };
+      for (const [id, c] of f.chips) if (!stay.has(id)) ghost(c.el, c.r, dur * .6);
+      if (f.joins) ghost(f.joins.el, f.joins.r, dur * .35);
+      // the connectors redraw: drawn on once the chips have nearly landed
+      s.querySelectorAll(':scope > .flow-lineage__joins path').forEach(p => p.animate(
+        [{ strokeDashoffset: '1' }, { strokeDashoffset: '0' }],
+        { duration: dur * .55, delay: dur * .45, easing, fill: 'backwards' }));
     },
     /** Select a ribbon from the strip — the same SelCard.select() a click on the ribbon
      *  makes. A predecessor that ended before this window opened is still a predecessor,
@@ -939,24 +1132,20 @@ export function Ribbons(cfg: RibbonCfg) {
       const b = (this.bands || []).find((x: any) => x.id === id);
       SelCard.select(this.selIdOf(id), b ? this.rectOf(b) : null);
     },
-    /** Mint the strip into the canvas's own box (.tl-canvasbox is position:relative).
-     *  Lab.tsx owns that markup and is not touched — this only appends. */
+    /** Mint the strip into the canvas's own box. Lab.tsx owns that markup and is not
+     *  touched — this only appends. It lives there (and not beside the card) so it leaves
+     *  with the view and keeps its place in the tab order; it is position:fixed (app.css
+     *  § THE LINEAGE TREE) so it can stand under the card, which is fixed too. */
     mountStrip(cv: HTMLCanvasElement) {
       const box = cv.parentElement; if (!box) return;
       let s = box.querySelector<HTMLElement>(':scope > .flow-lineage');
       if (!s) {
         s = document.createElement('nav');
         s.className = 'flow-lineage';
+        s.style.display = 'none';
         box.appendChild(s);
       }
       s.setAttribute('aria-label', 'Lineage of the selected polity: before, this, after');
-      s.style.cssText = 'position:absolute;top:30px;left:8px;z-index:2;' +
-        // the side columns may shrink, and their names end in an ellipsis, on a phone
-        'display:none;grid-template-columns:minmax(0,max-content) max-content minmax(0,max-content);' +
-        'column-gap:16px;align-items:center;' +
-        'max-width:calc(100% - 16px);padding:6px 8px;' +
-        'background:var(--tl-surface);border:1px solid var(--tl-rule);border-radius:var(--tl-radius-sm,3px);' +
-        'box-shadow:var(--tl-shadow-panel);font-family:var(--tl-font-ui);font-size:var(--tl-text-xs,12px);color:var(--tl-ink)';
       this.strip = s;
       const idOf = (e: Event) => ((e.target as HTMLElement | null)?.closest?.('[data-id]') as HTMLElement | null)?.dataset.id || null;
       s.addEventListener('click', e => {
@@ -973,12 +1162,26 @@ export function Ribbons(cfg: RibbonCfg) {
       s.addEventListener('pointerleave', () => hov(null));
       s.addEventListener('focusin', e => hov(idOf(e)));
       s.addEventListener('focusout', () => hov(null));
-      // THE CARD'S × CAN CLOSE THE CARD WITHOUT TOUCHING THE STORE (a dismissal that keeps
-      // the selection, a view that suppresses the card), and the strip lives exactly as
-      // long as the card does. Nothing else would repaint this canvas at that moment, so
-      // the card's own `hidden` is watched.
+      // THE STRIP LIVES EXACTLY AS LONG AS THE CARD DOES, AND WHERE IT IS. The card's x
+      // can close it without touching the store, a drag moves it, place() re-places it, a
+      // phone's sheet slides, and its content can change its height; nothing else would
+      // repaint this canvas at those moments. So the card is watched (its `hidden`, its
+      // inline position, its size, its entry animation) and any change repaints once, on
+      // the next frame, and only while Flow is the view on screen.
       const card = document.getElementById('selCard');
-      if (card) new MutationObserver(() => this.render()).observe(card, { attributes: true, attributeFilter: ['hidden'] });
+      const follow = () => {
+        if (this.stripRaf) return;
+        this.stripRaf = requestAnimationFrame(() => {
+          this.stripRaf = 0;
+          if (this.cv && this.cv.clientWidth) this.render();
+        });
+      };
+      if (card) {
+        new MutationObserver(follow).observe(card, { attributes: true, attributeFilter: ['hidden', 'style', 'class'] });
+        if (typeof ResizeObserver !== 'undefined') new ResizeObserver(follow).observe(card);
+        card.addEventListener('animationend', follow);
+      }
+      addEventListener('resize', follow);
     },
     init() {
       const cv = this.cv = $<HTMLCanvasElement>(cfg.canvas)!;

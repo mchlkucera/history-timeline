@@ -2366,3 +2366,94 @@ body.tl-dragging { cursor: grabbing; }
 @media (pointer: coarse) {
   .tl-rail .tl-iconbtn, .tl-timerail .tl-iconbtn { width: 36px; height: 36px; }
 }
+
+/* ── THE LINEAGE TREE (Flow) ──────────────────────────────────────────────────
+   Before → this → after, as a small tree of chips (flow.ts paintStrip). The owner:
+   "In flow I suggest we could move this under the window view? When I click around
+   the ancestors or children, nicely animate." So it is no longer pinned over the
+   plate: flow.ts placeStrip() stands it directly UNDER THE SELECTION CARD, on the
+   card's left edge, at the card's width and the card's 10px gap, in the card's own
+   material, so the two read as one unit (above the card when there is no room under
+   it, back over the plate when there is room for neither). On a phone it rides just
+   above the bottom sheet as one scrollable row.
+
+   It stays a child of Flow's .tl-canvasbox, so it leaves with the view and keeps its
+   place in the tab order; position:fixed lets it line up with the card, which is
+   fixed too. Layout only here: placement and the walk's FLIP motion are flow.ts.
+
+   data-mode   row   — the three-column tree: before | this | after
+               stack — the same tree wrapped to the card's width: what came before,
+                       then the selection, then what came after, indented, with a
+                       bracket and a branch (too wide for the card as a row)
+   data-where  below · above (the card) · sheet (phone) · plate (fallback)       */
+.flow-lineage {
+  position: fixed;
+  left: 0; top: 0;
+  z-index: var(--tl-z-panel);
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: max-content max-content max-content;
+  column-gap: 16px;
+  align-items: center;
+  /* the tracks never stretch to the box: a walk animates the box's height, and
+     the chips must not drift inside it while it does */
+  align-content: start;
+  padding: 7px 9px;
+  overflow: hidden;
+  background: var(--tl-surface-over);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  backdrop-filter: blur(14px) saturate(1.3);
+  border: var(--tl-hairline);
+  border-radius: var(--tl-radius-md);
+  box-shadow: var(--tl-shadow-card);
+  font-family: var(--tl-font-ui);
+  font-size: var(--tl-text-xs, 12px);
+  color: var(--tl-ink);
+}
+.flow-lineage__col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.flow-lineage__col[data-side="before"] { align-items: flex-end; }
+.flow-lineage__col[data-side="after"] { align-items: flex-start; }
+.flow-lineage__chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  box-sizing: border-box;
+  min-width: 0; max-width: 100%;
+  margin: 0; padding: 2px 7px;
+  border: 1px solid var(--tl-rule);
+  border-radius: var(--tl-radius-sm, 3px);
+  background: transparent;
+  color: var(--tl-ink);
+  font: inherit; font-weight: 500; line-height: 1.45;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.flow-lineage__chip[aria-current] { border-color: var(--tl-ink); font-weight: 700; cursor: default; }
+/* off this window: a click pans there first */
+.flow-lineage__chip[data-off] { border-style: dashed; }
+.flow-lineage__sw { flex: none; width: 9px; height: 9px; border-radius: 2px; }
+.flow-lineage__nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.flow-lineage__none { color: var(--tl-ink-3); padding: 0 2px; white-space: nowrap; }
+.flow-lineage__joins {
+  position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  overflow: visible; pointer-events: none;
+  color: var(--tl-ink-3);
+}
+/* pathLength=1 on every connector, so one dash is the whole line and a walk can
+   draw it on by sliding the offset from 1 to 0 */
+.flow-lineage__joins path { fill: none; stroke: currentColor; stroke-width: 1; stroke-dasharray: 1; }
+/* a chip that left the tree, fading where it stood */
+.flow-lineage__ghost { position: absolute; margin: 0; pointer-events: none; }
+
+/* WRAPPED: one column, read top to bottom — before, this, after */
+.flow-lineage[data-mode="stack"] { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
+.flow-lineage[data-mode="stack"] .flow-lineage__col { align-items: flex-start; }
+.flow-lineage[data-mode="stack"] .flow-lineage__col[data-side="before"] { padding-left: 14px; }
+.flow-lineage[data-mode="stack"] > .flow-lineage__chip { justify-self: start; margin-left: 14px; max-width: calc(100% - 14px); }
+.flow-lineage[data-mode="stack"] .flow-lineage__col[data-side="after"] { padding-left: 30px; }
+/* clamped to the room under (or over) the card: the list scrolls, the card never moves */
+.flow-lineage[data-clamp] { overflow-y: auto; scrollbar-width: thin; }
+/* over the plate (the fallback): the side columns may shrink, names end in "…" */
+.flow-lineage[data-where="plate"] { grid-template-columns: minmax(0, max-content) max-content minmax(0, max-content); }
+/* on a phone, one row above the sheet that scrolls sideways under the thumb */
+.flow-lineage[data-where="sheet"] { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.flow-lineage[data-where="sheet"]::-webkit-scrollbar { display: none; }
+.flow-lineage[data-where="sheet"] .flow-lineage__chip { min-height: 28px; }
