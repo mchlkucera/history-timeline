@@ -24,7 +24,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   catColor, clampDomain, fmtBig, fmtRange, fmtSpan, fmtYear, hideTip, initData, onAtlas, setGotoTab, setLanes, SelStore,
-  TimeStore, tokens, warmAtlas, YMAX, YMIN, YREF,
+  TimeStore, tokens, tv, ty, warmAtlas, YMAX, YMIN, YREF,
   type Datasets,
 } from '@/render/shared';
 import { buildRelIndex } from '@/render/relations';
@@ -50,9 +50,9 @@ import { ViewNotes, VIEW_NOTES, Welcome, type WelcomeState } from './Onboarding'
 import { AnchoredMenu } from './TopMenu';
 
 /** ONE SCALE ON EVERY VIEW (timerail.ts). The map's deep-time stub — eras,
- *  1 Ga, 250 Ma, 66 Ma squeezed into the left quarter — is gone: Deep time is
- *  the globe's own scale, and a map year before 3000 BCE pins the needle to
- *  the left end while the readout prints the age. */
+ *  1 Ga, 250 Ma, 66 Ma squeezed into the left quarter — is gone: the bar is
+ *  the board's own piecewise scale, and a map year before 3000 BCE slides the
+ *  window back to it — to Rodinia on the Map, to the Big Bang on Timeline. */
 
 // ── The information architecture ────────────────────────────────────────────
 // Ten flat tabs do not fit a 44px rail: ten uppercase items is ~700px of
@@ -1693,7 +1693,7 @@ export default function Lab() {
   }, [go]);
 
   // ═══ THE TIME RAIL ═══════════════════════════════════════════════════════
-  // One scale mapping (rail.ts) drives the index, the snapshot ticks and the
+  // One scale mapping (timerail.ts) drives the index, the ticks and the
   // span bracket. Both runtime inputs are set every time the index moves and on
   // resize: --tl-index-pos is a percentage of the SCALE, --tl-index-x is that
   // same point in stage pixels (the scale is inset by the readout and the
@@ -1780,11 +1780,10 @@ export default function Lab() {
        ticks. Everything below places itself with railPos, i.e. in that window. */
     if (mode !== 'off') {
       if (mode === 'legend') railFollow(-3000, 1994);
-      else if (mode === 'live') railFollow(...(() => {
+      else if (mode === 'live') {
         const y = v === 'map' ? TimeStore.year : v === 'pop' ? Pop.year() : Horizon.year;
-        return [y, y] as [number, number];
-      })());
-      else {
+        railFollow(y, y);
+      } else {
         const s0: any = v === 'flow' ? Flow : v === 'braid' ? Braids.religion
           : v === 'ideology' ? Braids.ideology : v === 'conn' ? Conn : TL;
         railFollow(Number(s0.d0), Number(s0.d1));
@@ -1812,7 +1811,7 @@ export default function Lab() {
         // nothing at all — the same floor #railSpan uses.
         selEl.style.width = Math.max(0.5, b0 - a0) + '%';
         selEl.style.setProperty('--tl-sel-hue', dotVar(sub.cat));
-        selEl.dataset.open = (Math.min(sub.start, sub.end) < Rail.a ? 'l' : '') + (Math.max(sub.start, sub.end) > Rail.b ? 'r' : '');
+        selEl.dataset.open = (tv(Math.min(sub.start, sub.end)) < Rail.a ? 'l' : '') + (tv(Math.max(sub.start, sub.end)) > Rail.b ? 'r' : '');
       }
     }
 
@@ -2267,6 +2266,11 @@ export default function Lab() {
     if (a < YMIN) { b += YMIN - a; a = YMIN; }
     b = Math.min(b, YMAX);
     if (v === 'zoom' || v === 'vertical') {
+      // THE BOARD'S SCALE IS PIECEWISE, AND SO IS THE BAR (timerail.ts): a band
+      // dragged into deep time keeps its width on that scale, not in years —
+      // a 1,000-year window carried to 10 Gya is a sliver no one asked for.
+      const hv = (tv(TL.d1) - tv(TL.d0)) / 2;
+      [a, b] = clampDomain(ty(tv(y) - hv), ty(tv(y) + hv));
       if (live) { TL.d0 = a; TL.d1 = b; TL.paint(); }   // paint() also drives the vertical projection
       else TL.animTo(a, b);
       return;

@@ -33,13 +33,9 @@ export let WORLDS: Record<string, any[]> = {};
  * costs a request on the critical path for 130 bytes; a head section of
  * worlds.json still costs the atlas. A constant costs nothing and is available
  * synchronously at module scope, which is what YEARS' callers assume — and the
- * app ALREADY compiles this in three other places (rail.ts's SNAPSHOTS, the
- * "…/18" readout, the slider's max of 17). The atlas is a build artefact of the
- * same corpus, so the file is checked against this list on arrival in dev.
- *
- * (Note the −1: the atlas's turn-of-era snapshot is 1 BCE, while rail.ts's
- * SNAPSHOTS engraves 1 CE. The two lists are otherwise identical and rail.ts
- * should read this one — a one-line change in a file this agent does not own.)
+ * app ALREADY compiles this in two other places (the "…/18" readout, the
+ * slider's max of 17). The atlas is a build artefact of the same corpus, so the
+ * file is checked against this list on arrival in dev.
  */
 export const ATLAS_YEARS: readonly number[] = Object.freeze([
   -3000, -1000, -323, -1, 400, 800, 1000, 1279, 1492, 1600, 1715, 1783, 1815, 1880, 1914, 1938, 1960, 1994,
@@ -513,11 +509,31 @@ export function timeTicks(d0: number, d1: number, Wpx: number): { y: number; lab
     const decadePx = Wpx * (A0 * Math.LN10) / spanV;   // px between 10^n and 10^(n+1)
     const hi = Math.min(d1, SEAM);
     const mults = decadePx >= 110 ? [1, 2, 5] : [1];
+    const n0 = out.length;
     for (let n = 4; n <= 10; n++) {
       for (const m of mults) {
         const a = m * Math.pow(10, n), y = YREF - a;
         if (y < d0 || y > hi) continue;
         out.push({ y, label: fmtAgo(a) });
+      }
+    }
+    // A NARROW DEEP WINDOW (under a decade of years-ago) holds one 1·2·5
+    // decade tick or none — the bar on the
+    // Map at 250 Ma shows ~190–310 Ma, between 200 and 500. Over a span that
+    // short the log scale is nearly linear, so it is ticked in even steps of
+    // years-ago instead ("300 Mya", "290 Mya", …), bounded like the linear part.
+    if (YREF - d0 < 10 * (YREF - hi)) {
+      const aLo = YREF - hi, aHi = YREF - d0, spanA = aHi - aLo;
+      const nl = Math.max(2, Math.floor(14 * (tv(hi) - v0) / spanV));
+      if (spanA > 0) {
+        const p = Math.pow(10, Math.floor(Math.log10(spanA / nl)));
+        const step = [1, 2, 5].map(m => m * p).find(s => spanA / s <= nl) ?? 10 * p;
+        const unit = aHi >= 1e9 ? 1e9 : aHi >= 1e6 ? 1e6 : 1e3;
+        const sig = Math.min(6, Math.max(3, Math.ceil(Math.log10(aHi / step)) + 1));
+        const lab = (a: number) => a < unit ? fmtAgo(a)
+          : String(parseFloat((a / unit).toPrecision(sig))) + (unit === 1e9 ? ' Gya' : unit === 1e6 ? ' Mya' : ' kya');
+        out.length = n0;
+        for (let k = Math.ceil(aLo / step); k * step <= aHi; k++) out.push({ y: YREF - k * step, label: lab(k * step) });
       }
     }
   }
@@ -545,6 +561,20 @@ export function timeTicks(d0: number, d1: number, Wpx: number): { y: number; lab
     lastPx = px; lastW = w; kept.push(t);
   }
   return kept;
+}
+
+/** One tick in the one shared year form (fmtYear 'axis'): the era tick stands
+ *  at year 1 — "1 CE" — not at a year 0 that never was. Deep-time ticks
+ *  ("12 kya") keep their own form. */
+export const axisTick = (t: { y: number; label: string }): { y: number; label: string } => {
+  if (t.label !== fmtY(t.y)) return t;
+  const y = t.y === 0 ? 1 : t.y;
+  return { y, label: fmtYear(y, 'axis') };
+};
+/** The axis ticks every ruler draws — the board's top axis, the vertical
+ *  gutter and the bottom bar (timerail.ts), so all of them say "1 CE". */
+export function axisTicks(d0: number, d1: number, px: number): { y: number; label: string }[] {
+  return timeTicks(d0, d1, px).map(axisTick);
 }
 
 // ---------- colour utilities shared by the timeline family ----------
