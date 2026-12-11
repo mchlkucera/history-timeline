@@ -1075,7 +1075,9 @@ export function Ribbons(cfg: RibbonCfg) {
       this.stripFlip = null;
       if (!f || !s || reduceMotion() || typeof s.animate !== 'function') return;
       const root = getComputedStyle(document.documentElement);
-      const dur = parseFloat(root.getPropertyValue('--tl-dur-slow')) || 260;
+      // the token as served: "260ms" in the source, ".26s" once the CSS is minified
+      const raw = root.getPropertyValue('--tl-dur-slow').trim(), n = parseFloat(raw);
+      const dur = Number.isFinite(n) && n > 0 ? (/ms$/.test(raw) ? n : n * 1000) : 260;
       const easing = root.getPropertyValue('--tl-ease').trim() || 'ease-out';
       const nb = s.getBoundingClientRect(), o = fixedOrigin(s);
       const px = (n: number) => Math.round(n * 10) / 10 + 'px';
@@ -1083,6 +1085,8 @@ export function Ribbons(cfg: RibbonCfg) {
         { left: px(f.box.left - o.x), top: px(f.box.top - o.y), width: px(f.box.width), height: px(f.box.height) },
         { left: px(nb.left - o.x), top: px(nb.top - o.y), width: px(nb.width), height: px(nb.height) },
       ], { duration: dur, easing });
+      // this tree's own connectors, taken before the old ones are copied in to fade
+      const paths = [...s.querySelectorAll(':scope > .flow-lineage__joins path')];
       const stay = new Set<string>();
       for (const el of s.querySelectorAll<HTMLElement>(':scope .flow-lineage__chip[data-id]')) {
         const was = f.chips.get(el.dataset.id!);
@@ -1113,7 +1117,7 @@ export function Ribbons(cfg: RibbonCfg) {
       for (const [id, c] of f.chips) if (!stay.has(id)) ghost(c.el, c.r, dur * .6);
       if (f.joins) ghost(f.joins.el, f.joins.r, dur * .35);
       // the connectors redraw: drawn on once the chips have nearly landed
-      s.querySelectorAll(':scope > .flow-lineage__joins path').forEach(p => p.animate(
+      paths.forEach(p => p.animate(
         [{ strokeDashoffset: '1' }, { strokeDashoffset: '0' }],
         { duration: dur * .55, delay: dur * .45, easing, fill: 'backwards' }));
     },
