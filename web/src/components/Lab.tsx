@@ -23,7 +23,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  catColor, clampDomain, fmtBig, fmtRange, fmtSpan, fmtYear, GEO, hideTip, initData, onAtlas, setGotoTab, setHidden, setLanes, setText, SelStore,
+  catColor, clampDomain, fmtBig, fmtRange, fmtSpan, fmtYear, GEO, hideTip, initData, onAtlas, setGotoTab, setHidden, setLanes, setText, setVar, SelStore,
   TimeStore, tokens, tv, ty, warmAtlas, YMAX, YMIN, YREF,
   type Datasets,
 } from '@/render/shared';
@@ -1814,6 +1814,13 @@ export default function Lab() {
   // same point in stage pixels (the scale is inset by the readout and the
   // transport, the canvas is not). Driving both from the percentage alone puts
   // them about 9% apart at 1440px.
+  //
+  // EACH IS WRITTEN ON THE ONE ELEMENT THAT READS IT, never on #app. A custom
+  // property on the app root re-styles the whole tree, and the index moves on
+  // every frame of a pan: with the old offsetLeft read straight after it, that
+  // was a forced ~10ms restyle of everything per frame at 4x throttle (perf
+  // trace, 11. 12. 2026). The scale's box is cached for the same reason and
+  // dropped when the scale or the window resizes (railBox below).
   /**
    * WHERE THE READER IS POINTING, IN YEARS — asked of the renderer, in the
    * renderer's own coordinates, and null when the pointer is not on the canvas.
@@ -1865,6 +1872,8 @@ export default function Lab() {
      global moment — which is what the rest of the app means by "where you are"
      and, on the timeline, is the window's centre. */
   const heldCursor = useRef<number | null>(null);
+  /** #railScale's offsetLeft/offsetWidth, read once and kept until it resizes */
+  const railBox = useRef<{ left: number; width: number } | null>(null);
 
   /* RAIL LABELS NEVER TOUCH: the bar's labels come from shared.ts timeTicks,
      which culls by measured label width before anything is drawn (timerail.ts
@@ -1872,23 +1881,26 @@ export default function Lab() {
      labels it thinned. */
 
   const syncRail = useCallback(() => {
-    const app = document.getElementById('app');
     const scale = document.getElementById('railScale');
-    if (!app || !scale) return;
+    if (!scale) return;
     const v = viewRef.current;
     const mode = VIEWS[v].rail;
     const rp = railPos;
 
-    const setIndex = (pct: number) => {
-      app.style.setProperty('--tl-index-pos', pct + '%');
-      app.style.setProperty('--tl-index-x', (scale.offsetLeft + pct / 100 * scale.offsetWidth) + 'px');
-    };
     const txt = (id: string, s: string) => setText(document.getElementById(id), s);   // per frame: shared.ts setText
 
     const span = document.getElementById('railSpan');
     const index = document.getElementById('railIndex');
     const line = document.getElementById('indexLine');
     const generic = document.getElementById('railRange') as HTMLInputElement | null;
+    // on the index and on the stub themselves, not on #app (see THE TIME RAIL)
+    const setIndex = (pct: number) => {
+      if (index) setVar(index, '--tl-index-pos', pct + '%');
+      if (line) {
+        const b = railBox.current ??= { left: scale.offsetLeft, width: scale.offsetWidth };
+        setVar(line, '--tl-index-x', (b.left + pct / 100 * b.width) + 'px');
+      }
+    };
 
     /* THE BAR'S WINDOW (timerail.ts). One window for every view: follow what
        this view means — the board's band, or the one year — then engrave the
@@ -2034,13 +2046,18 @@ export default function Lab() {
   // Both listeners repaint the canvases on a theme change and must stay.
   useEffect(() => {
     if (!ready) return;
-    const onResize = () => { rerenderAll(); syncRail(); };
+    const onResize = () => { railBox.current = null; rerenderAll(); syncRail(); };
     addEventListener('resize', onResize);
+    // the scale also changes width without the window doing so (the readout's
+    // text, the rail cells a view swaps in): drop its cached box then too
+    const scaleEl = document.getElementById('railScale');
+    const ro = scaleEl ? new ResizeObserver(() => { railBox.current = null; }) : null;
+    if (ro && scaleEl) ro.observe(scaleEl);
     const mq = matchMedia('(prefers-color-scheme: dark)');
     mq.addEventListener('change', rerenderAll);
     const mo = new MutationObserver(rerenderAll);
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => { removeEventListener('resize', onResize); mq.removeEventListener('change', rerenderAll); mo.disconnect(); };
+    return () => { removeEventListener('resize', onResize); mq.removeEventListener('change', rerenderAll); mo.disconnect(); ro?.disconnect(); };
   }, [ready, syncRail]);
 
   // the bar's own easing and edge-scroll repaint through the same function

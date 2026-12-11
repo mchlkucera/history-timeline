@@ -1158,6 +1158,8 @@ export function hideTip() { const tip = getTip(); if (tip) tip.style.display = '
    (120 of 120 frames → 0).  */
 export function setHidden(el: HTMLElement, v: boolean) { if (el.hidden !== v) el.hidden = v; }
 export function setAttr(el: Element, name: string, v: string) { if (el.getAttribute(name) !== v) el.setAttribute(name, v); }
+/** an inline custom property, written only when it changes (a same-value write still re-styles) */
+export function setVar(el: HTMLElement, name: string, v: string) { if (el.style.getPropertyValue(name) !== v) el.style.setProperty(name, v); }
 export function setText(el: Element | null, v: string) {
   if (!el || el.textContent === v) return;
   const c = el.firstChild;
