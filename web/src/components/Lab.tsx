@@ -23,7 +23,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  catColor, clampDomain, fmtBig, fmtRange, fmtSpan, fmtYear, hideTip, initData, onAtlas, setGotoTab, setLanes, SelStore,
+  catColor, clampDomain, fmtBig, fmtRange, fmtSpan, fmtYear, GEO, hideTip, initData, onAtlas, setGotoTab, setLanes, SelStore,
   TimeStore, tokens, warmAtlas, YMAX, YMIN, YREF,
   type Datasets,
 } from '@/render/shared';
@@ -44,7 +44,7 @@ import { Conn, initConn, loadRelations } from '@/render/connections';
 import { searchCorpus, searchLayers, queryMatch, setSearchAliases, yearOf, type Haystack, type Hit, type LayerHit } from '@/render/search';
 import { Layers, chooseContext, contextsOf, layerDef, openLaneAtTop, planReveal, reveal, type LaneCtx, type RevealPlan } from '@/render/layers';
 import { kidsOf } from '@/render/pocket';
-import { describe, perspectiveSpan, placeOf, setPolityAliases, type Subject } from '@/render/subject';
+import { describe, interiorPoint, perspectiveSpan, placeOf, setPolityAliases, type Subject } from '@/render/subject';
 import { bindReadingTooltip, Rail, railDragBegin, railDragEnd, railDragMove, railFollow, railPaint, railPos, railYear } from '@/render/timerail';
 import { ViewNotes, VIEW_NOTES, Welcome, type WelcomeState } from './Onboarding';
 import { AnchoredMenu } from './TopMenu';
@@ -629,6 +629,23 @@ const rowKey = (r: SRow): string => r.k === 'c' ? 'c:' + r.h.id : r.k === 'l' ? 
 /** A row that unfolds into actions when the selection reaches it. */
 const unfolds = (r: SRow | undefined): boolean => !!r && ((r.k === 'c' && r.to !== null) || (r.k === 'l' && !!r.story));
 
+/* A VIEW WORD PICKS THE VIEW. "'russian empire flow' in search should make it
+   possible for me to quickly go to the right entity and view (in flow)"
+   (Michal, 11. 12. 2026). A leading or trailing "flow", "map" or "timeline" —
+   also "in flow", "on the map" — is taken off for matching, and the subject's
+   action for that view leads its unfolded row, so ↵ lands there. `want` is the
+   action's key. A word alone ("map") is still a query for the view itself. */
+type Want = 'flow' | 'map' | 'tl';
+const VIEW_WORD: Record<string, Want> = { flow: 'flow', map: 'map', timeline: 'tl' };
+function viewWord(raw: string): { q: string; want: Want } | null {
+  const s = raw.trim();
+  let m = s.match(/^(.+?)\s+(?:(?:in|on)\s+(?:the\s+)?)?(flow|map|timeline)$/i);
+  if (m && m[1].trim().length >= 2) return { q: m[1].trim(), want: VIEW_WORD[m[2].toLowerCase()] };
+  m = s.match(/^(?:(?:in|on)\s+(?:the\s+)?)?(flow|map|timeline)\s+(.+)$/i);
+  if (m && m[2].trim().length >= 2) return { q: m[2].trim(), want: VIEW_WORD[m[1].toLowerCase()] };
+  return null;
+}
+
 /* ── WHERE DO YOU WANT TO SEE IT? ─────────────────────────────────────────────
    The owner (10. 12. 2026): "only one result for mozart is shown - and i can
    select in which context i want him - which lane i want to see him?"
@@ -916,6 +933,7 @@ function showInFlow(pid: string) {
     Flow.animTo(f0, f1);
     TimeStore.set(Math.min(f1, Math.max(f0, item ? item.start : (f0 + f1) / 2)), 'ui');   // the needle lands too (N15)
   }
+  seenSel.flow = SelStore.id;                  // Flow has shown it: arriving there does not land again
 }
 
 /**
@@ -1026,6 +1044,96 @@ let laneClaimed: string | null = null;
  *  starts. Module-level like laneClaimed: a ref read in a callback the render
  *  passes down trips the compiler's refs-during-render rule. */
 let landingGen = 0;
+
+/* ── ARRIVING ON A VIEW LANDS ON THE SELECTION ────────────────────────────────
+   "When I have something selected in map and go to timeline I should get zoomed
+   in on it — even if I don't click through the window but through main window."
+   And: "Same as going between map/timeline/flow — I always move the view to the
+   currently selected entity." (Michal, 11. 12. 2026)
+
+   So a switch by tab or key does what the card's own button for that view does
+   (Lab's arriveRef) — but ONLY for a selection that view has not shown yet, and
+   only when it is not already on screen there. This is the memory half: the
+   selection each view last showed. A selection made ON a view is shown by it; a
+   card or search landing marks its destination. Flipping 1 → 2 → 1 with nothing
+   new selected therefore never moves anything, even if the reader has since
+   scrolled the thing away: that was their hand, and 3405cf7's rule
+   ("switching views never moves the Timeline") stands for it. */
+type Seat = 'tl' | 'map' | 'flow';
+const seenSel: Record<Seat, string | null> = { tl: null, map: null, flow: null };
+const seatOf = (v: ViewId): Seat | null =>
+  v === 'zoom' || v === 'vertical' ? 'tl' : v === 'map' ? 'map' : v === 'flow' ? 'flow' : null;
+
+/** Is the selection's mark ON SCREEN on the timeline right now — inside the
+ *  time window, its row inside the visible band (under the masthead, above a
+ *  phone's bottom-sheet card), not hidden under a side card — and the window
+ *  near its scale? "I should get ZOOMED IN on it": a 196-year empire on the
+ *  5,000-year default window is a sliver, so a window more than four times its
+ *  landing frame (perspectiveSpan) is not showing it. The mark itself, never
+ *  the dock's copy at the edge: a docked mark is a mark whose row scrolled away. */
+function tlShows(v: ViewId, id: string, sub: Subject): boolean {
+  const [pa, pb] = perspectiveSpan(sub);
+  if (pb > pa && TL.d1 - TL.d0 > (pb - pa) * 4) return false;
+  if (v === 'vertical') {
+    const r = VT.anchorOf(id), cv = VT.cv as HTMLCanvasElement | null;
+    if (!r || !cv) return false;
+    const c = cv.getBoundingClientRect();
+    return r.right > c.left && r.left < c.right && r.bottom > c.top && r.top < c.bottom;
+  }
+  const sc = TL.scroller(), b = TL.cv && TL.cv.clientWidth ? TL.pickBox(id) : null;
+  if (!sc || !sc.clientHeight || !b) return false;
+  const r = TL.rectOf(b), port = sc.getBoundingClientRect();
+  const top = port.top + TL.mastH;
+  let bot = port.bottom;
+  const card = document.querySelector('.tl-selcard:not([hidden])') as HTMLElement | null;
+  if (card) {
+    const c = card.getBoundingClientRect();
+    if (c.left <= port.left + 8 && c.top > top + (bot - top) * 0.4) bot = Math.min(bot, c.top - 8);
+    else {
+      // a side card covering the mark's whole visible part (centreMark's test)
+      const x0 = Math.max(r.left, port.left), x1 = Math.min(r.right, port.right);
+      if (x1 > x0 && x0 >= c.left && x1 <= c.right && r.bottom > c.top && r.top < c.bottom) return false;
+    }
+  }
+  const cy = r.top + r.height / 2;
+  return cy > top && cy < bot && r.right > port.left && r.left < port.right;
+}
+
+/** Is it on the map as it stands? A polity or a clicked patch: its territory's
+ *  interior point is on the canvas (map.ts anchorOf, which answers null when it
+ *  is off-screen or not on this snapshot). A person or an event: the map is on
+ *  the snapshot nearest the year it happened, which is where the card sends it. */
+function mapShows(sub: Subject): boolean {
+  const M = WorldMap as any;
+  if (!sub.polity && !sub.minimal) return !Number.isFinite(sub.start) || M.ix === M.nearest(Math.round(sub.start));
+  return !!M.anchorOf(sub.id);
+}
+
+/** Pan the map so the selection's territory sits in the middle of the canvas —
+ *  its biggest patch's interior point, the same point anchorOf reports. */
+function mapCentreOnSel() {
+  const M = WorldMap as any;
+  const d = M.size?.(); if (!d) return;
+  let f = M.soloFeature();
+  const hi = f ? null : M.highlight();
+  if (!f && hi) for (const g of (GEO[M.year()] || [])) if ((hi.has(g.sov) || hi.has(g.name)) && (!f || g.area > f.area)) f = g;
+  const lp = f ? (f._lp === undefined ? (f._lp = interiorPoint(f)) : f._lp) : null;
+  if (!lp) return;
+  M.tx = d.cw / 2 - M.px(lp[0]) * M.k * d.s0;
+  M.ty = d.ch / 2 - M.py(lp[1]) * M.k * d.s0;
+  M.clampPan();
+  M.render();
+}
+
+/** Is its ribbon in Flow's window? Some of it comfortably inside — a fifth of
+ *  the window, or half of its own life — and its region not switched off. */
+function flowShows(pid: string): boolean {
+  const it = (Flow.items as any[]).find(p => p && p.id === pid);
+  if (!it) return true;                                  // Flow does not draw it: nothing to do
+  if (it.region && Flow.off.has(it.region)) return false;
+  const ov = Math.min(it.end, Flow.d1) - Math.max(it.start, Flow.d0);
+  return ov > 0 && (ov >= (Flow.d1 - Flow.d0) * 0.2 || ov >= (it.end - it.start) * 0.5);
+}
 
 /** WHAT TO CALL A VIEW ON THE ONE BUTTON THAT GOES THERE. The rail's own word
  *  for it — except the horizontal timeline, where the rail says "Horizontal"
@@ -1316,6 +1424,10 @@ export default function Lab() {
   // wiring closure reads the ref, so it can never be holding a stale copy.
   const goToRef = useRef<((id: string) => void) | null>(null);
   const showTlRef = useRef<((id: string) => void) | null>(null);
+  /** The arrival landing (set where goToSubject exists, called by the view effect). */
+  const arriveRef = useRef<((v: ViewId) => void) | null>(null);
+  /** The card's zoom to selection (SelCard wiring.locate) — landHere, forced. */
+  const locateRef = useRef<((id: string) => void) | null>(null);
   const flashRef = useRef<((lane: string) => void) | null>(null);
   /** the card's context menu: land a subject in one lane context (see landIn) */
   const landInRef = useRef<((id: string, ctx: LaneCtx) => void) | null>(null);
@@ -1591,6 +1703,8 @@ export default function Lab() {
           // the card's context line: land on the subject, then light its lane
           showLane: (id, lane) => { showTlRef.current?.(id); flashRef.current?.(lane); },
           landIn: (id, ctx) => { landInRef.current?.(id, ctx); },
+          // ZOOM TO SELECTION: the view you are on, framed on it, always
+          locate: (id) => { locateRef.current?.(id); },
           goTo: (id) => { goToRef.current?.(id); },
           // AT THE CURRENT GLOBAL YEAR — syncToYear moves the map to the nearest
           // snapshot without writing TimeStore back, so the rail keeps reading
@@ -1619,6 +1733,7 @@ export default function Lab() {
             } else {
               WorldMap.syncToYear(TimeStore.year);
             }
+            seenSel.map = SelStore.id;           // the map has shown it
             go('map');
           },
           /* SHOW THIS IN FLOW. "Timeline / Map / Cube — i am missing Flow here!"
@@ -1969,8 +2084,10 @@ export default function Lab() {
     // (a selection is never dropped by a view switch, not even onto a map in
     // deep time: the map clears it only when IT steps into deep time)
     heldCursor.current = null;            // a hover only previews: it never follows the reader to another view (N15)
-    if (ready) { renderTab(view); arriveAtMoment(view, spanHome.current[view]); syncRail(); SelCard.setView(view); }
+    if (ready) { renderTab(view); arriveAtMoment(view, spanHome.current[view]); syncRail(); SelCard.setView(view); arriveRef.current?.(view); }
   }, [view, ready, syncRail, writeUrl]);
+  // A selection made ON a view is one that view is showing (seenSel)
+  useEffect(() => SelStore.subscribe(() => { const s = seatOf(viewRef.current); if (s) seenSel[s] = SelStore.id; }), []);
   // …nor outlives a new moment: a landing moves the needle even under a held hover (N15)
   useEffect(() => TimeStore.subscribe(() => { heldCursor.current = null; }), []);
 
@@ -2309,6 +2426,8 @@ export default function Lab() {
   const LAYER_CAP = 4;
   const VIEW_CAP = 5;
   const [sRows, setSRows] = useState<SRow[]>([]);
+  /** The view a word in the query named ("rome map"), or null (viewWord). */
+  const [sWant, setSWant] = useState<Want | null>(null);
   /* RECENTS (audit D18): an empty ⌘K showed nothing. The last five things taken
      from the list are kept by id and name, and rebuilt through buildRows so a
      recent row is exactly the row the word would give. */
@@ -2675,11 +2794,12 @@ export default function Lab() {
    * one ever did arrive, the guard below frames nothing — the phantom zoom
    * stays impossible whichever way the mistake is made.
    */
-  const goToSubject = useCallback((id: string, to: ViewId = 'zoom', from: SelSource = 'point') => {
+  const goToSubject = useCallback((id: string, to: ViewId = 'zoom', from: SelSource = 'point', keepMoment = false) => {
     const sub = describe(id);
     if (!sub) return;
     const plan = planReveal(id);
     if (plan.need === 'never') return;                 // frame nothing
+    seenSel.tl = id;                                   // the timeline has shown it
     laneClaimed = plan.layer;                          // this one is mine to announce
     const moved = reveal(plan);
     laneClaimed = null;
@@ -2697,7 +2817,13 @@ export default function Lab() {
     // was not looking. It also keeps the card out of the notice explaining it.
     SelCard.select(id, null, null, moved ? 'search' : from);
     const [a, b] = perspectiveSpan(sub);
-    landYear = Number.isFinite(sub.start) ? { y: Math.round(sub.start), at: performance.now() } : null;
+    // A TAB ARRIVAL KEEPS THE MOMENT when the thing was alive in it: the reader
+    // chose that year on the map or in Flow, and the way back must find it
+    // there, not at the year the thing began. Otherwise its start, as ever.
+    const y0 = TimeStore.year, end = Number.isFinite(sub.end) ? sub.end : sub.start;
+    const keep = keepMoment && Number.isFinite(y0) && y0 >= sub.start && y0 <= end;
+    landYear = keep ? { y: Math.round(y0), at: performance.now() }
+      : Number.isFinite(sub.start) ? { y: Math.round(sub.start), at: performance.now() } : null;
     frameSettled(a, b, landYear ? landYear.y : undefined);
     if (landYear) TimeStore.set(landYear.y, 'tl');
     go(to);
@@ -2724,6 +2850,41 @@ export default function Lab() {
     setNotice(null);
   }, [go, flashLayer, centreMark]);
   useEffect(() => { showTlRef.current = (id: string) => goToSubject(id, 'zoom', 'point'); }, [goToSubject]);
+
+  /* LAND ON THE SELECTION WHEN THE READER ARRIVES (see seenSel). Called by the
+     view effect after the arrival's own courtesies (renderTab's moment pan,
+     arriveAtMoment) have run, so "is it on screen?" is asked of the window the
+     reader is about to see. Each branch is the card's own button for that view:
+     goToSubject for the Timeline, the card's Map and Flow cells (SelCard.act),
+     which travel to the snapshot or window where the thing is drawn. */
+  /* `force` is the card's ZOOM TO SELECTION (the crosshair, F): the reader
+     pressed it because they are lost, so it lands even on a thing already in
+     view — re-framed and ringed — and remembers nothing. */
+  const landHere = useCallback((v: ViewId, id: string, force: boolean) => {
+    const seat = seatOf(v);
+    if (!seat) return;
+    if (!force) { if (seenSel[seat] === id) return; seenSel[seat] = id; }
+    const sub = describe(id);
+    if (!sub) return;
+    if (seat === 'tl') {
+      if (planReveal(id).need === 'never') return;     // no lane can draw it
+      // a courtesy tween in flight (deep time) is a window still moving: land
+      if (!force && !TL._flying && tlShows(v, id, sub)) return;
+      goToSubject(id, v, 'point', true);
+    } else if (seat === 'map') {
+      if (!force && mapShows(sub)) return;
+      SelCard.act('map');                              // to the snapshot it is drawn in
+      if (force || !(WorldMap as any).anchorOf(id)) mapCentreOnSel();
+    } else {
+      if (!sub.polity || (!force && flowShows(sub.polity))) return;
+      SelCard.act('flow');                             // showInFlow: region on, window on its life
+      holdSpan = null;                                 // the arrival pan already ran; hold nothing over
+    }
+  }, [goToSubject]);
+  useEffect(() => {
+    arriveRef.current = (v: ViewId) => { const id = SelStore.id; if (id) landHere(v, id, false); };
+    locateRef.current = (id: string) => landHere(viewRef.current, id, true);
+  }, [landHere]);
 
   /**
    * LAND IT IN THAT CONTEXT — the card's context menu and the search's action
@@ -2992,7 +3153,7 @@ export default function Lab() {
    * view above them because of a shared stem gets the common case backwards.
    * "cubism" is not a view at all, and leads with the movement either way.
    */
-  const buildRows = useCallback((raw: string): { rows: SRow[]; total: number } => {
+  const buildRows = useCallback((raw: string, want: Want | null = null): { rows: SRow[]; total: number } => {
     const q = raw.trim().toLowerCase();
     if (q.length < 2) return { rows: [], total: 0 };
     const { hits, total } = searchCorpus(raw, SEARCH_CAP, id => (kidsOf(id)?.kids || []).map(k => k.id));
@@ -3047,7 +3208,8 @@ export default function Lab() {
     const story = layers.find(l => { const d = layerDef(l.id); return !!d && d.kind === 'region' && d.facet === 'all' && d.subject !== 'CO'; });
     const lRows: SRow[] = layers.filter(l => l !== story).map(l => ({ k: 'l', l }));
     const vRows: SRow[] = views.map(v => ({ k: 'v', v }));
-    const body: SRow[] = story ? [{ k: 'l', l: story, story: true }, ...cRows, ...lRows]
+    // a named view asks for a thing to see there: the place's story lane steps behind it
+    const body: SRow[] = story ? (want ? [...cRows, { k: 'l', l: story, story: true }, ...lRows] : [{ k: 'l', l: story, story: true }, ...cRows, ...lRows])
       : laneFirst ? [...lRows, ...cRows] : [...cRows, ...lRows];
     return {
       rows: navFirst ? [...vRows, ...body] : [...body, ...vRows],
@@ -3232,12 +3394,13 @@ export default function Lab() {
       const meta = [pl && pl.label && pl.label !== sub.name ? pl.label : '', sub.polity ? '' : fmtYear(Math.round(sub.start))].filter(Boolean).join(', ');
       out.push({ key: 'map', glyph: 'map', label: 'Map', meta: meta || undefined, act: () => { remember(h); SelCard.select(id, null, null, 'search'); SelCard.act('map'); } });
     }
-    // THE VIEW YOU ARE ON LEADS when it can show it
-    const hereKey = view === 'map' ? 'map' : view === 'flow' ? 'flow' : null;
+    // THE VIEW THE QUERY NAMED LEADS ("russian empire flow"), else THE VIEW
+    // YOU ARE ON when it can show it
+    const hereKey = sWant ?? (view === 'map' ? 'map' : view === 'flow' ? 'flow' : null);
     const hi = hereKey ? out.findIndex(x => x.key === hereKey) : -1;
     if (hi > 0) out.unshift(...out.splice(hi, 1));
     return out;
-  }, [view, goToSubject, landIn, landingFor, landStory]);
+  }, [view, sWant, goToSubject, landIn, landingFor, landStory]);
 
   /** The rows on screen: the base list with the unfolded row's actions under it. */
   const [sUnfold, setSUnfold] = useState<string | null>(null);
@@ -3301,8 +3464,16 @@ export default function Lab() {
     const onInput = () => {
       const q = box.value.trim();
       setHasQ(!!box.value);
-      let { rows, total } = buildRows(box.value);
+      // A VIEW WORD is matched without the word; if nothing is left to find
+      // that way, the words were a name after all ("Hudson's Bay map"?) and
+      // the whole query is matched as today
+      const vw = viewWord(box.value);
+      let want: Want | null = vw ? vw.want : null;
+      let { rows, total } = buildRows(vw ? vw.q : box.value, want);
+      if (vw && !rows.some(r => r.k === 'c' && r.to !== null)) { ({ rows, total } = buildRows(box.value)); want = null; }
       const recent = !q;
+      if (recent) want = null;
+      setSWant(want);
       if (recent) {
         let saved: [string, string][] = [];
         try { saved = JSON.parse(localStorage.getItem('tl-recent') || '[]'); } catch { /* none */ }
@@ -3334,6 +3505,7 @@ export default function Lab() {
          his lane hidden dimmed the whole board and lit nothing. Dim only when
          something matched is drawn here; the row says where the rest is. */
       if (recent || !rows.some(r => r.k === 'c' && r.p.need === 'ready')) TL.setQuery('');
+      else if (vw && want) TL.setQuery(vw.q);           // dim by the name, not by "flow"
     };
     const onKey = (ev: KeyboardEvent) => {
       const k = ev.key;
