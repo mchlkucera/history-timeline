@@ -950,6 +950,7 @@ export const WorldMap = {
     this.nav = bindMapNav(cv, {
       zoomAt: (sx, sy, f) => this.zoomAt(sx, sy, f),
       panBy: (dx, dy) => this.panBy(dx, dy),
+      pinchAt: (sx, sy, f, dx, dy) => this.pinchAt(sx, sy, f, dx, dy),
       reset: () => this.resetView(),
       stepTime: dir => {
         const was = this.deep();
@@ -1073,16 +1074,25 @@ export const WorldMap = {
   /** Zoom by f about a canvas point — the one zoom path for pinch, buttons and
    *  double-click. In canvas pixels, independent of s0, so it survives the
    *  cover scale unchanged. */
-  zoomAt(sx: number, sy: number, f: number) {
+  zoomAt(sx: number, sy: number, f: number, paint = true) {
     const nk = clamp(this.k * f, this.kMin(), 9);
-    if (nk === this.k) return;
+    if (nk === this.k) return false;
     this.tx = sx - (sx - this.tx) * (nk / this.k); this.ty = sy - (sy - this.ty) * (nk / this.k);
-    this.k = nk; this._fade = null; this.clampPan(); this.savePlace(); this.render();
+    this.k = nk; this._fade = null; this.clampPan(); this.savePlace();
+    if (paint) this.render();
+    return true;
   },
   /** Move the sheet with the hand — the one pan path for drag, fling, pinch and keys. */
-  panBy(dx: number, dy: number) {
-    if (!dx && !dy) return;
-    this.tx += dx; this.ty += dy; this._fade = null; this.clampPan(); this.savePlace(); this.render();
+  panBy(dx: number, dy: number, paint = true) {
+    if (!dx && !dy) return false;
+    this.tx += dx; this.ty += dy; this._fade = null; this.clampPan(); this.savePlace();
+    if (paint) this.render();
+    return true;
+  },
+  /** A pinch frame (mapnav.ts): the zoom and the carry, then ONE paint. */
+  pinchAt(sx: number, sy: number, f: number, dx: number, dy: number) {
+    const z = this.zoomAt(sx, sy, f, false), p = this.panBy(dx, dy, false);
+    if (z || p) this.render();
   },
   resetView() { this.k = 1; this.centrePan(); PlateView.home('map'); this._plateRev = PlateView.rev; this.render(); },
   /**
