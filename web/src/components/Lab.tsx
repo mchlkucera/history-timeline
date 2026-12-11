@@ -4110,7 +4110,7 @@ export default function Lab() {
                  the masthead, and its contents are the layer board — a whole
                  instrument in its own column, which a duplicate filter row in
                  this panel could only disagree with. */
-              help: 'Scroll to zoom · drag to pan · click anything to select it',
+              help: 'Scroll to zoom · drag or swipe sideways to pan · click anything to select it',
             })}
             {/* map */}
             {ctrlPanel(['map'], {
