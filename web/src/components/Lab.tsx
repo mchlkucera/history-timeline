@@ -4302,10 +4302,10 @@ export default function Lab() {
                   ))}
                   {field('Style', (
                     <div className="tl-seg" id="popStyle" role="group" aria-label="How the field is drawn">
+                      <button className="tl-seg__item" data-v="heat"
+                        title="People per km², smoothed into a heatmap">Heat</button>
                       <button className="tl-seg__item" data-v="plate"
-                        title="One square per cell — the resolution of the claim is visible">Plate</button>
-                      <button className="tl-seg__item" data-v="field"
-                        title="The same numbers, smoothed">Field</button>
+                        title="One square per cell — the resolution of the claim is visible">Grid</button>
                     </div>
                   ))}
                 </>
