@@ -122,7 +122,7 @@
    (13/600, ink, one dot); every lane in a group reads only its own part at
    12/500 in ink-3, indented 12px, with no dot. Two lanes of one group are
    parted by air, not a rule — the only line is the one between groups. */
-.tl-lrow--b { padding-left: calc(var(--tl-space-2) + 28px); }   /* inside its group's header, not level with it */
+.tl-lrow--b { padding-left: calc(var(--tl-space-2) + 12px); }   /* inside its group's header, not level with it */
 .tl-lrow--b .tl-ldot { display: none; }
 .tl-lrow--b .tl-lname { font: 500 12px/20px var(--tl-font-ui); color: var(--tl-ink-3); }
 .tl-lrow--b:hover .tl-lname { color: var(--tl-ink); }
@@ -234,6 +234,11 @@
 .tl-lrow--fold .tl-lname--group { cursor: pointer; }
 .tl-lrow--fold:hover .tl-lname--group { color: var(--tl-ink); }
 .tl-lrow--group { align-items: center; }
+/* every lane folds like a group: its chevron sits close to the name it folds,
+   and folded it is one thin row that still names it — the whole row opens it */
+.tl-lrow--layer > .tl-lchev { margin-right: -6px; }
+.tl-lrow--shut { cursor: pointer; align-items: center; }
+.tl-lrow--shut .tl-lname { cursor: pointer; }
 /* …and a group showing SOME of its lanes reads as open: its lanes, then what it
    still folds away as one quiet row below them — "+ Art · Literature". */
 .tl-lrow--rest {

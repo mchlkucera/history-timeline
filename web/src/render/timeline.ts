@@ -331,6 +331,10 @@ const STEPS: ZStep[] = [
 const HYST = 0.045;
 // One settle, and the same one whichever way the ladder is climbed.
 const SETTLE_MS = 230;
+/** ONE CLOCK FOR EVERY FOLD: a group, a region, a lane, a pocket, a lane added
+ *  or removed. Eased out, so the board answers the click on the next frame;
+ *  the walking pace (SLEW_LANE) took 0.8-3.5 s to close a tall band. */
+export const FOLD_MS = 180;
 /* HOW WIDE THE LIMITER OPENS FOR A SETTLE, and why it opens at all.
    The limiter's ordinary caps — 2.2px a frame for a band, 2.5 for a row — are
    sized for things with NO clock of their own: a pan, a lane toggle, a preset
@@ -351,7 +355,6 @@ const SETTLE_MS = 230;
    — and, because the path it is following starts and ends at rest, what the eye
    gets at the wide end is a fast movement rather than a jump. */
 const SETTLE_PEAK = 1.6;
-const SETTLE_FRAMES = SETTLE_MS / 16.7;
 const PAD_FRAC = 0.30;      // soft window around the LATCHED window, each side
 const SLEW_ROW = 2.5;       // px/frame a single row's drawn height may move
 const SLEW_LANE = 2.2;      // px/frame a whole band's drawn height may move
@@ -969,7 +972,7 @@ export const TL = {
     this.pocket = this.pocket === id ? null : id;
     if (was && was !== this.pocket) this.pocketFolded(was);
     this._pkReveal = this.pocket;
-    this.ease(); this.paint();
+    this.fold(); this.paint();
   },
   /** SPEC-2 F · LAND AN ENTITY WITH ITS CONTENTS OPEN — search's "with his
    *  life, on its own row". Today's landing (home lane, selected, card open),
@@ -1162,12 +1165,13 @@ export const TL = {
      ("Europe · 2" in the gutter) — the same row a folded theme group is. */
   _rFold: new Set<string>(),
   _rFoldSel: null as string | null,
+  _shutSel: null as string | null,
   _rFoldG: new Map<string, GNode>(),
   regionFolded(g: string): boolean { return this._rFold.has(g); },
   toggleRegion(g: string) {
     if (this._rFold.has(g)) this._rFold.delete(g); else this._rFold.add(g);
     try { localStorage.setItem(RFOLD_KEY, JSON.stringify([...this._rFold])); } catch { /* private mode */ }
-    this.ease(); this.paint();
+    this.fold(); this.paint();
   },
   /** Teardown for the thumbnail subscription (the page has no unmount path
    *  today; this is the one place to call if it ever gets one). */
@@ -1250,6 +1254,15 @@ export const TL = {
     detail: Detail; hidden: boolean; grp: GNode | null; fold: string; temp: boolean;
   }[] {
     const out: any[] = [];
+    // A NEW SELECTION WHOSE HOME LANE IS FOLDED OPENS IT, as a region does (below)
+    const selS = SelStore.id;
+    if (selS !== this._shutSel) {
+      this._shutSel = selS;
+      const shut = selS ? lanesOf(selS).map(l => l.id).filter(id => Layers.isShut(id)) : [];
+      for (const id of shut) Layers.setShut(id, false, true);
+      if (shut.length) queueMicrotask(() => Layers.emit());
+    }
+    const shutting: string[] = [];
     for (const row of Layers.lanes()) {
       if (row.t === 'G') {
         out.push({
@@ -1277,6 +1290,16 @@ export const TL = {
         continue;
       }
       const d = layerDef(row.id); if (!d) continue;
+      // A FOLDED LANE is one thin row that still names it; its band closes in place
+      if (Layers.isShut(row.id)) {
+        out.push({
+          key: 'c:' + row.id, label: d.name, si: d.si, kind: 'group', isCur: false, isRegion: false,
+          layerId: null, detail: 1 as Detail, hidden: false, grp: row.group, temp: false,
+          fold: laneParts(d.name).lane, shut: row.id,
+        });
+        if (this._dh.has(row.id)) shutting.push(row.id);
+        continue;
+      }
       out.push({
         key: row.id, label: d.name, si: d.si, kind: d.kind,
         isCur: d.facet === 'all' && d.subject !== 'CO',
@@ -1307,7 +1330,7 @@ export const TL = {
     // its lanes sit under it as equal rows; folded, it is that one row and its
     // lanes close in place
     {
-      const lone = (d: any) => !d.grp && !d.temp && !d.dying && !!d.layerId && d.kind !== 'group';
+      const lone = (d: any) => !d.grp && !d.temp && !d.dying && ((!!d.layerId && d.kind !== 'group') || !!d.shut);
       const res: any[] = [];
       for (let i = 0; i < out.length;) {
         const d = out[i];
@@ -1327,6 +1350,17 @@ export const TL = {
         for (const r of run) if (this._dh.has(r.key)) res.push({ ...r, dying: true, hidden: true, grp: vg });
       }
       out.splice(0, out.length, ...res);
+    }
+    // a lane just folded closes under its thin row
+    for (const id of shutting) {
+      const i = out.findIndex((r: any) => r.key === 'c:' + id), d = layerDef(id);
+      if (i < 0 || !d) continue;
+      out.splice(i + 1, 0, {
+        key: id, label: d.name, si: d.si, kind: d.kind,
+        isCur: d.facet === 'all' && d.subject !== 'CO', isRegion: d.kind === 'region',
+        dying: true, layerId: id, detail: Layers.detail(id), hidden: true, grp: out[i].grp,
+        fold: '', temp: false,
+      });
     }
     // THE REMAINDER ROW. A folded group that shows some of its lanes reads as
     // open, and what it still folds away follows those lanes as one quiet row
@@ -1502,6 +1536,9 @@ export const TL = {
   step: -1,                    // the rung we are standing on; −1 until the first layout
   _stepFrom: -1,               // the rung the live settle is climbing FROM
   _sT0: 0,                     // when that settle started (0 = nothing settling)
+  _sMs: SETTLE_MS,             // how long it runs: a rung's settle or a fold
+  _sOut: false,                // a fold eases out; a rung's settle eases in and out
+  _pk0: new Map<string, number>(),   // each pocket's drawn height when the fold began
   /**
    * Every threshold crossing, newest last, capped at 64. `ms` is what the settle
    * ACTUALLY cost, measured from the crossing to the frame the last band arrived
@@ -1532,7 +1569,7 @@ export const TL = {
     while (i > 0 && vs > STEPS[i].v * (1 + HYST)) i--;
     if (i === this.step) return false;
     const from = this.step;
-    this.step = i; this._stepFrom = from; this._sT0 = now;
+    this.step = i; this._stepFrom = from; this._sT0 = now; this._sMs = SETTLE_MS; this._sOut = false;
     // every drawn height becomes this settle's starting point, so the ease runs
     // from where the eye last saw the band rather than from the old target
     for (const st of this._dh.values()) { st.r0 = st.row.slice(); st.e0 = st.ev.slice(); st.h0 = st.head; }
@@ -1548,9 +1585,19 @@ export const TL = {
   /** How far through the settle, eased. 1 when nothing is settling. */
   settleP(now: number) {
     if (this._sT0 <= 0) return 1;
-    const p = clamp((now - this._sT0) / SETTLE_MS, 0, 1);
+    const p = clamp((now - this._sT0) / this._sMs, 0, 1);
     if (p >= 1) { this._sT0 = 0; this._stepFrom = this.step; return 1; }
-    return p * p * (3 - 2 * p);
+    return this._sOut ? 1 - (1 - p) * (1 - p) : p * p * (3 - 2 * p);
+  },
+  /** A FOLD: every band, row and pocket eases from where it is drawn now to
+   *  its new target over FOLD_MS, on the settle's own machinery. Reduced
+   *  motion snaps (layout()), so the clock is not started at all. */
+  fold() {
+    this._noSnap = true;
+    if (reduceMotion()) return;
+    this._sT0 = performance.now(); this._sMs = FOLD_MS; this._sOut = true; this._stepFrom = this.step;
+    for (const st of this._dh.values()) { st.r0 = st.row.slice(); st.e0 = st.ev.slice(); st.h0 = st.head; }
+    this._pk0 = new Map(this._pk);
   },
   /** The visible importance tier for a layer: the rung's, offset by its detail dial.
    *  `detailed` means "everything we hold", which cannot mean "…once you have zoomed
@@ -2101,6 +2148,7 @@ export const TL = {
     const now = performance.now();
     const snap = (this._snap || this._lastCw !== cw || (now - this._lastLay) > IDLE_MS || reduceMotion())
       && !this._noSnap;
+    const late = clamp((now - this._lastLay) / 16.7, 1, 4);   // a dropped frame owes the settle its distance
     this._snap = false; this._noSnap = false; this._lastCw = cw; this._lastLay = now;
 
     // ── THE RUNG, AND THE LATCH ────────────────────────────────────────────
@@ -2667,8 +2715,10 @@ export const TL = {
           for (let r = 0; r < st.row.length; r++) mr = Math.max(mr, Math.abs(tOf(tRow, r, n) - tOf(st.r0, r, st.r0.length)));
           for (let r = 0; r < st.ev.length; r++) mr = Math.max(mr, Math.abs(tOf(tEv, r, m) - tOf(st.e0, r, st.e0.length)));
           const band = Math.abs((tHead + add(tRow) + add(tEv)) - (st.h0 + add(st.r0) + add(st.e0)));
-          kRow = Math.max(kRow, mr / SETTLE_FRAMES * SETTLE_PEAK);
-          kLane = Math.max(kLane, band / SETTLE_FRAMES * SETTLE_PEAK);
+          // an eased-out fold peaks at 2x its average speed, a smoothstep at 1.5x
+          const fr = this._sMs / 16.7, pk = (this._sOut ? 2 / 1.5 : 1) * SETTLE_PEAK * late;
+          kRow = Math.max(kRow, mr / fr * pk);
+          kLane = Math.max(kLane, band / fr * pk);
         }
         for (let r = 0; r < st.row.length; r++) { dr[r] = clamp(wRow(r) - st.row[r], -kRow, kRow); sum += dr[r]; }
         for (let r = 0; r < st.ev.length; r++) { de[r] = clamp(wEv(r) - st.ev[r], -kRow, kRow); sum += de[r]; }
@@ -2739,6 +2789,7 @@ export const TL = {
           let hd = this._pk.get(p.id) ?? 0;
           const diff = p.hT - hd;
           if (snap || reduceMotion() || Math.abs(diff) < 0.5) hd = p.hT;
+          else if (sp < 1 && this._sOut) { const f = this._pk0.get(p.id) ?? 0; hd = f + (p.hT - f) * sp; }
           else hd += Math.sign(diff) * Math.min(Math.abs(diff), Math.max(2, Math.abs(diff) * 0.24));
           if (hd !== p.hT) anim = true;
           if (hd <= 0 && p.id !== this.pocket) { this._pk.delete(p.id); this._pkAt.delete(p.id); } else this._pk.set(p.id, hd);
@@ -2870,6 +2921,7 @@ export const TL = {
   foldAt(my: number): GNode | null {
     const lay = this._lay; if (!lay) return null;
     const L = lay.lanes.find(l => l.isGroupHead && l.fold && my >= l.top && my < l.top + l.h);
+    if (L && L.key.startsWith('c:')) return { t: 'G', id: L.key, name: L.label, collapsed: true, kids: [] };
     return L ? L.grp : null;
   },
   hitAt(mx: number, my: number, pad = 0) {
@@ -3770,8 +3822,8 @@ export const TL = {
           const fa = clamp(L.h / FOLD_H, 0, 1);
           // the remainder row ("+ Art · Literature") is worded by its panel row;
           // the canvas words it only when there is no panel to do it
-          const isRest = L.key.startsWith('r:');
-          let x = isRest ? 20 : G + 6;
+          const isRest = L.key.startsWith('r:') || L.key.startsWith('c:');
+          let x = isRest ? (L.key.startsWith('c:') && laneParts(L.label).group ? 32 : 20) : G + 6;
           ctx.globalAlpha = fa; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
           if (solo && !isRest) {
             ctx.fillStyle = T.ink2; ctx.font = fontUI(12, 600);
@@ -4942,6 +4994,7 @@ export const TL = {
       // unless the docked selection is floating over that row (it wins, below).
       const fg = b && b.kind === 'dock' ? null : this.foldAt(my);
       if (fg && fg.id.startsWith('rg:')) { hideTip(); this.toggleRegion(fg.name); return; }
+      if (fg && fg.id.startsWith('c:')) { hideTip(); Layers.setShut(fg.id.slice(2), false); return; }
       if (fg) { hideTip(); if (this.openGroup) this.openGroup(fg.id); else Layers.openGroup(fg.id); return; }
       // THE DOCK. "Clicking it scrolls back to its row" — the selection is
       // already this one, so nothing is re-selected and nothing is re-framed.
