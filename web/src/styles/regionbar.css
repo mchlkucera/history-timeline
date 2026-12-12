@@ -1,8 +1,13 @@
-/* ── THE REGION BAR — render/regionbar.ts ──────────────────────────────────────
-   One row of chips in the canvas box's top-left, under the menu. One chip style:
-   a dot and a label. On is a filled pill in full ink; off is the bare label in the
-   quiet ink with its dot faded. On a phone it is one line that scrolls sideways. */
-.tl-regionbar {
+/* ── THE FILTER — render/regionbar.ts ──────────────────────────────────────────
+   "Concept one". One row under the menu, top-left of the canvas box (.tl-under):
+   a view's lead control (Flow's segment), then the folded filter button. Every
+   control in the row is the same height (32px; 36px on a coarse pointer) and wears
+   the top bar's control radius and hairline, on the float-over plate the map's
+   other chrome wears. Open, the button gives way to ONE LINE of picture chips —
+   regions | layers — ending in a ‹ that folds it. On a phone the chips open as a
+   bottom sheet of big tiles instead (.tl-filter__strip--sheet, moved to <body>). */
+.tl-under {
+  --tl-under-h: 32px;
   position: absolute;
   top: var(--tl-space-4, 8px);
   left: 22px;
@@ -10,53 +15,291 @@
   z-index: 3;
   display: flex;
   align-items: center;
-  gap: 2px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  gap: 8px;
   pointer-events: none;            /* the empty end of the row is still the canvas */
 }
-.tl-regionbar::-webkit-scrollbar { display: none; }
-.tl-regionbar > * { pointer-events: auto; }
-.tl-regionbar__chip {
+.tl-under > * { pointer-events: auto; }
+@media (pointer: coarse) { .tl-under { --tl-under-h: 36px; } }
+
+/* the plate every control in the row wears */
+.tl-filter__sum,
+.tl-filter__strip:not(.tl-filter__strip--sheet),
+.tl-under .tl-useg {
+  height: var(--tl-under-h);
+  box-sizing: border-box;
+  background: var(--tl-surface-over);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border: var(--tl-border) solid var(--tl-rule);
+  border-radius: var(--tl-radius-control);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .06);
+}
+
+.tl-filter { position: relative; display: flex; min-width: 0; }
+
+/* ── the folded button ──────────────────────────────────────────────────────── */
+.tl-filter__sum {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 7px 0 11px;
+  color: var(--tl-ink);
+  font: var(--tl-w-medium) var(--tl-text-body)/1 var(--tl-font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--tl-dur-fast) var(--tl-ease), border-color var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-filter__sum:hover { border-color: var(--tl-rule-strong); }
+.tl-filter__sum:focus-visible,
+.tl-fchip:focus-visible,
+.tl-filter__fold:focus-visible,
+.tl-filter__all:focus-visible { outline: 2px solid var(--tl-focus-ring, var(--tl-ink)); outline-offset: 1px; }
+.tl-filter[data-open="true"] .tl-filter__sum { display: none; }
+.tl-filter__txt { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tl-filter__txt--layers { color: var(--tl-ink-2); }
+.tl-filter__sep { flex: none; width: var(--tl-border); height: 14px; background: var(--tl-rule); }
+.tl-filter__chev { flex: none; display: block; width: 12px; height: 12px; color: var(--tl-ink-3); }
+.tl-filter__chev svg { display: block; width: 100%; height: 100%; }
+/* the on layers as tiny stacked thumbnails, each over the last */
+.tl-filter__stack { display: inline-flex; flex: none; }
+.tl-filter__stack:empty { display: none; }
+.tl-filter__thumb {
+  display: block;
+  width: 21px; height: 14px;
+  border-radius: 3px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1.5px var(--tl-surface);
+  background: var(--tl-surface);
+}
+.tl-filter__thumb + .tl-filter__thumb { margin-left: -9px; }
+.tl-filter__thumb svg { display: block; width: 100%; height: 100%; }
+
+/* ── the strip: one line of picture chips ─────────────────────────────────── */
+.tl-filter__strip:not(.tl-filter__strip--sheet) {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 0 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  animation: tl-filter-out var(--tl-dur-base, .18s) var(--tl-ease, ease) both;
+  transform-origin: left center;
+}
+.tl-filter__strip::-webkit-scrollbar { display: none; }
+.tl-filter__strip[hidden] { display: none !important; }
+@keyframes tl-filter-out { from { opacity: 0; clip-path: inset(0 85% 0 0 round 6px); } to { opacity: 1; clip-path: inset(0 0 0 0 round 6px); } }
+@media (prefers-reduced-motion: reduce) { .tl-filter__strip { animation: none !important; } }
+.tl-filter__head, .tl-filter__h { display: none; }
+.tl-filter__grp { display: contents; }
+.tl-filter__list { display: flex; align-items: center; gap: 2px; }
+.tl-filter__div { flex: none; width: var(--tl-border); height: 18px; margin: 0 5px; background: var(--tl-rule); }
+
+.tl-fchip {
   appearance: none;
   flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
-  padding: 0 10px;
+  height: calc(var(--tl-under-h) - 6px);
+  padding: 0 9px 0 4px;
   border: 0;
-  border-radius: 13px;
+  border-radius: calc(var(--tl-radius-control) - 2px);
   background: transparent;
   color: var(--tl-ink-3);
-  font: 500 var(--tl-text-xs, 12px)/1 var(--tl-font-ui);
+  font: var(--tl-w-medium) var(--tl-text-xs, 12px)/1 var(--tl-font-ui);
   white-space: nowrap;
   cursor: pointer;
-  transition: background var(--tl-dur-fast, .12s) var(--tl-ease, ease), color var(--tl-dur-fast, .12s) var(--tl-ease, ease);
+  transition: background var(--tl-dur-fast) var(--tl-ease), color var(--tl-dur-fast) var(--tl-ease);
 }
-.tl-regionbar__chip[hidden] { display: none; }
-.tl-regionbar__dot {
+.tl-fchip:hover { color: var(--tl-ink-2); background: var(--tl-hover); }
+.tl-fchip[aria-pressed="true"] { color: var(--tl-ink); background: var(--tl-selected); }
+.tl-fchip__pic {
   flex: none;
-  width: 7px; height: 7px;
-  border-radius: 50%;
-  opacity: .35;
-  transition: opacity var(--tl-dur-fast, .12s) var(--tl-ease, ease);
+  display: block;
+  width: 28px; height: 16px;
+  border-radius: 3px;
+  overflow: hidden;
+  opacity: .5;
+  filter: grayscale(1);
+  transition: opacity var(--tl-dur-fast) var(--tl-ease), filter var(--tl-dur-fast) var(--tl-ease);
 }
-/* hover lifts the ink only: a background would make an off chip look on */
-.tl-regionbar__chip:hover { color: var(--tl-ink-2); }
-.tl-regionbar__chip:hover .tl-regionbar__dot { opacity: .6; }
-.tl-regionbar__chip:focus-visible { outline: 2px solid var(--tl-focus, var(--tl-ink)); outline-offset: -2px; }
-.tl-regionbar__chip[aria-pressed="true"] {
-  background: var(--tl-surface-2);
+.tl-fchip:hover .tl-fchip__pic { opacity: .75; }
+.tl-fchip[aria-pressed="true"] .tl-fchip__pic { opacity: 1; filter: none; }
+.tl-fchip__pic svg { display: block; width: 100%; height: 100%; }
+
+/* the pictures' own inks: theme-aware, from tokens.css */
+.tl-pic__land { fill: var(--tl-rule-strong); }
+.tl-pic__lit { fill: var(--tl-cat-power); }
+.tl-pic__bg { fill: var(--tl-sea); }
+.tl-pic__ground { fill: var(--tl-land); }
+.tl-pic__line { fill: none; stroke: var(--tl-ink-2); stroke-width: .8; stroke-linecap: round; stroke-linejoin: round; }
+
+.tl-filter__all {
+  appearance: none;
+  flex: none;
+  height: calc(var(--tl-under-h) - 6px);
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--tl-ink-2);
+  font: var(--tl-w-medium) var(--tl-text-xs, 12px)/1 var(--tl-font-ui);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--tl-rule);
+  cursor: pointer;
+}
+.tl-filter__all[hidden] { display: none; }
+
+.tl-filter__fold {
+  appearance: none;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: calc(var(--tl-under-h) - 6px);
+  height: calc(var(--tl-under-h) - 6px);
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  border-left: var(--tl-border) solid var(--tl-rule);
+  border-radius: 0 calc(var(--tl-radius-control) - 2px) calc(var(--tl-radius-control) - 2px) 0;
+  background: transparent;
+  color: var(--tl-ink-2);
+  cursor: pointer;
+}
+.tl-filter__fold:hover { color: var(--tl-ink); background: var(--tl-hover); }
+.tl-filter__fold svg { display: block; width: 14px; height: 14px; }
+.tl-filter__fold-x { display: none; }
+
+/* ── THE PHONE: a bottom sheet of big tiles ("Map type", Google Maps) ─────── */
+.tl-filter__scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--tl-z-sheet, 60);
+  background: var(--tl-scrim, rgba(0, 0, 0, .3));
+  animation: tl-filter-fade var(--tl-dur-base, .18s) var(--tl-ease, ease) both;
+}
+@keyframes tl-filter-fade { from { opacity: 0; } }
+.tl-filter__strip--sheet {
+  --tl-under-h: 36px;
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  z-index: calc(var(--tl-z-sheet, 60) + 1);
+  max-height: 80vh;
+  overflow-y: auto;
+  padding: 14px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+  background: var(--tl-surface);
+  border-top: var(--tl-border) solid var(--tl-rule);
+  border-radius: var(--tl-radius-sheet, 14px) var(--tl-radius-sheet, 14px) 0 0;
+  box-shadow: var(--tl-shadow-sheet, 0 -8px 30px rgba(0, 0, 0, .18));
+  animation: tl-filter-up var(--tl-dur-slow, .26s) var(--tl-ease, ease) both;
+}
+@keyframes tl-filter-up { from { transform: translateY(100%); } }
+.tl-filter__strip--sheet .tl-filter__head {
+  display: block;
+  margin: 0 0 12px;
   color: var(--tl-ink);
+  font: var(--tl-w-semi, 600) var(--tl-text-md, 16px)/1.2 var(--tl-font-ui);
 }
-.tl-regionbar__chip[aria-pressed="true"] .tl-regionbar__dot,
-.tl-regionbar__chip[aria-pressed="true"]:hover .tl-regionbar__dot { opacity: 1; }
-.tl-regionbar__chip[aria-pressed="true"]:hover { color: var(--tl-ink); }
-/* All is a verb, not a filter: no pressed state, underlined so it reads as an action */
-.tl-regionbar__all { color: var(--tl-ink-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--tl-rule); }
-.tl-regionbar__div { flex: none; width: 1px; height: 14px; margin: 0 6px; background: var(--tl-rule); }
+.tl-filter__strip--sheet .tl-filter__grp { display: block; margin-bottom: 14px; }
+.tl-filter__strip--sheet .tl-filter__h {
+  display: block;
+  margin: 0 0 8px;
+  color: var(--tl-ink-3);
+  font: var(--tl-w-medium) var(--tl-text-xs, 12px)/1 var(--tl-font-ui);
+  letter-spacing: var(--tl-track-caps, .06em);
+  text-transform: uppercase;
+}
+.tl-filter__strip--sheet .tl-filter__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 12px 10px;
+}
+.tl-filter__strip--sheet .tl-filter__div { display: none; }
+.tl-filter__strip--sheet .tl-fchip {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  height: auto;
+  padding: 0;
+  background: none;
+  color: var(--tl-ink-2);
+  font-size: var(--tl-text-sm, 13px);
+  text-align: center;
+  white-space: normal;
+}
+.tl-filter__strip--sheet .tl-fchip:hover { background: none; }
+.tl-filter__strip--sheet .tl-fchip__pic {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 28 / 16;
+  border-radius: 10px;
+  background: var(--tl-surface-2);
+  box-shadow: inset 0 0 0 var(--tl-border) var(--tl-rule);
+  opacity: .6;
+}
+.tl-filter__strip--sheet .tl-fchip[aria-pressed="true"] { color: var(--tl-ink); background: none; }
+.tl-filter__strip--sheet .tl-fchip[aria-pressed="true"] .tl-fchip__pic {
+  opacity: 1;
+  box-shadow: inset 0 0 0 2px var(--tl-cat-power);
+}
+.tl-filter__strip--sheet .tl-filter__all { justify-self: start; align-self: center; }
+.tl-filter__strip--sheet .tl-filter__fold {
+  position: absolute;
+  top: 8px; right: 8px;
+  width: 36px; height: 36px;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+}
+.tl-filter__strip--sheet .tl-filter__fold-l { display: none; }
+.tl-filter__strip--sheet .tl-filter__fold-x { display: block; }
+
 @media (max-width: 759px) {
-  .tl-regionbar { top: 4px; left: 4px; right: 4px; gap: 0; }
-  .tl-regionbar__chip { height: 24px; padding: 0 8px; gap: 5px; font-size: 11px; }
+  .tl-under { top: 6px; left: 8px; right: 8px; gap: 6px; }
 }
+@media (max-width: 600px) {
+  .tl-filter__sum { padding: 0 6px 0 9px; gap: 6px; font-size: var(--tl-text-sm, 13px); }
+}
+
+/* ── FLOW'S SEGMENT — Lab.tsx flowSeg ─────────────────────────────────────────
+   States · Beliefs · Ideologies, each with its icon, on the row's plate; the one
+   in view sits on the selected fill. Same height as the filter button after it. */
+.tl-under .tl-useg {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  padding: 0 2px;
+}
+.tl-useg__item {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: calc(var(--tl-under-h) - 6px);
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: calc(var(--tl-radius-control) - 2px);
+  background: transparent;
+  color: var(--tl-ink-3);
+  font: var(--tl-w-medium) var(--tl-text-body)/1 var(--tl-font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--tl-dur-fast) var(--tl-ease), color var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-useg__item:hover { color: var(--tl-ink-2); background: var(--tl-hover); }
+.tl-useg__item[aria-checked="true"] { color: var(--tl-ink); background: var(--tl-selected); cursor: default; }
+.tl-useg__item:focus-visible { outline: 2px solid var(--tl-focus-ring, var(--tl-ink)); outline-offset: 1px; }
+.tl-useg__icon { display: block; flex: none; width: 16px; height: 16px; }
+.tl-useg__icon svg { display: block; width: 100%; height: 100%; }
+@media (max-width: 600px) {
+  .tl-useg__item { padding: 0 8px; }
+  .tl-useg__item:not([aria-checked="true"]) .tl-useg__label { display: none; }
+}
+
+/* the Timeline's row is the stage's, not its scrolling view's */
+.tl-under--stage[hidden] { display: none; }
