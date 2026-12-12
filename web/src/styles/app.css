@@ -2278,3 +2278,7 @@ body.tl-dragging { cursor: grabbing; }
 .flow-lineage[data-where="sheet"] { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .flow-lineage[data-where="sheet"]::-webkit-scrollbar { display: none; }
 .flow-lineage[data-where="sheet"] .flow-lineage__chip { min-height: 28px; }
+/* ONE LINE on a phone: the columns lie down, so the tree costs one chip's height of
+   plate instead of one per predecessor */
+.flow-lineage[data-mode="line"] { padding: 5px 6px; column-gap: 14px; }
+.flow-lineage[data-mode="line"] .flow-lineage__col { flex-direction: row; align-items: center; }
