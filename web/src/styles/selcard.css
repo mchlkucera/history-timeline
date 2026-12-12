@@ -1145,12 +1145,12 @@ button.tl-selcard__ctxbtn:active { background: var(--tl-press, var(--tl-surface-
    THE CONTEXT UNDER THE IDENTITY (11. 12. 2026)
    "A badge with dropdown and fullwidth? Would make it possible to make
    icon+name+secondary nicely aligned and the context shown under" (Michal).
-   The picture, the name and the dates are one block, centred on the 44px tile;
+   The picture, the name and the dates are one block, top-aligned with the 44px tile;
    the place is its own full-width row on the card's edge: a one-line badge —
    dot, place, the chevron on the right end — and its menu opens under it at
    the same width.
    ============================================================================= */
-.tl-selcard__id { align-items: center; min-height: 44px; }
+.tl-selcard__id { align-items: start; min-height: 44px; }
 
 /* ZOOM TO SELECTION — the crosshair beside the ×, the same round 28px control
    (the tap floor on a phone). The name keeps clear of both. */
