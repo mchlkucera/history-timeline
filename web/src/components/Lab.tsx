@@ -1336,7 +1336,7 @@ const sayStep = (r: number) => r >= 1e9 ? `${r / 1e9} billion years` : r >= 1e6 
   : r === 1 ? '1 year' : `${r.toLocaleString('en')} years`;
 /** a held ‹ › starts repeating after HOLD_MS, every REPEAT_MS, and goes up one
  *  decade for every DECADE_MS held (at most MAX_DECADES) */
-const HOLD_MS = 400, REPEAT_MS = 110, DECADE_MS = 1000, MAX_DECADES = 2, LABEL_MS = 800;
+const HOLD_MS = 400, REPEAT_MS = 140, DECADE_MS = 1500, MAX_DECADES = 1, LABEL_MS = 800;
 /** a window view's Play: this many of today's steps a second */
 const PLAY_STEPS_PER_S = 8;
 
