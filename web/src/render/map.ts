@@ -5,7 +5,7 @@
 import {
   $, GEO, YEARS, CAPSULES, SelStore, TimeStore, atlasState, clamp, ensureAtlas, fitCanvas,
   fmtRange, fmtYear, featureAt, fontUI, hasAtlas, hexHsl, hexOklch, hslHex, maxChroma, mix, oklchHex,
-  onAtlas, reduceMotion, repaintOnFonts, showTip, hideTip, sovColor, textW, tokens, tv, ty, YMAX, YMIN, YREF,
+  onAtlas, reduceMotion, repaintOnFonts, showTip, hideTip, sovColor, textW, tokens, tv, ty, YMIN, YNOW, YREF,
 } from './shared';
 import { bindMapNav, BTN_STEP, PlateView, type MapNav } from './mapnav';
 import { SelCard } from './selcard';
@@ -569,7 +569,7 @@ export const WorldMap = {
    * cross-fade when a different snapshot becomes nearest. Painted once a frame.
    */
   goYear(year: number): boolean {
-    year = clamp(year, YMIN, YMAX);
+    year = clamp(year, YMIN, YNOW);                 // never past today
     const ix = this.nearest(year);
     if (ix === this.ix && TimeStore.year === Math.round(year)) { this._at = year; return false; }
     if (ix !== this.ix) this.snapFade();
@@ -593,7 +593,7 @@ export const WorldMap = {
     const v = tv(year), E = 1e-6;                    // in v: ty(tv(y)) is y only to float precision
     const i = MAP_STEPS.findIndex(st => back ? tv(st.year) >= v - E : tv(st.year) > v + E);
     const lo = i > 0 ? tv(MAP_STEPS[i - 1].year) : i === 0 ? tv(YMIN) : tv(MAP_STEPS[MAP_STEPS.length - 1].year);
-    const hi = i >= 0 ? tv(MAP_STEPS[i].year) : tv(YMAX);
+    const hi = i >= 0 ? tv(MAP_STEPS[i].year) : tv(YNOW);
     return Math.max(20, (hi - lo) / 2.5);
   },
   /** Move `s` seconds of Play's way along the scale (negative = back): the wheel
@@ -1298,19 +1298,25 @@ export const WorldMap = {
     this.stop();
     this.setPlayLabel(true);
     this.playing = true;
-    // forward through the axis; past 1994 it starts history again at 3000 BCE
-    // rather than replaying a billion years of geology before it
-    const first = MAP_STEPS[MAP_H0].year, last = MAP_STEPS[MAP_STEPS.length - 1].year;
-    if (reduceMotion()) {                            // no gliding: one cut per snapshot
-      this._playIv = setInterval(() => { this.go(this.ix + 1 < MAP_STEPS.length ? this.ix + 1 : MAP_H0); }, 1400);
+    // forward through the axis and STOP AT TODAY (YNOW, "2026 at max"). Play
+    // pressed at today starts history again at 3000 BCE rather than replaying a
+    // billion years of geology before it.
+    const first = MAP_STEPS[MAP_H0].year, last = YNOW;
+    if (this.exactYear() >= last) this.goYear(first);
+    if (reduceMotion()) {                            // no gliding: one cut per snapshot, then today
+      this._playIv = setInterval(() => {
+        if (this.ix + 1 < MAP_STEPS.length) this.go(this.ix + 1);
+        else if (this.exactYear() < last) this.goYear(last);
+        else this.stop();
+      }, 1400);
       return;
     }
-    let t0 = performance.now(), hold = 0;
+    let t0 = performance.now();
     const tick = (now: number) => {
       const dt = Math.min(0.1, (now - t0) / 1000); t0 = now;
       const y = this.exactYear();
-      if (y < last) this.goYear(Math.min(last, ty(tv(y) + this.pace(y) * dt)));
-      else if ((hold += dt) >= 1.4) { hold = 0; this.goYear(first); }   // the last map gets its beat too
+      if (y >= last) { this.stop(); return; }
+      this.goYear(Math.min(last, ty(tv(y) + this.pace(y) * dt)));
       this._playRaf = requestAnimationFrame(tick);
     };
     this._playRaf = requestAnimationFrame(tick);

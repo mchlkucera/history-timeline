@@ -497,7 +497,12 @@ export const fmtRange = (a: number, b: number, o: { ongoing?: boolean } = {}): s
 export const YREF = 2026;                 // "now" for years-ago arithmetic (fmtBig too)
 export const A0 = 10000;                  // seam: linear for the last 10,000 years
 export const YMIN = -13.9e9;              // a hair before the Big Bang
-export const YMAX = 2100;
+export const YMAX = 2100;                 // the SCALE's far end (tv geometry), never a reachable year
+/** THE LAST YEAR ANY VIEW CAN STAND IN: today's, read from the clock, not a
+ *  constant ("we should be able to get to 2026 at max", owner, 12. 12. 2026).
+ *  YMAX stays the time scale's anchor; every year a reader can reach — the Map,
+ *  play, hold, step, keys, ?y= and the typed year — is clamped to this. */
+export const YNOW = new Date().getFullYear();
 const u = (a: number) => (a <= A0 ? a : A0 * (1 + Math.log(a / A0)));
 const uinv = (uu: number) => (uu <= A0 ? uu : A0 * Math.exp(uu / A0 - 1));
 /** year -> transformed coordinate (monotone increasing in y; C1 at the seam). */
@@ -1081,7 +1086,7 @@ export const TimeStore = {
   source: 'boot' as TimeSource,
   _subs: new Set<() => void>(),
   set(year: number, source: TimeSource) {
-    year = Math.round(year);
+    year = Math.min(Math.round(year), YNOW);        // nothing stands past today
     if (year === this.year) return;
     this.year = year; this.source = source;
     for (const f of [...this._subs]) f();
