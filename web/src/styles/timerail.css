@@ -298,6 +298,7 @@
   #timerail > .tl-timerail__year { padding: 0 var(--tl-space-2); }
   #timerail > .tl-timectl {
     position: relative;
+    inset: auto;
     grid-column: 3;
     grid-row: 1;
     align-self: center;

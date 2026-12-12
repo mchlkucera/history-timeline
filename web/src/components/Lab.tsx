@@ -1331,7 +1331,7 @@ const STEP_PER_SPAN = 40;
 const snapDecade = (x: number) => Math.pow(10, Math.floor(Math.log10(Math.max(1, x))));
 /** "+10 y", "−1 My": what the pill's label says while stepping */
 const fmtStep = (r: number) => r >= 1e9 ? `${r / 1e9} Gy` : r >= 1e6 ? `${r / 1e6} My`
-  : `${r.toLocaleString('en').replace(/,/g, '\u202F')} y`;
+  : `${r.toLocaleString('en')} y`;
 const sayStep = (r: number) => r >= 1e9 ? `${r / 1e9} billion years` : r >= 1e6 ? `${r / 1e6} million years`
   : r === 1 ? '1 year' : `${r.toLocaleString('en')} years`;
 /** a held ‹ › starts repeating after HOLD_MS, every REPEAT_MS, and goes up one
