@@ -76,7 +76,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 0 12px;
+  padding: 0 10px;
   border: 0;
   border-radius: var(--tl-radius-control);
   background: transparent;
@@ -92,12 +92,12 @@
 .tl-tabs__item { color: var(--tl-ink-3); }
 .tl-tabs__item:hover { color: var(--tl-ink); background: var(--tl-hover); }
 .tl-tabs__item:is([aria-selected="true"], [aria-checked="true"]) { color: var(--tl-ink); background: transparent; cursor: default; }
-.tl-tabs__icon { display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none; }
-.tl-tabs__icon svg { display: block; width: 16px; height: 16px; }
+.tl-tabs__icon { display: inline-grid; place-items: center; width: var(--tl-icon); height: var(--tl-icon); flex: none; }
+.tl-tabs__icon svg { display: block; width: var(--tl-icon); height: var(--tl-icon); }
 .tl-tabs__item:not([aria-selected="true"]) .tl-tabs__icon { opacity: .85; }
 
-/* the switcher: 32px, icon + label */
-.tl-switch.tl-tabs { height: 32px; align-self: center; }
+/* the switcher: 30px, icon + label */
+.tl-switch.tl-tabs { height: 30px; align-self: center; }
 
 /* the modes: a step quieter — 28px, text only, a soft fill for a thumb, after
    a short hairline */
@@ -289,8 +289,8 @@ body:has(.tl-rail[data-fit~="f5"] .tl-search:focus-within) .tl-sugg {
 .tl-amenu .tl-menu__item[disabled] { color: var(--tl-ink-3); cursor: default; background: none; }
 .tl-amenu .tl-menu__item[disabled] .tl-menu__icon { opacity: .6; }
 .tl-amenu .tl-menu__item[aria-checked="true"] { background: var(--tl-selected); }
-.tl-amenu .tl-menu__icon { display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none; color: var(--tl-ink-3); }
-.tl-amenu .tl-menu__icon svg { display: block; width: 16px; height: 16px; }
+.tl-amenu .tl-menu__icon { display: inline-grid; place-items: center; width: var(--tl-icon); height: var(--tl-icon); flex: none; color: var(--tl-ink-3); }
+.tl-amenu .tl-menu__icon svg { display: block; width: var(--tl-icon); height: var(--tl-icon); }
 .tl-amenu .tl-menu__item[aria-checked="true"] .tl-menu__icon { color: var(--tl-ink); }
 .tl-menu__text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tl-menu__go, .tl-menu__tick { display: inline-grid; place-items: center; width: 14px; height: 14px; flex: none; color: var(--tl-ink-3); }

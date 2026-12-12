@@ -145,7 +145,7 @@ import { FOLD, roleWord } from './fold';
 // about the canvas. See "THIS FILE IMPORTS NO RENDERER" above.
 // Layers/lanesOf/pickLane feed the Timeline disclosure: the ranked lanes a
 // subject belongs to, which of them are on the board, and the reader's pick.
-import { Layers, contextsOf, lanesOf, layerDef, ownLaneId, pickLane, pickedLane, planReveal, reveal, type LaneCtx } from './layers';
+import { Layers, contextsOf, isOwnLane, lanesOf, layerDef, ownLaneId, pickLane, pickedLane, planReveal, reveal, type LaneCtx } from './layers';
 // The card's picture — a glyph per kind of thing, a Wikipedia thumbnail over
 // it when there is one. See selcard-icons.ts.
 import { glyphFor, glyphKey } from './selcard-icons';
@@ -159,11 +159,11 @@ const GAP = 10;          // breathing room between the card and the thing it nam
 const MARGIN = 10;       // hard viewport inset
 /** "Europe · States & empires" as unbreakable steps, joined by breakable " · ". */
 // THE CARD'S SEPARATORS (Michal, 11. 12. 2026: "the dot separator is not good
-// enough"). A place path is a breadcrumb — a quiet slash with room around it;
-// a dates line is two facts — a small drawn dot with room around it. Both are
-// drawn, not typed, so the font's tight "·" never sets the spacing; a screen
-// reader hears a comma.
-const CRUMB = `<span class="tl-selcard__crumb" aria-hidden="true">/</span><span class="tl-sr">, </span>`;
+// enough"). A place path is a breadcrumb — a small muted chevron with room
+// around it; a dates line is two facts — a small drawn dot with room around it.
+// Both are drawn, not typed, so the font's tight "·" never sets the spacing; a
+// screen reader hears a comma.
+const CRUMB = `<svg class="tl-selcard__crumb" viewBox="0 0 6 10" aria-hidden="true"><path d="M1.75 2l3 3-3 3"/></svg><span class="tl-sr">, </span>`;
 const SEP = `<span class="tl-selcard__sep" aria-hidden="true"></span><span class="tl-sr">, </span>`;
 const steps = (where: string) => where.split(' · ').map(t => `<span class="tl-selcard__step">${esc(t)}</span>`).join(CRUMB);
 const NARROW = 760;
@@ -235,15 +235,20 @@ function firstMapYear(polity: string | null): number | null {
   return null;
 }
 
+// FLOW IS CONNECTIONS: a line runs node to node and a branch leaves it, a
+// lineage, not a wave (and not the share glyph's symmetric fork). Only the inner
+// shapes, so the card's string and Lab's React <svg> share one drawing.
+export const FLOW_GLYPH = '<circle cx="3.25" cy="11.5" r="1.75"/><circle cx="12.75" cy="11.5" r="1.75"/><circle cx="12.75" cy="4.5" r="1.75"/>' +
+  '<path d="M5 11.5h6M5 11.5C8.5 11.5 7.5 4.5 11 4.5"/>';
 /** Everything the card can do, injected by Lab.tsx at boot. */
 /** 14px icons for the "Open in …" actions — one stroke, one weight. */
 const VIEW_ICON: Record<string, string> = {
   persp: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h7M5 8h8.5M3.5 11.5h6"/></svg>',
   map: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M2 8h12"/><ellipse cx="8" cy="8" rx="2.7" ry="6"/></svg>',
-  // ONE FLOW ICON, shared with Lab.tsx's mode control: three streams. The old
+  // ONE FLOW ICON, shared with Lab.tsx's mode control (FLOW_GLYPH). The old
   // "><" read as close / shuffle (owner, 10. 12. 2026) — and every Flow door
   // wears it, Empires, Beliefs and Ideologies alike (braid maps to it below).
-  flow: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M1.5 4.5c3.2 0 3.8-2 6.5-2s3.3 2 6.5 2M1.5 8.5c3.2 0 3.8-2 6.5-2s3.3 2 6.5 2M1.5 12.5c3.2 0 3.8-2 6.5-2s3.3 2 6.5 2"/></svg>',
+  flow: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${FLOW_GLYPH}</svg>`,
 };
 VIEW_ICON.braid = VIEW_ICON.flow;
 
@@ -489,6 +494,8 @@ export const SelCard = {
       const cx = t?.closest?.('[data-ctx]') as HTMLElement | null;
       // e.detail is 0 for a click synthesised from Enter/Space: a keyboard pick
       if (cx) { e.preventDefault(); this.pickCtx(Number(cx.dataset.ctx), e.detail === 0); return; }
+      const un = t?.closest?.('[data-unpin]') as HTMLElement | null;
+      if (un) { e.preventDefault(); this.unpinCtx(Number(un.dataset.unpin), e.detail === 0); return; }
       // A row in the Timeline disclosure — see chooseLane().
       const lane = t?.closest?.('[data-lane]') as HTMLElement | null;
       if (lane) { e.preventDefault(); this.chooseLane(lane.dataset.lane!); return; }
@@ -860,7 +867,7 @@ export const SelCard = {
     const sy = e.clientY, pid = e.pointerId, t0 = performance.now();
     const from = el.dataset.snap === 'full' ? 'full' : el.dataset.snap === 'mini' ? 'mini' : 'peek';
     const h0 = el.offsetHeight;
-    const cap = Math.min(el.scrollHeight + 1, innerHeight - 52);
+    let cap = Math.min(el.scrollHeight + 1, innerHeight - 52);
     let dy = 0, moving = false, hPeek = 0;
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pid) return;
@@ -875,6 +882,8 @@ export const SelCard = {
       }
       ev.preventDefault();
       if (hPeek) { el.style.transform = `translateY(${Math.max(0, hPeek - h0 + dy)}px)`; return; }
+      // up from the compact PEEK: the full card's rows come in under the finger
+      if (dy < 0 && from === 'peek' && el.dataset.snap !== 'full') { el.dataset.snap = 'full'; cap = Math.min(el.scrollHeight + 1, innerHeight - 52); }
       if (dy < 0 && from !== 'mini') { el.style.transform = ''; el.style.maxHeight = Math.min(cap, h0 - dy) + 'px'; el.style.height = el.style.maxHeight; }
       else { el.style.height = ''; el.style.maxHeight = ''; el.style.transform = `translateY(${Math.max(0, dy)}px)`; }
     };
@@ -899,6 +908,8 @@ export const SelCard = {
       try { el.releasePointerCapture(pid); } catch { /* never captured */ }
       if (!moving) {                       // a tap on MINI's row opens it again
         if (from === 'mini' && ev.type === 'pointerup') settle('');
+        // a tap on the grip opens the compact card to full, and back
+        else if (ev.type === 'pointerup' && t.closest('.tl-selcard__grip')) { settle(from === 'full' ? '' : 'full'); this.paint(); }
         return;
       }
       const fast = Math.abs(dy) / Math.max(1, performance.now() - t0) > 0.5;   // a flick
@@ -985,11 +996,11 @@ export const SelCard = {
     const dot = CATBY[s.cat] ? ` style="--tl-dot: var(--tl-cat-${s.cat})"` : '';
     const len = s.onMaps ? '' : lengthOf(s.start, s.end);
     const lane = this.laneFor(s);
-    // the lane contexts — only where lanes are what you are looking at
-    const onTl = this.view === 'zoom' || this.view === 'vertical';
-    const ctxs: LaneCtx[] = onTl && lane ? contextsOf(s.id) : [];
-    if (!ctxs.length) this._ctxOpen = false;
-    const where = lane ? (lane === ownLaneId(s.id) && onTl ? 'Own lane' : this.placePath(s)) : band;
+    // the lane contexts, on every view: off the Timeline a pick lands you there
+    const ctxs: LaneCtx[] = lane ? contextsOf(s.id) : [];
+    const pick = ctxs.some(c => c.lane !== lane);      // something else to choose
+    if (!pick) this._ctxOpen = false;
+    const where = lane ? (lane === ownLaneId(s.id) ? 'Own lane' : this.placePath(s)) : band;
     // ROUND 3 · HIERARCHY — "too many styles, indentations" (owner, 10. 12.
     // 2026). Every quiet fact is ONE meta style in the identity column, under
     // the dates and the place: "Shown as …", "Part of …", the map's presence
@@ -1033,36 +1044,28 @@ export const SelCard = {
       // "a badge with dropdown and fullwidth? would make it possible to make
       // icon+name+secondary nicely aligned and the context shown under"). The
       // picture, the name and its dates stay one tight block; the place is its
-      // own row on the card's edge — on the Timeline a one-line badge with the
-      // chevron on its right end, elsewhere the same words as plain text.
+      // own row on the card's edge: a one-line badge, the chevron on its right end.
       // ── context: domain dot, domain, then where it lives ──
-      `<div class="tl-selcard__ctx"${dot}${where && lane && ctxs.length ? ' data-pick=""' : ''}>` +
       // With a place on the board, the place is the line and the domain is the
-      // dot (named in its tooltip and to a screen reader): "● Europe · States
-      // & empires" fits the identity column where "Power & states · Europe ·
-      // States & empires" wrapped mid-phrase. No place: the domain is the line.
-      // (the picker carries the dot INSIDE it — its hover fill holds the whole line)
-      (lane && where && ctxs.length ? '' : `<span class="tl-selcard__dot" aria-hidden="true"${where ? ` title="${attr(catLabel(s))}"` : ''}></span>`) +
-      `<span class="tl-selcard__cat${where ? ' tl-sr' : ''}" title="${attr(typeLabel(s))}">${esc(catLabel(s))}${where ? ',' : ''}</span>` +
-      // ONE PHRASE PER STEP (11. 12. 2026): "Middle East & Africa · States &
-      // empires" wrapped mid-phrase ("States &" / "empires") and left the dot
-      // alone on its line. Each step is unbreakable; a line that is too
-      // narrow breaks only BETWEEN steps, under the text, never under the dot.
-      // ON THE TIMELINE THE LINE IS THE PICKER (the founder, 11. 12. 2026:
-      // "Maybe it's about being able to click 'Europe · Essentials' and pick
-      // where we see it"). Same words, same dot, a chevron and a hover fill;
-      // it opens the lane contexts this subject can be drawn in. On Flow and
-      // Map it is plain text: there are no lanes there to choose between.
-      (where
-        ? (lane && ctxs.length
-          ? `<button type="button" class="tl-selcard__ctxbtn" data-act="ctxmenu" aria-haspopup="menu" aria-expanded="${this._ctxOpen}"` +
-            ` title="Where to see it on the Timeline"><span class="tl-selcard__dot" aria-hidden="true" title="${attr(catLabel(s))}"></span>` +
-            `<span class="tl-selcard__ctxtext">${steps(where)}</span>` +
-            `<svg class="tl-selcard__ctxchev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 3.75L5 6.25l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`
-          : `<span class="tl-selcard__where">${steps(where)}</span>`)
-        : '') +
+      // dot (named in its tooltip and to a screen reader). No place: the domain
+      // is the line.
+      // ONE BADGE ON EVERY VIEW, dressed like the view buttons: a picker when there
+      // is another lane to choose (off the Timeline a pick lands there), else the
+      // same badge without the chevron.
+      `<div class="tl-selcard__ctx"${dot}>` +
+      (pick
+        ? `<button type="button" class="tl-selcard__ctxbtn" data-act="ctxmenu" aria-haspopup="menu" aria-expanded="${this._ctxOpen}"` +
+          ` title="Where to see it on the Timeline">`
+        : `<div class="tl-selcard__ctxbtn">`) +
+      `<span class="tl-selcard__dot" aria-hidden="true" title="${attr(catLabel(s))}"></span>` +
+      `<span class="tl-selcard__ctxtext">` +
+      `<span class="tl-selcard__cat${where ? ' tl-sr' : ''}" title="${attr(typeLabel(s))}">${esc(catLabel(s))}${where ? ', ' : ''}</span>` +
+      (where ? steps(where) : '') + `</span>` +
+      (pick
+        ? `<svg class="tl-selcard__ctxchev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 3.75L5 6.25l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`
+        : `</div>`) +
       `</div>` +
-      (lane && ctxs.length && this._ctxOpen ? this.ctxMenu(s, ctxs, lane) : '') +
+      (pick && lane && this._ctxOpen ? this.ctxMenu(s, ctxs, lane) : '') +
       `</div>`;                                         // /head
 
     // ── the note: four lines, then "More" — the body, the card's one prose ──
@@ -1098,6 +1101,11 @@ export const SelCard = {
           ` aria-label="Open in ${attr(d.label)}${d.mode ? `, ${attr(d.mode)}` : ''}">${VIEW_ICON[d.act] ?? ''}<span>${esc(d.label)}</span>` +
           (d.mode ? `<span class="tl-selcard__open-m">${esc(d.mode)}</span>` : '') + `</button>`;
       }
+      // the phone's compact card opens with this (selcard.css hides it on desktop)
+      const full = el.dataset.snap === 'full';
+      html += `<button type="button" class="tl-selcard__sheetmore" data-act="sheet" aria-expanded="${full}"` +
+        ` aria-label="${full ? 'Show less' : 'Show more'}" title="${full ? 'Show less' : 'Show more'}">` +
+        `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${full ? 'M4.5 6.5 8 10l3.5-3.5' : 'M4.5 9.5 8 6l3.5 3.5'}"/></svg></button>`;
       html += `</div>`;
     }
 
@@ -1152,20 +1160,40 @@ export const SelCard = {
     return lane;
   },
 
-  /** THE CONTEXT MENU: every lane it can be drawn in, the current one checked, Own lane last. */
+  /** THE CONTEXT MENU: the lanes it can be seen in (the usual one first, the current
+   *  one ticked), then, after a rule, the one action — pin it to its own lane, or
+   *  unpin it when that is where it is. Places are choices; the action reads as a verb. */
   ctxMenu(s: Subject, ctxs: LaneCtx[], lane: string): string {
+    const TICK = `<svg class="tl-selcard__ctxtick" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg>`;
+    const PIN = `<svg class="tl-selcard__ctxicon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5h4M7 2.5v3.5L4.5 9.5h7L9 6V2.5M8 9.5v4"/></svg>`;
+    const UNPIN = `<svg class="tl-selcard__ctxicon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>`;
     let html = `<div class="tl-selcard__ctxmenu" role="menu" aria-label="${attr('Where to see ' + s.name)}">`;
+    let own = -1;
     ctxs.forEach((c, i) => {
-      const on = c.lane === lane;
-      const label = c.kind === 'own' ? 'Own lane' : c.name;
-      const hint = c.kind === 'own' ? (Layers.has(c.lane) ? '' : 'at the top') : c.kind === 'home' ? 'home' : '';
-      html += `<button type="button" class="tl-selcard__ctxitem" role="menuitemradio" aria-checked="${on}" data-ctx="${i}"` +
-        `${c.kind === 'own' ? ' data-own=""' : ''}>` +
-        `<svg class="tl-selcard__ctxtick" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>` +
-        `<span class="tl-selcard__ctxname">${c.kind === 'own' ? esc(label) : steps(label)}</span>` +
-        (hint ? `<span class="tl-selcard__ctxhint">${esc(hint)}</span>` : '') + `</button>`;
+      if (c.kind === 'own') { own = i; return; }
+      html += `<button type="button" class="tl-selcard__ctxitem" role="menuitemradio" aria-checked="${c.lane === lane}" data-ctx="${i}">` +
+        TICK + `<span class="tl-selcard__ctxname">${steps(c.name)}</span></button>`;
     });
+    if (own >= 0) {
+      const c = ctxs[own], pinned = c.lane === lane;
+      // unpinning needs somewhere to go back to: the usual place
+      const back = ctxs.findIndex(x => x.kind !== 'own');
+      if (!pinned || back >= 0) {
+        html += `<div class="tl-selcard__ctxrule" role="separator"></div>` +
+          `<button type="button" class="tl-selcard__ctxitem" role="menuitem" ${pinned ? `data-unpin="${back}"` : `data-ctx="${own}"`}>` +
+          (pinned ? UNPIN : PIN) +
+          `<span class="tl-selcard__ctxname">${pinned ? 'Remove its own lane' : Layers.has(c.lane) ? 'Move into its own lane' : 'Pin to its own lane at the top'}</span></button>`;
+      }
+    }
     return html + `</div>`;
+  },
+  /** Unpin: land it back in its usual lane, then take its own lane off the board. */
+  unpinCtx(back: number, kbd = false) {
+    const s = describe(SelStore.id); if (!s) return;
+    const own = ownLaneId(s.id);
+    this.pickCtx(back, kbd);
+    // a minted or temporary lane goes; a lane the reader put on the board stays
+    if (Layers.has(own) && (isOwnLane(own) || Layers.temp.get(own) === 'add')) Layers.remove(own);
   },
   /** A pick from the context menu: Lab lands it there; the line follows the pick. */
   pickCtx(i: number, kbd = false) {
@@ -1541,6 +1569,13 @@ export const SelCard = {
       // dismiss control, so dismissing it has to mean dismissing the thing.
       case 'close': SelStore.set(null); this.hide(true); break;
       case 'locate': this.locate(); break;
+      case 'sheet': {
+        const el = this.el; if (!el) break;
+        if (el.dataset.snap === 'full') delete el.dataset.snap; else el.dataset.snap = 'full';
+        this.paint(); this.placeSoon();
+        (el.querySelector('.tl-selcard__sheetmore') as HTMLElement | null)?.focus({ focusVisible: false } as FocusOptions);
+        break;
+      }
       case 'more': this._noteOpen = !this._noteOpen; this.paint(); this.placeSoon(); break;
       case 'relall': this._relAll = true; this.paint(); this.placeSoon(); break;
       case 'ctxmenu': {

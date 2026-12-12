@@ -28,7 +28,7 @@ import {
   type Datasets,
 } from '@/render/shared';
 import { buildRelIndex } from '@/render/relations';
-import { SelCard, type SelSource } from '@/render/selcard';
+import { FLOW_GLYPH, SelCard, type SelSource } from '@/render/selcard';
 import { WorldMap, MAP_STEPS, MAP_H0, deepParts, fmtMapYear } from '@/render/map';
 import { TL } from '@/render/timeline';
 import { LayerPanel } from '@/render/layerpanel';
@@ -115,8 +115,8 @@ const MODE_ICON: Partial<Record<ViewId, React.ReactNode>> = {
   horizon: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 11.5h13M4 11.5a4 4 0 0 1 8 0" {...MP} /><path d="M8 3.5v1.6M3.3 5.6l1.1 1.1M12.7 5.6l-1.1 1.1" {...MP} /></svg>,
   // deep time: a planet and its orbit, so it never reads as the mark's globe
   globe: <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4" {...MP} /><ellipse cx="8" cy="8" rx="7" ry="2.6" transform="rotate(-20 8 8)" {...MP} /></svg>,
-  // the same three streams as the card's "Flow" button (selcard.ts VIEW_ICON)
-  flow: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5c3.2 0 3.8-2 6.5-2s3.3 2 6.5 2M1.5 8.5c3.2 0 3.8-2 6.5-2s3.3 2 6.5 2M1.5 12.5c3.2 0 3.8-2 6.5-2s3.3 2 6.5 2" {...MP} /></svg>,
+  // the same branching nodes as the card's "Flow" button (selcard.ts FLOW_GLYPH)
+  flow: <svg viewBox="0 0 16 16" aria-hidden="true" {...MP} dangerouslySetInnerHTML={{ __html: FLOW_GLYPH }} />,
   braid: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5c4.5 0 8.5 7 13 7M1.5 11.5c4.5 0 8.5-7 13-7" {...MP} /></svg>,
   ideology: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8h4.5c2.5 0 3-4 6-4h2.5M6 8c2.5 0 3 4 6 4h2.5M6 8h8.5" {...MP} /></svg>,
 };
