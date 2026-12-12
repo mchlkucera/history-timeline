@@ -239,6 +239,7 @@
   --tl-ctl-sm:      28px;
   --tl-ctl:         28px;   /* every control: the search field's height */
   --tl-tap:         28px;   /* raised to 36px on coarse pointers */
+  --tl-icon:        14px;   /* the glyph in every icon + label control */
   --tl-border:      1px;
   --tl-hairline:    var(--tl-border) solid var(--tl-rule);   /* the one border */
   --tl-scale-base:  16px;   /* height of the ruled baseline above the rail floor */

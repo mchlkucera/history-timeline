@@ -895,30 +895,13 @@
    ============================================================================= */
 .tl-selcard { gap: 10px; }
 @media (min-width: 760px) { .tl-selcard { padding: 2px 14px 12px; border-color: var(--tl-rule-soft); } }
-.tl-selcard__head { gap: 6px; }
+.tl-selcard__head { gap: 12px; }
 .tl-selcard__id { gap: 10px; }
 .tl-selcard__media { width: 40px; height: 40px; border-radius: 8px; }
 .tl-selcard__name { font-size: var(--tl-text-title); font-weight: var(--tl-w-semi); line-height: 1.25; color: var(--tl-ink); }
 .tl-selcard__ends { font-size: var(--tl-text-meta); color: var(--tl-ink-3); font-variant-numeric: tabular-nums; }
 .tl-selcard__present { font-size: var(--tl-text-meta); color: var(--tl-ink-3); line-height: var(--tl-lh-ui); }
 
-.tl-selcard__ctx {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: 4px;
-  font-size: var(--tl-text-meta);
-  line-height: var(--tl-lh-ui);
-  color: var(--tl-ink-3);
-}
-.tl-selcard__ctx .tl-selcard__dot {
-  width: 6px; height: 6px;
-  margin-right: 2px;
-  border-radius: var(--tl-radius-full);
-  background: var(--tl-dot, currentColor);
-  opacity: 1;
-}
-.tl-selcard__cat { color: var(--tl-ink-2); }
 .tl-selcard__lanelink {
   appearance: none;
   padding: 0; margin: 0;
@@ -1016,7 +999,6 @@
 .tl-selcard__x { position: absolute; top: -2px; right: -6px; margin: 0; }
 .tl-selcard__idtext { gap: 2px; }
 .tl-selcard__name { line-height: 1.2; padding-right: 26px; }
-.tl-selcard__ctx { margin-top: 2px; }
 
 .tl-selcard__body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 
@@ -1032,7 +1014,7 @@
   justify-content: center;
   gap: 6px;
   min-width: 0;
-  height: 32px;
+  height: 30px;
   padding: 0 10px;
   border: var(--tl-hairline);
   border-radius: var(--tl-radius-control);
@@ -1042,7 +1024,7 @@
   color: var(--tl-ink);
 }
 .tl-selcard__open span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tl-selcard__open svg { width: 16px; height: 16px; color: var(--tl-ink-2); }
+.tl-selcard__open svg { width: var(--tl-icon); height: var(--tl-icon); color: var(--tl-ink-2); }
 .tl-selcard__open:hover { background: var(--tl-surface-2); border-color: var(--tl-rule-strong); color: var(--tl-ink); }
 .tl-selcard__open:hover svg { color: var(--tl-ink); }
 .tl-selcard__open:active { background: var(--tl-press, var(--tl-surface-3)); }
@@ -1157,7 +1139,7 @@
 /* ── EXPAND — ONE QUIET LINE, THE ROW'S GEOMETRY ─────────────────────────────
    "Collapse could look better visually" (founder, 11. 12. 2026). The tinted
    slab with a two-line summary is gone: Expand is a button like Timeline ·
-   Flow · Map below it — 32px (36 on a phone), the hairline, radius 6, the
+   Flow · Map below it — 30px (36 on a phone), the hairline, radius 6, the
    card's ground — with the verb and where it acts in ink, what it holds in
    meta on ONE line that ellipsizes (the whole list is the tooltip and the
    accessible name). The subject's hue is only the glyph. Open, it reads ON the
@@ -1170,7 +1152,7 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: 32px;
+  height: 30px;
   min-height: 0;
   margin: 0;
   padding: 0 12px 0 8px;
@@ -1189,7 +1171,7 @@
 .tl-selcard .tl-selcard__inside:focus-visible { outline: 2px solid var(--tl-focus-ring); outline-offset: 2px; }
 .tl-selcard .tl-selcard__inside-i {
   flex: none;
-  width: 16px; height: 16px;
+  width: var(--tl-icon); height: var(--tl-icon);
   color: var(--tl-hue, var(--tl-ink-2));
   transform: none;
 }
@@ -1236,20 +1218,6 @@
 .tl-selcard__id { column-gap: 12px; }
 .tl-selcard__idtext { gap: 4px; }
 
-/* THE CONTEXT LINE — the dot is its first column, centred on the first line;
-   the place's steps never break inside, and a second line hangs under the
-   text, never under the dot. */
-.tl-selcard__ctx {
-  display: grid;
-  grid-template-columns: 6px minmax(0, 1fr);
-  column-gap: 6px;
-  align-items: start;
-  margin-top: 0;
-}
-.tl-selcard__ctx .tl-selcard__dot { margin: 5px 0 0; margin-top: calc((1lh - 6px) / 2); }
-.tl-selcard__step { white-space: nowrap; }
-.tl-selcard__lanelink, .tl-selcard__where { min-width: 0; }
-
 /* THE BUTTON ROW — three cells, one geometry: the same hairline on all three.
    The view you are on is pressed (the fill and inset Expand uses when open);
    a door with nothing behind it is quiet ink on the same solid hairline, not
@@ -1285,52 +1253,64 @@
 /* =============================================================================
    THE CONTEXT LINE IS THE PICKER (11. 12. 2026)
    "Maybe it's about being able to click 'Europe · Essentials' and pick where we
-   see it" (founder). On the Timeline the line under the title is a quiet
-   button: the same words and dot, a chevron, a hover fill. It opens the lane
-   contexts the subject can be drawn in, the current one ticked, Own lane last.
+   see it" (founder). The line under the identity is one full-width badge on
+   every view, in the view buttons' dress: dot, place, chevron. It opens the
+   lane contexts the subject can be drawn in, the current one ticked, Own lane
+   last; with nothing else to pick it is the same badge without the chevron.
    The menu sits in the card's flow, under the line: the card clips its own
    overflow, so a popover could be cut off on a short card or the phone sheet.
-   Card system: 32px rows, 1px hairline, radius 6, the 12px gap scale.
    ============================================================================= */
+/* the dot sits in a 14px slot, so dot and text line up with Expand's glyph and label */
 .tl-selcard__ctxbtn {
   appearance: none;
-  /* inline-block, not flex: the words flow like the text they replace and
-     break only between steps (.tl-selcard__step is unbreakable). As a flex
-     box each step became an item and the line stacked one word per row. */
-  display: inline-block;
-  max-width: 100%;
-  /* the line is a 6px dot column + text grid; the picker carries its own dot,
-     so it spans both and keeps the dot on the text's left edge */
-  grid-column: 1 / -1;
-  justify-self: start;
-  min-height: 22px;
-  margin: 0 -6px;
-  padding: 1px 6px;
-  border: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  margin: 0;
+  padding: 0 10px 0 8px;
+  border: var(--tl-hairline);
   border-radius: var(--tl-radius-control);
-  background: transparent;
-  font: inherit;
-  color: inherit;
+  background: var(--tl-surface);
+  font: var(--tl-w-regular) var(--tl-text-body)/var(--tl-lh-ui) var(--tl-font-ui);
+  color: var(--tl-ink);
   text-align: left;
-  cursor: pointer;
-  transition: background var(--tl-dur-fast) var(--tl-ease), color var(--tl-dur-fast) var(--tl-ease);
+  transition: background var(--tl-dur-fast) var(--tl-ease), border-color var(--tl-dur-fast) var(--tl-ease);
 }
-.tl-selcard__ctxbtn .tl-selcard__dot { display: inline-block; vertical-align: middle; margin: 0 6px 2px 0; }
-.tl-selcard__ctxbtn .tl-selcard__step { white-space: nowrap; }
-.tl-selcard__ctxchev { display: inline-block; vertical-align: middle; margin: 0 0 2px 4px; }
+button.tl-selcard__ctxbtn { cursor: pointer; }
+button.tl-selcard__ctxbtn:hover,
+.tl-selcard__ctxbtn[aria-expanded="true"] { background: var(--tl-surface-2); border-color: var(--tl-rule-strong); }
+button.tl-selcard__ctxbtn:active { background: var(--tl-press, var(--tl-surface-3)); }
 .tl-selcard__ctxbtn:focus:not(:focus-visible),
 .tl-selcard__ctxitem:focus:not(:focus-visible) { outline: none; box-shadow: none; }
-.tl-selcard__ctxbtn:hover,
-.tl-selcard__ctxbtn[aria-expanded="true"] { background: var(--tl-hover); color: var(--tl-ink); }
 .tl-selcard__ctxbtn:focus-visible { outline: 2px solid var(--tl-focus-ring); outline-offset: 1px; }
-.tl-selcard__ctxchev { color: var(--tl-ink-3); transition: transform var(--tl-dur-fast) var(--tl-ease); }
+.tl-selcard__ctxbtn .tl-selcard__dot { flex: none; width: 6px; height: 6px; margin: 0 4px; }
+.tl-selcard__ctxtext { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-selcard__step { white-space: nowrap; }
+.tl-selcard__crumb {
+  display: inline-block;
+  width: 5px; height: 8px;
+  margin: 0 6px;
+  vertical-align: 0;
+  fill: none;
+  stroke: var(--tl-ink-3);
+  stroke-width: 1.4;
+  opacity: .75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tl-selcard__ctxchev { flex: none; color: var(--tl-ink-3); transition: transform var(--tl-dur-fast) var(--tl-ease); }
 .tl-selcard__ctxbtn[aria-expanded="true"] .tl-selcard__ctxchev { transform: rotate(180deg); }
+@media (max-width: 759px) {
+  .tl-selcard__ctxbtn { height: 36px; }
+}
 
 .tl-selcard__ctxmenu {
   display: flex;
   flex-direction: column;
   gap: 0;
-  margin: 6px 0 2px;
+  margin: -8px 0 0;            /* 4px under the badge: the head's 12px gap less 8 */
   padding: 2px;
   border: var(--tl-hairline);
   border-radius: var(--tl-radius-control);
@@ -1368,41 +1348,11 @@
    "A badge with dropdown and fullwidth? Would make it possible to make
    icon+name+secondary nicely aligned and the context shown under" (Michal).
    The picture, the name and the dates are one block, centred on the 44px tile;
-   the place is its own full-width row on the card's edge. On the Timeline it
-   is a one-line badge — dot, place, the chevron on the right end — and its
-   menu opens under it at the same width. Elsewhere the same words as text.
+   the place is its own full-width row on the card's edge: a one-line badge —
+   dot, place, the chevron on the right end — and its menu opens under it at
+   the same width.
    ============================================================================= */
 .tl-selcard__id { align-items: center; min-height: 44px; }
-.tl-selcard__ctx { margin-top: 0; }
-.tl-selcard__ctx:not([data-pick]) { margin-top: -4px; }
-.tl-selcard__ctx[data-pick] { display: block; }
-.tl-selcard__ctx[data-pick] .tl-selcard__ctxbtn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  max-width: none;
-  height: 32px;
-  min-height: 0;
-  margin: 0;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--tl-radius-control);
-  background: color-mix(in srgb, var(--tl-ink) 6%, transparent);
-  color: var(--tl-ink-2);
-}
-.tl-selcard__ctx[data-pick] .tl-selcard__ctxbtn:hover,
-.tl-selcard__ctx[data-pick] .tl-selcard__ctxbtn[aria-expanded="true"] {
-  background: color-mix(in srgb, var(--tl-ink) 10%, transparent);
-  color: var(--tl-ink);
-}
-.tl-selcard__ctx[data-pick] .tl-selcard__dot { flex: none; margin: 0; }
-.tl-selcard__ctxtext { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tl-selcard__ctx[data-pick] .tl-selcard__ctxchev { flex: none; margin: 0; }
-.tl-selcard__ctx[data-pick] + .tl-selcard__ctxmenu { margin: -4px 0 0; }
-@media (max-width: 759px) {
-  .tl-selcard__ctx[data-pick] .tl-selcard__ctxbtn { height: 40px; padding: 0 12px; }
-}
 
 /* ZOOM TO SELECTION — the crosshair beside the ×, the same round 28px control
    (the tap floor on a phone). The name keeps clear of both. */
@@ -1427,29 +1377,10 @@
 
 /* ── ROUND 4 · ONE CONTROL STYLE, ONE LINE OF NAME (11. 12. 2026) ────────────
    "Culture · Music, the badge picker looks different from the other ones" —
-   it takes the Expand row's exact dress: hairline, surface, 32px (36px on a
+   it takes the Expand row's exact dress: hairline, surface, 30px (36px on a
    phone), the same hover. "Maybe the title being a bit smaller" — 14px, and
    the crosshair and × shrink to 24px on desktop, so a three-word name sits on
    one line beside the picture and the two lines centre on the 44px tile. */
-.tl-selcard__ctx[data-pick] .tl-selcard__ctxbtn {
-  height: 32px;
-  padding: 0 10px 0 12px;
-  border: var(--tl-hairline);
-  background: var(--tl-surface);
-  font: var(--tl-w-regular) var(--tl-text-body)/var(--tl-lh-ui) var(--tl-font-ui);
-  color: var(--tl-ink);
-  transition: background var(--tl-dur-fast) var(--tl-ease), border-color var(--tl-dur-fast) var(--tl-ease);
-}
-.tl-selcard__ctx[data-pick] .tl-selcard__ctxbtn:hover,
-.tl-selcard__ctx[data-pick] .tl-selcard__ctxbtn[aria-expanded="true"] {
-  background: var(--tl-surface-2);
-  border-color: var(--tl-rule-strong);
-  color: var(--tl-ink);
-}
-@media (max-width: 759px) {
-  .tl-selcard__ctx[data-pick] .tl-selcard__ctxbtn { height: 36px; padding: 0 12px; }
-}
-.tl-selcard__crumb { margin: 0 6px; color: var(--tl-ink-3); opacity: .6; font-weight: var(--tl-w-regular); }
 .tl-selcard__sep {
   display: inline-block;
   width: 3px; height: 3px;

@@ -158,11 +158,11 @@ const GAP = 10;          // breathing room between the card and the thing it nam
 const MARGIN = 10;       // hard viewport inset
 /** "Europe · States & empires" as unbreakable steps, joined by breakable " · ". */
 // THE CARD'S SEPARATORS (Michal, 11. 12. 2026: "the dot separator is not good
-// enough"). A place path is a breadcrumb — a quiet slash with room around it;
-// a dates line is two facts — a small drawn dot with room around it. Both are
-// drawn, not typed, so the font's tight "·" never sets the spacing; a screen
-// reader hears a comma.
-const CRUMB = `<span class="tl-selcard__crumb" aria-hidden="true">/</span><span class="tl-sr">, </span>`;
+// enough"). A place path is a breadcrumb — a small muted chevron with room
+// around it; a dates line is two facts — a small drawn dot with room around it.
+// Both are drawn, not typed, so the font's tight "·" never sets the spacing; a
+// screen reader hears a comma.
+const CRUMB = `<svg class="tl-selcard__crumb" viewBox="0 0 6 10" aria-hidden="true"><path d="M1.75 2l3 3-3 3"/></svg><span class="tl-sr">, </span>`;
 const SEP = `<span class="tl-selcard__sep" aria-hidden="true"></span><span class="tl-sr">, </span>`;
 const steps = (where: string) => where.split(' · ').map(t => `<span class="tl-selcard__step">${esc(t)}</span>`).join(CRUMB);
 const NARROW = 760;
@@ -234,15 +234,20 @@ function firstMapYear(polity: string | null): number | null {
   return null;
 }
 
+// FLOW IS CONNECTIONS: a line runs node to node and a branch leaves it, a
+// lineage, not a wave (and not the share glyph's symmetric fork). Only the inner
+// shapes, so the card's string and Lab's React <svg> share one drawing.
+export const FLOW_GLYPH = '<circle cx="3.25" cy="11.5" r="1.75"/><circle cx="12.75" cy="11.5" r="1.75"/><circle cx="12.75" cy="4.5" r="1.75"/>' +
+  '<path d="M5 11.5h6M5 11.5C8.5 11.5 7.5 4.5 11 4.5"/>';
 /** Everything the card can do, injected by Lab.tsx at boot. */
 /** 14px icons for the "Open in …" actions — one stroke, one weight. */
 const VIEW_ICON: Record<string, string> = {
   persp: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h7M5 8h8.5M3.5 11.5h6"/></svg>',
   map: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M2 8h12"/><ellipse cx="8" cy="8" rx="2.7" ry="6"/></svg>',
-  // ONE FLOW ICON, shared with Lab.tsx's mode control: three streams. The old
+  // ONE FLOW ICON, shared with Lab.tsx's mode control (FLOW_GLYPH). The old
   // "><" read as close / shuffle (owner, 10. 12. 2026) — and every Flow door
   // wears it, Empires, Beliefs and Ideologies alike (braid maps to it below).
-  flow: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M1.5 4.5c3.2 0 3.8-2 6.5-2s3.3 2 6.5 2M1.5 8.5c3.2 0 3.8-2 6.5-2s3.3 2 6.5 2M1.5 12.5c3.2 0 3.8-2 6.5-2s3.3 2 6.5 2"/></svg>',
+  flow: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${FLOW_GLYPH}</svg>`,
 };
 VIEW_ICON.braid = VIEW_ICON.flow;
 
@@ -976,11 +981,11 @@ export const SelCard = {
     const dot = CATBY[s.cat] ? ` style="--tl-dot: var(--tl-cat-${s.cat})"` : '';
     const len = s.onMaps ? '' : lengthOf(s.start, s.end);
     const lane = this.laneFor(s);
-    // the lane contexts — only where lanes are what you are looking at
-    const onTl = this.view === 'zoom' || this.view === 'vertical';
-    const ctxs: LaneCtx[] = onTl && lane ? contextsOf(s.id) : [];
-    if (!ctxs.length) this._ctxOpen = false;
-    const where = lane ? (lane === ownLaneId(s.id) && onTl ? 'Own lane' : this.placePath(s)) : band;
+    // the lane contexts, on every view: off the Timeline a pick lands you there
+    const ctxs: LaneCtx[] = lane ? contextsOf(s.id) : [];
+    const pick = ctxs.some(c => c.lane !== lane);      // something else to choose
+    if (!pick) this._ctxOpen = false;
+    const where = lane ? (lane === ownLaneId(s.id) ? 'Own lane' : this.placePath(s)) : band;
     // ROUND 3 · HIERARCHY — "too many styles, indentations" (owner, 10. 12.
     // 2026). Every quiet fact is ONE meta style in the identity column, under
     // the dates and the place: "Shown as …", "Part of …", the map's presence
@@ -1024,36 +1029,28 @@ export const SelCard = {
       // "a badge with dropdown and fullwidth? would make it possible to make
       // icon+name+secondary nicely aligned and the context shown under"). The
       // picture, the name and its dates stay one tight block; the place is its
-      // own row on the card's edge — on the Timeline a one-line badge with the
-      // chevron on its right end, elsewhere the same words as plain text.
+      // own row on the card's edge: a one-line badge, the chevron on its right end.
       // ── context: domain dot, domain, then where it lives ──
-      `<div class="tl-selcard__ctx"${dot}${where && lane && ctxs.length ? ' data-pick=""' : ''}>` +
       // With a place on the board, the place is the line and the domain is the
-      // dot (named in its tooltip and to a screen reader): "● Europe · States
-      // & empires" fits the identity column where "Power & states · Europe ·
-      // States & empires" wrapped mid-phrase. No place: the domain is the line.
-      // (the picker carries the dot INSIDE it — its hover fill holds the whole line)
-      (lane && where && ctxs.length ? '' : `<span class="tl-selcard__dot" aria-hidden="true"${where ? ` title="${attr(catLabel(s))}"` : ''}></span>`) +
-      `<span class="tl-selcard__cat${where ? ' tl-sr' : ''}" title="${attr(typeLabel(s))}">${esc(catLabel(s))}${where ? ',' : ''}</span>` +
-      // ONE PHRASE PER STEP (11. 12. 2026): "Middle East & Africa · States &
-      // empires" wrapped mid-phrase ("States &" / "empires") and left the dot
-      // alone on its line. Each step is unbreakable; a line that is too
-      // narrow breaks only BETWEEN steps, under the text, never under the dot.
-      // ON THE TIMELINE THE LINE IS THE PICKER (the founder, 11. 12. 2026:
-      // "Maybe it's about being able to click 'Europe · Essentials' and pick
-      // where we see it"). Same words, same dot, a chevron and a hover fill;
-      // it opens the lane contexts this subject can be drawn in. On Flow and
-      // Map it is plain text: there are no lanes there to choose between.
-      (where
-        ? (lane && ctxs.length
-          ? `<button type="button" class="tl-selcard__ctxbtn" data-act="ctxmenu" aria-haspopup="menu" aria-expanded="${this._ctxOpen}"` +
-            ` title="Where to see it on the Timeline"><span class="tl-selcard__dot" aria-hidden="true" title="${attr(catLabel(s))}"></span>` +
-            `<span class="tl-selcard__ctxtext">${steps(where)}</span>` +
-            `<svg class="tl-selcard__ctxchev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 3.75L5 6.25l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`
-          : `<span class="tl-selcard__where">${steps(where)}</span>`)
-        : '') +
+      // dot (named in its tooltip and to a screen reader). No place: the domain
+      // is the line.
+      // ONE BADGE ON EVERY VIEW, dressed like the view buttons: a picker when there
+      // is another lane to choose (off the Timeline a pick lands there), else the
+      // same badge without the chevron.
+      `<div class="tl-selcard__ctx"${dot}>` +
+      (pick
+        ? `<button type="button" class="tl-selcard__ctxbtn" data-act="ctxmenu" aria-haspopup="menu" aria-expanded="${this._ctxOpen}"` +
+          ` title="Where to see it on the Timeline">`
+        : `<div class="tl-selcard__ctxbtn">`) +
+      `<span class="tl-selcard__dot" aria-hidden="true" title="${attr(catLabel(s))}"></span>` +
+      `<span class="tl-selcard__ctxtext">` +
+      `<span class="tl-selcard__cat${where ? ' tl-sr' : ''}" title="${attr(typeLabel(s))}">${esc(catLabel(s))}${where ? ', ' : ''}</span>` +
+      (where ? steps(where) : '') + `</span>` +
+      (pick
+        ? `<svg class="tl-selcard__ctxchev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 3.75L5 6.25l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`
+        : `</div>`) +
       `</div>` +
-      (lane && ctxs.length && this._ctxOpen ? this.ctxMenu(s, ctxs, lane) : '') +
+      (pick && lane && this._ctxOpen ? this.ctxMenu(s, ctxs, lane) : '') +
       `</div>`;                                         // /head
 
     // ── the note: four lines, then "More" — the body, the card's one prose ──
