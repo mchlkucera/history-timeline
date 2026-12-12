@@ -1178,6 +1178,13 @@ export const TL = {
     try { localStorage.setItem(RFOLD_KEY, JSON.stringify([...this._rFold])); } catch { /* private mode */ }
     this.fold(); this.paint();
   },
+  /** Fold exactly these regions and open every other (the panel's Collapse /
+   *  Expand all, and Restore default lanes with an empty list). */
+  setRegionFolds(gs: Iterable<string>) {
+    this._rFold = new Set(gs);
+    try { localStorage.setItem(RFOLD_KEY, JSON.stringify([...this._rFold])); } catch { /* private mode */ }
+    this.fold(); this.paint();
+  },
   /** Teardown for the thumbnail subscription (the page has no unmount path
    *  today; this is the one place to call if it ever gets one). */
   stopThumbs() { this._thumbsOff?.(); this._thumbsOff = null; },

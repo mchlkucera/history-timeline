@@ -133,14 +133,21 @@
 /* The group's name: a button on the host (layerpanel.ts placeGroups), so it
    can stick under the axis while its band runs on, and fold the group. */
 .tl-lgrp {
-  appearance: none; border: 0; background: none;
   position: absolute; z-index: 2; left: 0; right: var(--tl-space-3); top: 0;
-  display: flex; align-items: center; gap: 7px; height: 20px; padding: 0 4px;
-  border-radius: 6px; text-align: left; cursor: pointer;
+  display: flex; align-items: center; height: 20px; padding: 0 4px;
+  border-radius: 6px;
+  white-space: nowrap; overflow: hidden;
+}
+/* the fold toggle: name, chevron, count — the ⋯ is its sibling (layerpanel.ts) */
+.tl-lgrp__b {
+  appearance: none; border: 0; background: none; padding: 0; margin: 0;
+  flex: 0 1 auto; min-width: 0;
+  display: flex; align-items: center; gap: var(--tl-space-2); height: 20px;
+  text-align: left; cursor: pointer;
   font: 600 13px/20px var(--tl-font-ui); color: var(--tl-ink);
   white-space: nowrap; overflow: hidden;
 }
-.tl-lgrp:hover, .tl-lgrp:focus-visible { background: var(--tl-surface-2); }
+.tl-lgrp:hover, .tl-lgrp:focus-within { background: var(--tl-surface-2); }
 /* STUCK, IT IS THE ROW, NOT A PILL: full width, square, flush under the strip,
    so nothing scrolls past at either side of it (owner, 11. 12. 2026). The
    name keeps its x: the 4px of left moves into padding. */
@@ -148,7 +155,7 @@
 .tl-lgrp.is-stuck:hover { background: var(--tl-surface-2); }
 .tl-lgrp__c { flex: none; font: 400 12px/20px var(--tl-font-ui); color: var(--tl-ink-3); font-variant-numeric: tabular-nums; }
 .tl-lgrp__c:empty { display: none; }
-.tl-lgrp, .tl-lgrp.is-stuck { gap: var(--tl-space-2); padding-left: var(--tl-space-4); }
+.tl-lgrp, .tl-lgrp.is-stuck { gap: var(--tl-space-2); padding-left: var(--tl-space-4); padding-right: 0; }
 .tl-lgrp__n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* AUDIT D19: the unexplained red dot after the selection's group ("Europe •")
    is gone — the card already says where the selection is, in words. */
@@ -179,7 +186,7 @@
 
 .tl-ldot { flex: none; width: 7px; height: 7px; margin-top: 6px; border-radius: 50%; }
 .tl-lname {
-  flex: 1 1 auto; min-width: 0;
+  flex: 0 1 auto; min-width: 0;             /* the chevron follows the words */
   font-family: var(--tl-font-ui);            /* a layer's name is language */
   font-size: var(--tl-text-sm);
   color: var(--tl-ink);
@@ -207,7 +214,7 @@
 }
 .tl-lchev:hover { color: var(--tl-ink); }
 /* one glyph, turned down when open: › folded, ⌄ open */
-.tl-lchev[aria-expanded="true"], .tl-lgrp[aria-expanded="true"] .tl-lchev { transform: rotate(90deg); }
+.tl-lchev[aria-expanded="true"], .tl-lgrp__b[aria-expanded="true"] .tl-lchev { transform: rotate(90deg); }
 /* a lane's chevron shows on hover or focus, and always on touch */
 .tl-lrow--layer > .tl-lchev { opacity: 0; }
 .tl-lrow--layer:hover > .tl-lchev, .tl-lrow--layer:focus-within > .tl-lchev, .tl-lrow--shut > .tl-lchev { opacity: 1; }
@@ -272,6 +279,98 @@
 .tl-lseg__b:hover { color: var(--tl-ink); background: var(--tl-surface-2); }
 .tl-lseg__b[aria-pressed="true"] { color: var(--tl-ink); background: var(--tl-surface-3); font-weight: 600; }
 .tl-lseg__b:focus-visible { outline: 2px solid var(--tl-ink-3); outline-offset: -1px; }
+
+/* ── ONE ⋯ PER ROW (owner, 12. 12. 2026: "show the buttons only after clicking
+   on some three dots"). At the row's right end, after the name and its
+   chevron; shown on the row's hover or focus by opacity (nothing moves), and
+   always there but quiet on touch. Its menu is lanemenu.ts. */
+.tl-ldots, .tl-lhead {
+  appearance: none; flex: none;
+  display: inline-grid; place-items: center;
+  width: 24px; height: 20px; padding: 0; margin: 0 0 0 auto;
+  border: 0; border-radius: 6px; background: none;
+  color: var(--tl-ink-3); cursor: pointer;
+  transition: opacity .12s var(--tl-ease), background-color .12s var(--tl-ease);
+}
+.tl-ldots svg, .tl-lhead svg { display: block; }
+.tl-ldots { opacity: 0; }
+.tl-lrow:hover > .tl-ldots, .tl-lrow:focus-within > .tl-ldots,
+.tl-lgrp:hover > .tl-ldots, .tl-lgrp:focus-within > .tl-ldots, .tl-ldots.is-open { opacity: 1; }
+.tl-ldots:hover, .tl-ldots:focus-visible, .tl-ldots.is-open,
+.tl-lhead:hover, .tl-lhead:focus-visible, .tl-lhead.is-open { background: var(--tl-surface-3); color: var(--tl-ink); }
+@media (hover: none) { .tl-ldots { opacity: .55; } }
+/* the panel's own ⋯, at the right end of its header strip (which follows the scroll) */
+.tl-lhead {
+  position: absolute; z-index: 4;
+  top: calc(var(--tl-lp-top, 0px) + 1px); right: var(--tl-space-2);
+}
+
+/* the ⋯ menu: a small popover on <body> */
+.tl-lmenu {
+  position: fixed; z-index: var(--tl-z-menu, 65);
+  min-width: 196px; padding: var(--tl-space-2);
+  background: var(--tl-surface);
+  border: var(--tl-border) solid var(--tl-rule);
+  border-radius: var(--tl-radius-lg);
+  box-shadow: var(--tl-shadow-pop, 0 8px 24px rgba(18, 24, 26, .16));
+  font-family: var(--tl-font-ui);
+}
+.tl-lmenu[hidden] { display: none; }
+.tl-lmenu__i {
+  appearance: none; border: 0; background: none; margin: 0;
+  display: flex; align-items: center; gap: var(--tl-space-3);
+  width: 100%; height: 28px; padding: 0 var(--tl-space-4) 0 var(--tl-space-3);
+  border-radius: var(--tl-radius-sm);
+  font: 500 13px/1 var(--tl-font-ui); color: var(--tl-ink); text-align: left;
+  cursor: pointer;
+}
+.tl-lmenu__i:hover, .tl-lmenu__i:focus-visible { background: var(--tl-hover); outline: none; }
+.tl-lmenu__i:disabled { color: var(--tl-ink-3); cursor: default; background: none; opacity: .6; }
+.tl-lmenu__i.is-danger { color: var(--tl-danger, #c23b2a); }
+.tl-lmenu__c { flex: none; width: 14px; display: inline-grid; place-items: center; }
+.tl-lmenu__t { flex: 1 1 auto; }
+.tl-lmenu__k { flex: none; margin-left: var(--tl-space-4); }
+.tl-lmenu__h {
+  padding: var(--tl-space-3) var(--tl-space-4) var(--tl-space-1) calc(var(--tl-space-3) + 14px + var(--tl-space-3));
+  font: 500 11px/1.2 var(--tl-font-ui); color: var(--tl-ink-3);
+}
+.tl-lmenu__sep { height: 1px; margin: var(--tl-space-2) 0; background: var(--tl-rule-soft); }
+@media (pointer: coarse) { .tl-lmenu__i { height: 40px; } }
+
+/* ── NO LANES SHOWN: a centred note over the stage with both ways back ── */
+.tl-lnone {
+  position: absolute; inset: 0;
+  display: grid; place-items: center;
+  pointer-events: none;
+  z-index: var(--tl-z-panel);
+}
+.tl-lnone[hidden], .tl-layers__bar[hidden] ~ .tl-lnone { display: none; }
+.tl-lnone__card {
+  pointer-events: auto;
+  display: grid; justify-items: center; gap: var(--tl-space-3);
+  max-width: calc(100% - 32px);
+  padding: var(--tl-space-8) var(--tl-space-9);
+  background: var(--tl-surface);
+  border: var(--tl-border) solid var(--tl-rule);
+  border-radius: var(--tl-radius-lg);
+  box-shadow: var(--tl-shadow-panel);
+  text-align: center;
+  font-family: var(--tl-font-ui);
+}
+.tl-lnone__t { margin: 0; font: 600 15px/1.3 var(--tl-font-ui); color: var(--tl-ink); }
+.tl-lnone__s { margin: 0; font: 400 13px/1.4 var(--tl-font-ui); color: var(--tl-ink-2); }
+.tl-lnone__acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--tl-space-4); margin-top: var(--tl-space-4); }
+.tl-lnone__b {
+  appearance: none; margin: 0; cursor: pointer;
+  height: 32px; padding: 0 var(--tl-space-6);
+  font: 500 13px/1 var(--tl-font-ui); color: var(--tl-ink);
+  background: var(--tl-surface); border: var(--tl-border) solid var(--tl-rule);
+  border-radius: var(--tl-radius-sm);
+}
+.tl-lnone__b:hover, .tl-lnone__b:focus-visible { background: var(--tl-surface-2); }
+.tl-lnone__b--main { color: var(--tl-surface); background: var(--tl-ink); border-color: var(--tl-ink); font-weight: 600; }
+.tl-lnone__b--main:hover, .tl-lnone__b--main:focus-visible { background: var(--tl-ink-2); }
+@media (pointer: coarse) { .tl-lnone__b { height: var(--tl-tap); } }
 
 /* "+ More lanes": one quiet row under the last lane, the + in the chevron column */
 .tl-lmore {

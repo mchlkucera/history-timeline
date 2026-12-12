@@ -707,6 +707,9 @@ export const Layers = {
     const out: any[] = [];
     for (const nd of this.root) {
       if (nd.t === 'L') { out.push({ t: 'L', id: nd.id, group: null }); continue; }
+      // a group with no lanes left is not on the board at all: its node stays
+      // (a lane put back finds its home by it), but it draws nothing
+      if (!nd.kids.length) continue;
       out.push({ t: 'G', g: nd });
       for (const k of nd.kids) if (this.visible(k.id)) out.push({ t: 'L', id: k.id, group: nd });
     }
@@ -803,6 +806,62 @@ export const Layers = {
     for (const w of this.walk()) {
       if (w.n.t === 'L' && w.n.id === id) { (w.list as any[]).splice(w.i, 1); break; }
     }
+    this.emit();
+  },
+  // ---- bulk operations (the panel header's ⋯) ------------------------------
+  /** The whole arrangement, for an Undo that puts back exactly what was there. */
+  snapshotAll(): { root: TNode[]; det: Record<string, Detail> } {
+    return { root: JSON.parse(JSON.stringify(this.root)), det: { ...this.det } };
+  },
+  restoreAll(s: { root: TNode[]; det: Record<string, Detail> }) {
+    this.root = JSON.parse(JSON.stringify(s.root));
+    this.det = { ...s.det };
+    this.temp.clear();
+    this.emit();
+  },
+  /** Every lane off the board. Theme groups keep their (now empty) nodes, so a
+   *  lane ticked back in "+ More lanes" still lands in its theme. */
+  removeAll() {
+    this.temp.clear();
+    this.root = this.root.filter(n => n.t === 'G').map(g => ({ ...(g as GNode), kids: [] }));
+    this.emit();
+  },
+  /** The fresh-profile board, as an operation the reader can ask for. */
+  restoreDefault() { this.reset(); this.emit(); },
+  /** Every fold flag on the board — which theme groups are folded, which lanes
+   *  are shut or kept open — so "Show only this" can put them all back. */
+  foldState(): { g: Record<string, boolean>; shut: string[]; show: string[] } {
+    const g: Record<string, boolean> = {}, shut: string[] = [], show: string[] = [];
+    for (const w of this.walk()) {
+      if (w.n.t === 'G') { g[w.n.id] = w.n.collapsed; continue; }
+      if (w.n.shut) shut.push(w.n.id);
+      if (w.n.show) show.push(w.n.id);
+    }
+    return { g, shut, show };
+  },
+  applyFoldState(s: { g: Record<string, boolean>; shut: string[]; show: string[] }) {
+    for (const w of this.walk()) {
+      if (w.n.t === 'G') { if (w.n.id in s.g) w.n.collapsed = s.g[w.n.id]; continue; }
+      if (s.shut.includes(w.n.id)) w.n.shut = true; else delete w.n.shut;
+      if (s.show.includes(w.n.id)) w.n.show = true; else delete w.n.show;
+    }
+    this.temp.clear();
+    this.emit();
+  },
+  /** One dial for every lane. */
+  setDetailAll(d: Detail) {
+    for (const id of this.ids()) this.det[id] = d;
+    this.emit();
+  },
+  /** Fold every theme group and every lane that stands alone (`solo`: not in a
+   *  region block — the canvas folds those) to its row, or open them all. */
+  foldAll(fold: boolean, solo: (id: string) => boolean) {
+    for (const nd of this.root) {
+      if (nd.t === 'L') { if (!fold) delete nd.shut; else if (solo(nd.id)) nd.shut = true; continue; }
+      nd.collapsed = fold;
+      for (const k of nd.kids) { delete k.show; if (!fold) delete k.shut; }
+    }
+    this.temp.clear();
     this.emit();
   },
   newGroup(name = 'New group') {
