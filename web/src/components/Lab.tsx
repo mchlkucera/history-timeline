@@ -46,7 +46,7 @@ import { Layers, chooseContext, contextsOf, layerDef, openLaneAtTop, planReveal,
 import { kidsOf } from '@/render/pocket';
 import { describe, interiorPoint, perspectiveSpan, placeOf, setPolityAliases, type Subject } from '@/render/subject';
 import { bindReadingTooltip, Rail, railDragBegin, railDragEnd, railDragMove, railFollow, railPaint, railPos, railYear } from '@/render/timerail';
-import { ViewNotes, VIEW_NOTES, Welcome, type WelcomeState } from './Onboarding';
+import { Hints, resetTips, ViewNotes, VIEW_NOTES } from './Onboarding';
 import { AnchoredMenu } from './TopMenu';
 
 /** ONE SCALE ON EVERY VIEW (timerail.ts). The map's deep-time stub — eras,
@@ -351,7 +351,7 @@ const VIEW_HAY = Object.fromEntries(
 // an obligation rather than an explanation. Every other one was prose.
 // THE COPY MOVED to Onboarding.tsx (VIEW_NOTES), in the same three-part order
 // but drawn as a legend — one line, a key per mark, the one move — rather than
-// sentences. The welcome that precedes all of it lives there too.
+// sentences. The tips that replaced the welcome live there too.
 
 // ── Boot ────────────────────────────────────────────────────────────────────
 function boot() {
@@ -1368,12 +1368,6 @@ export default function Lab() {
      (onAnimationEnd below). Without the second flag `hidden` lands on the same
      frame as the close and there is nothing left on screen to animate. */
   const [notesVis, setNotesVis] = useState(false);
-  /* THE WELCOME (Onboarding.tsx). 'in' while it is up, 'out' while it folds
-     into the "?" button, 'off' otherwise. `welcomePending` is decided at boot
-     from localStorage, synchronously, so the per-view notes timer below can
-     stand down for it before either has opened. */
-  const [welcome, setWelcome] = useState<WelcomeState>('off');
-  const welcomePending = useRef(false);
   // TWO PANELS, TWO ANSWERS. "you might want to hide/show both" — so Controls
   // and Reading each keep their own, and each wears the same chevron in the
   // same corner of its own header. Null means "nobody has said", which resolves
@@ -1461,58 +1455,9 @@ export default function Lab() {
     paintUnread(seen.current, v);
   }, []);
 
-  /* ── THE NOTES OPEN THEMSELVES, ONCE, ON THE FIRST VISIT TO EACH VIEW ──────
-     "When clicking for a view for the first time, show the Field notes (the
-     help button) automatically (show and hide with a little animation)."
-
-     Ten views, ten different pictures, and until now the only way to learn what
-     any of them was FOR was to notice a small round button at the far end of
-     the rail and press it. The notes answer "what am I looking at"; a reader
-     who has never seen this view is exactly the reader with that question, so
-     it is answered before it is asked. The animation is shell.css §10.
-
-     ONCE, AND PERSISTED THE WAY THE UNREAD DOT ALREADY WAS. The seen-set is the
-     same set the dot has always been painted from, in the same localStorage key
-     (`tl-notes-seen`), written by the same openNotes() call — so this fires the
-     FIRST time a browser ever lands on a view and never again, whether it was
-     dismissed in two seconds or read to the end. No second store, no second
-     source of truth, nothing to keep in step.
-
-     ON A TIMER, AND THE DELAY IS NOT A LINT DODGE. The view changes, the canvas
-     repaints, and THEN the panel slides in — so the reader sees what they
-     pressed for before anything is laid over it, and the entry animation has a
-     settled picture to arrive on rather than racing the first frame of a new
-     renderer. It is also what keeps this out of the cascading-render trap the
-     suggestion list is kept out of (see leaveSearch): nothing here calls
-     setState synchronously in an effect body.
-
-     THREE THINGS CALL IT OFF, all re-checked when the timer fires rather than
-     when it is set — a fifth of a second is long enough for any of them to
-     become true:
-       · the data has not landed (the notes must not open over the loading
-         overlay, on top of a canvas that has never painted);
-       · this view has been seen before;
-       · the selection card is up — a reader who arrived by TAKING A SEARCH
-         RESULT has already said what they came for, and dropping a panel over
-         it would be the app answering a question nobody asked.
-     And the cleanup cancels it outright, so flicking through four views lands
-     one panel, on the view you stopped at. */
-  useEffect(() => {
-    if (!ready || seen.current.has(view)) return;
-    /* ONCE PER APP, AND NEVER ON A PHONE (audit D11/N7, 10. 12. 2026). Opening
-       on the first visit to every view and mode covered 55–95% of a phone and
-       the top-right of a desktop each time. The first one is the lesson that
-       "?" holds these; after that the dot on "?" says a view has notes. */
-    if (seen.current.size > 0 || matchMedia('(max-width: 759px)').matches) return;
-    const t = setTimeout(() => {
-      // …and the WELCOME is a fourth: on the very first visit it replaces the
-      // landing view's notes, which stay unread (the dot on "?") rather than
-      // dropping a second panel the moment the first one is dismissed.
-      if (seen.current.has(view) || SelCard.open || welcomePending.current) return;
-      openNotes(true, view);
-    }, 320);
-    return () => clearTimeout(t);
-  }, [ready, view, openNotes]);
+  /* THE NOTES NO LONGER OPEN THEMSELVES. The first-visit panel was another
+     everything-at-once window; a view's first visit now gets one short tip
+     (Onboarding.tsx, Hints), and the dot on "?" still says a view has notes. */
 
   const go = useCallback((id: string) => {
     const v = (id === 'sketch' ? 'braid' : id) as ViewId;
@@ -1521,39 +1466,6 @@ export default function Lab() {
   }, []);
   useEffect(() => { setGotoTab(go); }, [go]);
 
-  /* ── THE WELCOME, ONCE, ON THE VERY FIRST VISIT ────────────────────────────
-     Same posture as the notes above: after the data lands and the canvas has
-     painted, on a timer, and called off if the reader arrived by a link that
-     already opened a card. Closing persists `tl-welcome-seen`, folds the card
-     into the "?" button and pings it once, so the last thing the welcome
-     teaches is where help lives. "The basics" in the notes header re-opens it. */
-  useEffect(() => {
-    if (!ready || !welcomePending.current) return;
-    const t = setTimeout(() => {
-      if (!welcomePending.current) return;
-      if (SelCard.open) { welcomePending.current = false; return; }
-      setWelcome('in');
-    }, 420);
-    return () => clearTimeout(t);
-  }, [ready]);
-  const closeWelcome = useCallback(() => {
-    welcomePending.current = false;
-    try { localStorage.setItem('tl-welcome-seen', '1'); } catch { /* ignore */ }
-    const inside = !!document.activeElement?.closest('.tl-ob');
-    setWelcome(w => (w === 'in' ? 'out' : w));
-    const b = document.getElementById('notesBtn');
-    if (b) {
-      b.removeAttribute('data-ping'); void b.offsetWidth; b.setAttribute('data-ping', '');
-      setTimeout(() => b.removeAttribute('data-ping'), 2200);
-      if (inside) b.focus({ preventScroll: true });
-    }
-  }, []);
-  const openWelcome = useCallback(() => { setNotesOpen(false); setWelcome('in'); }, []);
-  useEffect(() => {
-    if (welcome !== 'out') return;
-    const t = setTimeout(() => setWelcome('off'), 320);
-    return () => clearTimeout(t);
-  }, [welcome]);
 
   /**
    * The URL, written from state. Every route into a view goes through setView
@@ -1626,7 +1538,6 @@ export default function Lab() {
       const raw = localStorage.getItem('tl-notes-seen');
       if (raw) seen.current = new Set(JSON.parse(raw) as string[]);
     } catch { /* private mode — the dot just stays on */ }
-    try { welcomePending.current = !localStorage.getItem('tl-welcome-seen'); } catch { /* private mode: no welcome */ }
     paintUnread(seen.current, viewRef.current);
     (async () => {
       try {
@@ -3751,13 +3662,12 @@ export default function Lab() {
          never under them, so a reader with both open means the menu. Focus goes
          back to whatever was pressed to open it, in both cases. */
       if (e.key === 'Escape') {
-        if (welcome === 'in') { closeWelcome(); return; }
         if (menu) closeMenu(true);
         else if (notesOpen) { setNotesOpen(false); document.getElementById('notesBtn')?.focus(); }
         return;
       }
       if (typing) return;
-      if (e.key === '?') { e.preventDefault(); if (welcome === 'in') closeWelcome(); openNotes(true); return; }
+      if (e.key === '?') { e.preventDefault(); openNotes(true); return; }
       // "⌘K and / open it at every width" — / is the bare-key door to search
       if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); focusSearch(); return; }
       // R puts the framing back — the readout and the app menu say so
@@ -4930,8 +4840,9 @@ export default function Lab() {
             <span className="tl-pop__arrow" style={{ right: 48 }} aria-hidden="true" />
             <div className="tl-pop__hd">
               <h2 className="tl-pop__title" style={{ flex: 1, minWidth: 0 }}>{meta.name}</h2>
-              <button type="button" className="tl-btn tl-btn--quiet tl-ob-basics" onClick={openWelcome}
-                title="The four basic moves">The basics</button>
+              <button type="button" className="tl-btn tl-btn--quiet tl-ob-basics"
+                onClick={() => { setNotesOpen(false); resetTips(); }}
+                title="Show the tips from the first one">Show tips again</button>
               {/* VIEW OPTIONS, OUT OF THE BAR (ONE BAR, Dec 2026). The bottom bar
                   is the same on every view now, so the tune icon that opened
                   this view's options moved here — next to the other things a
@@ -5016,9 +4927,9 @@ export default function Lab() {
           )}
         </main>
 
-        {/* ══ THE WELCOME — first visit only; see Onboarding.tsx. Outside the
-            stage (which clips) so it can lie in the year rail (audit D26). ══ */}
-        <Welcome state={welcome} onClose={closeWelcome} />
+        {/* ══ TIPS — one at a time, as each becomes useful; see Onboarding.tsx.
+            Fixed-position, placed clear of the card, both bars and search. ══ */}
+        <Hints view={view} ready={ready} />
 
         {/* ══ TIME RAIL ════════════════════════════════════════════════════
             Shared chrome, but "time" means three things across ten views, so

@@ -7,11 +7,9 @@
    one piece of reading every map-reader already knows how to skim, and it is
    the opposite of the paragraph these used to be.
 
-   · Welcome   — the very first visit only (`tl-welcome-seen`). What this is,
-                 in one line, then the four moves that unlock everything. One
-                 screen, no steps, skippable by Esc, × or its one button. When
-                 it closes it folds INTO the "?" button, which then pings once:
-                 the motion is the instruction "this is where help lives now".
+   · Hints     — one small tip at a time, shown when it becomes useful and
+                 only once (`tl-tips`). They replaced the arrival strip; × stops
+                 them all and pings "?", where help lives.
    · ViewNotes — the body of the field-notes popover. Each view keeps the
                  three-part order Lab.tsx's "Field notes" comment fixed — what
                  this is, what a mark means, the one gesture — but as one line,
@@ -21,7 +19,9 @@
    markup and copy only, so it can be re-worded without touching the shell.
    ============================================================================= */
 
-import { type ReactNode } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { SelStore, TimeStore } from '@/render/shared';
+import { SelCard } from '@/render/selcard';
 import '../styles/onboarding.css';
 
 // ── Glyphs ──────────────────────────────────────────────────────────────────
@@ -258,46 +258,327 @@ export function ViewNotes({ view }: { view: string }) {
   );
 }
 
-// ── Welcome ─────────────────────────────────────────────────────────────────
 
-// ROUND 3 · G — "this is too big! All UI should be condensed, image/icon-first,
-// easy to understand, keeping place for the actual information" (owner,
-// 10. 12. 2026). Each move is an icon and one or two words; the sentence that
-// used to sit under it is its tooltip (and the screen reader's description).
-// AUDIT D26/N7 (10. 12. 2026): four bare words ("Drag", "Tap", "Views",
-// "Search") did not say enough, and the sentence was a tooltip a finger never
-// sees. Each verb now carries one short visible line; the full sentence stays
-// as the tooltip and the screen reader's text.
-const MOVES: { g: GlyphId; verb: ReactNode; short: ReactNode; what: string }[] = [
-  { g: 'pan', verb: 'Drag', short: 'through time', what: 'Drag, swipe sideways, ⌥ + scroll or ← → to move through time; scroll or pinch to zoom from a decade to deep time' },
-  { g: 'click', verb: <ClickTap />, short: 'opens its card', what: 'Click anything — its card opens, with what it touches' },
-  { g: 'views', verb: 'Views', short: 'timeline, map, flow', what: 'The same moment as a timeline, a map or a flow' },
-  { g: 'search', verb: <><Fine><kbd className="tl-kbd">⌘K</kbd> Search</Fine><Coarse>Search</Coarse></>, short: 'any name', what: 'Find any person, place or empire' },
-];
+// ── Tips ────────────────────────────────────────────────────────────────────
+// One small tip at a time, each at the moment it is useful and near what it
+// is about, each shown once. They replace the arrival strip that listed every
+// move before the reader had touched anything.
 
-export type WelcomeState = 'off' | 'in' | 'out';
+type TipId = 'drag' | 'click' | 'card' | 'search' | 'map' | 'flow';
+const TIPS_KEY = 'tl-tips';            // JSON array of the tips already shown
+const TIPS_OFF = 'tl-tips-off';        // '1' once the reader pressed ×
+const OLD_WELCOME = 'tl-welcome-seen'; // the arrival strip's flag
+const BASICS: TipId[] = ['drag', 'click', 'card', 'search'];
+const RESET_EVT = 'tl-tips-reset';
+const MAP_VIEWS = ['map', 'pop', 'globe'];
+const FLOW_VIEWS = ['flow', 'braid', 'ideology'];
+const LIFE = 6000;    // a tip nobody acts on fades after this
+const GAP = 1000;     // quiet time between two tips
 
-/** The first-run strip. Lab.tsx drives `state`; `onClose` is every way out.
- *  NOT A DIALOG ANY MORE: it takes no focus and blocks nothing. DOCKED IN THE
- *  YEAR RAIL (audit D26): it sat on the board's bottom edge and covered bars
- *  and labels, so it now lies inside the rail's own height instead. */
-export function Welcome({ state, onClose }: { state: WelcomeState; onClose: () => void }) {
-  if (state === 'off') return null;
+type Side = 'above' | 'below' | 'left' | 'right';
+interface TipDef {
+  text: (coarse: boolean) => ReactNode;
+  key?: (coarse: boolean) => string | null;
+  /** what it points at, and the box it must stay outside of; none = the stage */
+  at?: () => { a: Element; box: Element } | null;
+  sides?: Side[];
+}
+
+const shown = (el: Element | null): el is HTMLElement => {
+  if (!el) return false;
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+};
+
+const TIPS: Record<TipId, TipDef> = {
+  drag: {
+    text: c => (c ? 'Swipe to move through time' : 'Drag to move through time'),
+    key: c => (c ? null : '← →'),
+  },
+  click: { text: c => (c ? 'Tap any bar for its card' : 'Click any bar for its card') },
+  card: {
+    text: () => 'See it on Map or Flow',
+    at: () => {
+      const box = document.querySelector('.tl-selcard:not([hidden])');
+      const a = box?.querySelector('.tl-selcard__go');
+      return shown(box ?? null) && shown(a ?? null) ? { a: a!, box: box! } : null;
+    },
+    sides: ['left', 'right', 'above', 'below'],
+  },
+  search: {
+    text: c => (c ? 'Search finds any name' : 'finds any name'),
+    key: c => (c ? null : '⌘K'),
+    at: () => {
+      const a = document.querySelector('.tl-rail .tl-search');
+      const box = document.querySelector('.tl-rail');
+      return shown(a) && box ? { a, box } : null;
+    },
+    sides: ['below'],
+  },
+  map: {
+    text: () => 'Drag the bar or press play',
+    key: c => (c ? null : 'Space'),
+    at: () => {
+      const box = document.getElementById('timerail');
+      const a = [...(box?.querySelectorAll('[aria-label="Play through time"], .tl-play') ?? [])].find(shown);
+      return a && box ? { a, box } : null;
+    },
+    sides: ['above'],
+  },
+  flow: {
+    text: c => (c ? 'Tap a ribbon for its lineage' : 'Hover a ribbon for its lineage'),
+    key: c => (c ? 'pinch zooms' : 'scroll zooms'),
+  },
+};
+
+/** "Show tips again" in the field notes: every tip, from the first. */
+export function resetTips() {
+  try { localStorage.setItem(TIPS_KEY, '[]'); localStorage.removeItem(TIPS_OFF); } catch { /* ignore */ }
+  window.dispatchEvent(new Event(RESET_EVT));
+}
+
+function loadDone(): Set<TipId> {
+  try {
+    const raw = localStorage.getItem(TIPS_KEY);
+    if (raw) return new Set(JSON.parse(raw) as TipId[]);
+    // Readers who saw the old arrival strip know the basics already.
+    if (localStorage.getItem(OLD_WELCOME)) return new Set(BASICS);
+  } catch { /* private mode: tips repeat per visit */ }
+  return new Set();
+}
+
+type Rect = { left: number; top: number; right: number; bottom: number };
+const hits = (a: Rect, b: Rect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+/** Things a tip must never lie over: the card, both bars, search results, open popovers. */
+function avoidRects(): Rect[] {
+  const sel = ['.tl-selcard:not([hidden])', '#timerail', '.tl-rail', '#searchSugg', '#fieldNotes:not([hidden])', '.tl-notice'];
+  return sel.flatMap(q => [...document.querySelectorAll(q)].filter(shown).map(e => e.getBoundingClientRect()));
+}
+
+/** Where a w×h tip fits now, or null if nowhere clean. `tail` is px along the edge facing the anchor. */
+function placeTip(def: TipDef, w: number, h: number): { x: number; y: number; side: Side | null; tail: number } | null {
+  const M = 8, G = 10, vw = innerWidth, vh = innerHeight;
+  const avoid = avoidRects();
+  const fits = (x: number, y: number) => {
+    if (x < M || y < M || x + w > vw - M || y + h > vh - M) return false;
+    const r = { left: x, top: y, right: x + w, bottom: y + h };
+    return !avoid.some(b => hits(r, b));
+  };
+  const clampX = (x: number) => Math.min(Math.max(x, M), vw - w - M);
+  const clampY = (y: number) => Math.min(Math.max(y, M), vh - h - M);
+  if (def.at) {
+    const t = def.at(); if (!t) return null;
+    const a = t.a.getBoundingClientRect(), b = t.box.getBoundingClientRect();
+    const ax = (a.left + a.right) / 2, ay = (a.top + a.bottom) / 2;
+    for (const side of def.sides ?? ['above']) {
+      const x = side === 'left' ? b.left - G - w : side === 'right' ? b.right + G : clampX(ax - w / 2);
+      const y = side === 'above' ? b.top - G - h : side === 'below' ? b.bottom + G : clampY(ay - h / 2);
+      if (!fits(x, y)) continue;
+      const tail = side === 'above' || side === 'below' ? ax - x : ay - y;
+      return { x, y, side, tail: Math.min(Math.max(tail, 14), (side === 'above' || side === 'below' ? w : h) - 14) };
+    }
+    return null;
+  }
+  // The stage: low and centred over the board, else above a phone's card sheet, else high.
+  const s = document.getElementById('stage')?.getBoundingClientRect();
+  if (!s || !s.width) return null;
+  const rail = document.getElementById('timerail');
+  const floor = Math.min(s.bottom, shown(rail) ? rail.getBoundingClientRect().top : s.bottom);
+  const card = document.querySelector('.tl-selcard:not([hidden])');
+  const cx = clampX((s.left + s.right) / 2 - w / 2);
+  const ys = [floor - G - h - 8];
+  if (shown(card)) ys.push(card.getBoundingClientRect().top - G - h);
+  ys.push(s.top + G + 8);
+  for (const y of ys) for (const x of [cx, clampX(s.left + 24), clampX(s.right - w - 24)]) {
+    if (fits(x, y)) return { x, y, side: null, tail: 0 };
+  }
+  return null;
+}
+
+/** The progressive tips. Lab.tsx passes the view and whether the data has landed. */
+export function Hints({ view, ready }: { view: string; ready: boolean }) {
+  const [cur, setCur] = useState<{ id: TipId; n: number } | null>(null);
+  const [out, setOut] = useState(false);
+  const el = useRef<HTMLDivElement>(null);
+  const viewR = useRef(view);
+  // Everything the scheduler reads. A ref, not state: events write it many
+  // times a second and only a tip appearing or leaving should re-render.
+  const s = useRef({
+    done: new Set<TipId>(), off: false, loaded: false, cur: null as TipId | null, n: 0,
+    shownAt: 0, placed: false, hiddenAt: 0, readyAt: 0, viewAt: 0, switches: 0, acts: 0,
+    lastAct: 0, lastMove: 0, moved: false, cardAt: 0, timeAt: 0, searchAt: 0,
+  });
+
+  const save = useCallback(() => {
+    try { localStorage.setItem(TIPS_KEY, JSON.stringify([...s.current.done])); } catch { /* ignore */ }
+  }, []);
+  const learn = useCallback((id: TipId) => {
+    if (s.current.done.has(id)) return;
+    s.current.done.add(id); save();
+  }, [save]);
+  const hide = useCallback(() => {
+    const st = s.current; if (!st.cur) return;
+    st.cur = null; st.hiddenAt = performance.now();
+    setOut(true);
+    setTimeout(() => setCur(c => (s.current.cur ? c : null)), 220);
+  }, []);
+  const stopAll = useCallback(() => {
+    s.current.off = true;
+    try { localStorage.setItem(TIPS_OFF, '1'); } catch { /* ignore */ }
+    hide();
+    // Help still lives behind "?": ping it once as the tips leave.
+    const b = document.getElementById('notesBtn');
+    if (b) { b.removeAttribute('data-ping'); void b.offsetWidth; b.setAttribute('data-ping', ''); setTimeout(() => b.removeAttribute('data-ping'), 2200); }
+  }, [hide]);
+
+  // Boot, and the reset from the field notes.
+  useEffect(() => {
+    const st = s.current;
+    st.done = loadDone();
+    try { st.off = localStorage.getItem(TIPS_OFF) === '1'; } catch { /* ignore */ }
+    st.loaded = true;
+    const reset = () => {
+      Object.assign(st, { done: new Set(), off: false, moved: false, acts: 0, switches: 0, lastAct: 0, hiddenAt: 0 });
+      st.readyAt = st.viewAt = performance.now();
+      if (st.cur) hide();
+    };
+    window.addEventListener(RESET_EVT, reset);
+    return () => window.removeEventListener(RESET_EVT, reset);
+  }, [hide]);
+
+  useEffect(() => { if (ready) s.current.readyAt = performance.now(); }, [ready]);
+  useEffect(() => {
+    const st = s.current;
+    if (viewR.current !== view) { st.switches++; st.acts++; }
+    viewR.current = view; st.viewAt = performance.now();
+  }, [view]);
+
+  // What the reader does, read from the stores and the stage — nothing is wired into other modules.
+  useEffect(() => {
+    const st = s.current;
+    let down: { x: number; y: number } | null = null;
+    const now = () => performance.now();
+    const onStage = (e: Event) => !!(e.target as Element | null)?.closest?.('#stage');
+    const move = () => { st.moved = true; st.lastMove = st.lastAct = now(); };
+    const pd = (e: PointerEvent) => { if (onStage(e)) { down = { x: e.clientX, y: e.clientY }; st.lastAct = now(); } };
+    const pm = (e: PointerEvent) => { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) move(); };
+    const pu = () => { if (down) { st.acts++; st.lastAct = now(); } down = null; };
+    const wh = (e: WheelEvent) => { if (onStage(e)) move(); };
+    const kd = (e: KeyboardEvent) => {
+      const t = e.target as Element | null;
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !t?.closest?.('input, textarea, select, [contenteditable]')) move();
+    };
+    const fi = (e: FocusEvent) => { if ((e.target as Element | null)?.id === 'cmdk') st.searchAt = now(); };
+    addEventListener('pointerdown', pd, true);
+    addEventListener('pointermove', pm, true);
+    addEventListener('pointerup', pu, true);
+    addEventListener('pointercancel', pu, true);
+    addEventListener('wheel', wh, { capture: true, passive: true });
+    addEventListener('keydown', kd, true);
+    addEventListener('focusin', fi, true);
+    const u1 = SelStore.subscribe(() => { if (SelStore.id) { st.cardAt = now(); st.acts++; } });
+    const u2 = TimeStore.subscribe(() => { if (TimeStore.source !== 'boot') st.timeAt = now(); });
+    return () => {
+      removeEventListener('pointerdown', pd, true);
+      removeEventListener('pointermove', pm, true);
+      removeEventListener('pointerup', pu, true);
+      removeEventListener('pointercancel', pu, true);
+      removeEventListener('wheel', wh, true);
+      removeEventListener('keydown', kd, true);
+      removeEventListener('focusin', fi, true);
+      u1(); u2();
+    };
+  }, []);
+
+  // The scheduler: a slow tick decides when a tip starts and when it ends.
+  useEffect(() => {
+    if (!ready) return;
+    const tick = () => {
+      const st = s.current, t = performance.now(), v = viewR.current;
+      if (!st.loaded) return;
+      const cardUp = SelCard.open && shown(document.querySelector('.tl-selcard:not([hidden])'));
+      // Doing the thing teaches it as well as being told.
+      if (st.moved && st.cur !== 'drag') learn('drag');
+      if (cardUp && st.cur !== 'click') learn('click');
+      if (st.searchAt && st.cur !== 'search') learn('search');
+      if (st.off) return;
+      if (st.cur) {
+        const since = st.shownAt;
+        const ended =
+          t - since > LIFE ||
+          (st.cur === 'drag' && st.lastMove > since) ||
+          (st.cur === 'click' && cardUp) ||
+          (st.cur === 'card' && (!cardUp || st.viewAt > since)) ||
+          (st.cur === 'search' && st.searchAt > since) ||
+          (st.cur === 'map' && (st.timeAt > since + 300 || !MAP_VIEWS.includes(v))) ||
+          (st.cur === 'flow' && (st.lastAct > since || !FLOW_VIEWS.includes(v))) ||
+          (st.cur !== 'card' && st.cardAt > since && st.cur !== 'click');
+        if (ended) hide();
+        return;
+      }
+      if (t - st.hiddenAt < GAP) return;
+      if (document.activeElement?.id === 'cmdk') return;            // mid-search
+      if (shown(document.querySelector('#fieldNotes:not([hidden])'))) return;
+      const quiet = (ms: number) => t - st.lastAct > ms;
+      let next: TipId | null = null;
+      if (cardUp && !st.done.has('card') && t - st.cardAt > 700) next = 'card';
+      else if (MAP_VIEWS.includes(v) && !st.done.has('map') && t - st.viewAt > 1000 && quiet(800)) next = 'map';
+      else if (FLOW_VIEWS.includes(v) && !st.done.has('flow') && t - st.viewAt > 1000 && quiet(800)) next = 'flow';
+      else if (v === 'zoom' && !st.done.has('drag') && !cardUp && t - Math.max(st.readyAt, st.viewAt) > 2500 && quiet(2500)) next = 'drag';
+      else if (v === 'zoom' && !st.done.has('click') && st.done.has('drag') && st.moved && !cardUp && quiet(1200)) next = 'click';
+      else if (!st.done.has('search') && st.done.has('click') && (st.switches > 0 || st.acts >= 6) && quiet(1500)) next = 'search';
+      if (!next) return;
+      if (TIPS[next].at && !TIPS[next].at!()) return;               // its target is not on screen
+      st.cur = next; st.shownAt = t; st.placed = false; st.n++;
+      setOut(false); setCur({ id: next, n: st.n });
+    };
+    const iv = setInterval(tick, 250);
+    return () => clearInterval(iv);
+  }, [ready, hide, learn]);
+
+  // Position every frame while a tip is up: the card can be dragged and the window resized.
+  useEffect(() => {
+    if (!cur) return;
+    let raf = 0;
+    const frame = () => {
+      const e = el.current, st = s.current;
+      if (e && st.cur === cur.id) {
+        const p = placeTip(TIPS[cur.id], e.offsetWidth, e.offsetHeight);
+        if (p) {
+          e.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;
+          e.style.setProperty('--tail', `${Math.round(p.tail)}px`);
+          if (p.side) e.dataset.side = p.side; else delete e.dataset.side;
+          e.style.visibility = '';
+          if (!st.placed) { st.placed = true; st.shownAt = performance.now(); learn(cur.id); }
+        } else if (!st.placed || TIPS[cur.id].at) {
+          // Nowhere clean to stand (or its target went away): step aside, try later.
+          e.style.visibility = 'hidden';
+          if (!st.placed) { st.cur = null; st.hiddenAt = performance.now(); setCur(null); return; }
+          hide(); return;
+        }
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [cur, hide, learn]);
+
+  const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  const def = cur ? TIPS[cur.id] : null;
+  const k = def?.key?.(coarse);
   return (
-    <section className="tl-ob" role="region" aria-label="How to explore" data-anim={state}>
-      <ul className="tl-ob__moves">
-        {MOVES.map((m, i) => (
-          <li key={i} title={m.what}>
-            <Glyph g={m.g} />
-            <span className="tl-ob__txt" aria-hidden="true">
-              <span className="tl-ob__verb">{m.verb}</span>
-              <span className="tl-ob__short">{m.short}</span>
-            </span>
-            <span className="tl-sr">{m.what}</span>
-          </li>
-        ))}
-      </ul>
-      <button type="button" className="tl-btn tl-btn--primary tl-ob__go" title="Got it  Esc" onClick={onClose}>Got it</button>
-    </section>
+    <div className="tl-tips" aria-live="polite">
+      {cur && def && (
+        <div ref={el} key={cur.n} className="tl-tip" data-state={out ? 'out' : 'in'} style={{ visibility: 'hidden' }}>
+          {cur.id === 'search' && k
+            ? <><kbd className="tl-kbd">{k}</kbd><span className="tl-tip__txt">{def.text(coarse)}</span></>
+            : <><span className="tl-tip__txt">{def.text(coarse)}</span>{k && <kbd className="tl-kbd">{k}</kbd>}</>}
+          <button type="button" className="tl-tip__x" aria-label="No more tips" title="No more tips" onClick={stopAll}>
+            <svg viewBox="0 0 10 10" width="8" height="8" aria-hidden="true"><path d="M2 2l6 6M8 2 2 8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

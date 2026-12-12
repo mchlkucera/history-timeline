@@ -1,5 +1,5 @@
 /* =============================================================================
-   onboarding.css — the welcome card, the field-notes legend, the "?" ping.
+   onboarding.css — the tips, the field-notes legend, the "?" ping.
    Imported by components/Onboarding.tsx. Survey tokens only; no new colours.
    ============================================================================= */
 
@@ -63,76 +63,65 @@
 .tl-pop__hd .tl-ob-basics:hover { color: var(--tl-ink); }
 .tl-pop__hd .tl-pop__title { margin-top: 0; padding-top: 5px; }
 
-/* ── Welcome: a strip docked on the year rail, not a modal ──────────────────
-   ROUND 3 · G. "this is too big! All UI should be condensed, image/icon-first,
-   easy to understand, keeping place for the actual information" (owner,
-   10. 12. 2026). Four icon tiles and "Got it", one line, 44px, growing out of
-   the top edge of the year rail like a tab; the board above it stays visible
-   and live. Each tile's sentence is its tooltip. On a phone the tiles fold
-   2×2 beside the button, under 90px. */
-/* AUDIT D26 (10. 12. 2026): as a tab on the rail's top edge it covered bars
-   and labels at the foot of the board, and its square bottom corners read as
-   a mistake. It now lies INSIDE the year rail's height — a whole panel, all
-   four corners round — and the board above it stays uncovered. It sits
-   outside the stage (which clips) and above the rail on the layer scale. */
-.tl-ob {
-  position: absolute;
-  left: 50%;
-  bottom: calc((var(--tl-rail-time) - 48px) / 2);
-  translate: -50% 0;
-  z-index: var(--tl-z-sheet);
-  display: flex;
+/* ── Tips: one small pill at a time ─────────────────────────────────────────
+   Hints (Onboarding.tsx) positions it with a transform every frame, clear of
+   the card, both bars and search; it lets pointer events through except on ×. */
+.tl-tip {
+  position: fixed;
+  left: 0; top: 0;
+  z-index: var(--tl-z-tip);
+  display: inline-flex;
   align-items: center;
-  gap: var(--tl-space-3);
-  max-width: calc(100% - var(--tl-space-6));
-  height: 48px;
-  padding: 0 var(--tl-space-3) 0 var(--tl-space-2);
+  gap: 6px;
+  height: 30px;
+  padding: 0 4px 0 12px;
   background: var(--tl-surface);
   border: var(--tl-border) solid var(--tl-rule);
   border-radius: var(--tl-radius-panel);
   box-shadow: var(--tl-shadow-pop);
-}
-.tl-app[data-rail="off"] .tl-ob { bottom: var(--tl-space-4); }
-/* between phone and wide, centred it would cover the rail's year readout:
-   it keeps to the right of it instead */
-@media (min-width: 760px) and (max-width: 1100px) {
-  .tl-ob { left: auto; right: var(--tl-space-4); translate: none; }
-}
-.tl-ob__moves {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin: 0;
-  padding: 0 var(--tl-space-3) 0 0;
-  list-style: none;
-  border-right: var(--tl-border) solid var(--tl-rule-soft);
-  min-width: 0;
-}
-.tl-ob__moves li {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 40px;
-  padding: 0 10px 0 4px;
-  border-radius: var(--tl-radius-control);
   font-size: var(--tl-text-body);
-  font-weight: var(--tl-w-medium);
   line-height: 1;
   color: var(--tl-ink);
   white-space: nowrap;
-  cursor: help;
+  pointer-events: none;
 }
-.tl-ob__moves li:hover { background: var(--tl-hover); }
-.tl-ob__moves .tl-ob-glyph { width: 28px; height: 18px; color: var(--tl-ink-2); }
-.tl-ob__txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.tl-ob__verb { display: inline-flex; align-items: center; gap: 4px; }
-.tl-ob__short {
-  font-size: var(--tl-text-meta);
-  font-weight: var(--tl-w-regular);
+.tl-tip .tl-kbd { font-size: var(--tl-text-meta); color: var(--tl-ink-2); }
+.tl-tip__x {
+  display: grid;
+  place-items: center;
+  width: 22px; height: 22px;
+  margin-left: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--tl-radius-control);
+  background: none;
   color: var(--tl-ink-3);
+  cursor: pointer;
+  pointer-events: auto;
 }
-.tl-ob__verb .tl-kbd { font-size: var(--tl-text-meta); }
-.tl-ob__go { flex: none; height: var(--tl-ctl); padding: 0 12px; font-size: var(--tl-text-body); }
+.tl-tip__x:hover { background: var(--tl-hover); color: var(--tl-ink); }
+.tl-tip__x:focus-visible { outline: 2px solid var(--tl-focus-ring); outline-offset: 1px; }
+/* the tail: a small rotated square on the edge facing what the tip is about */
+.tl-tip[data-side]::after {
+  content: "";
+  position: absolute;
+  width: 8px; height: 8px;
+  background: var(--tl-surface);
+  border: var(--tl-border) solid var(--tl-rule);
+  rotate: 45deg;
+}
+.tl-tip[data-side="below"]::after { top: -5px; left: calc(var(--tail) - 4px); border-right: 0; border-bottom: 0; }
+.tl-tip[data-side="above"]::after { bottom: -5px; left: calc(var(--tail) - 4px); border-left: 0; border-top: 0; }
+.tl-tip[data-side="left"]::after { right: -5px; top: calc(var(--tail) - 4px); border-left: 0; border-bottom: 0; }
+.tl-tip[data-side="right"]::after { left: -5px; top: calc(var(--tail) - 4px); border-right: 0; border-top: 0; }
+.tl-tip[data-state="in"] { animation: tl-tip-in var(--tl-dur-slow) var(--tl-ease) both; }
+.tl-tip[data-state="out"] { animation: tl-tip-out 200ms var(--tl-ease) both; }
+@keyframes tl-tip-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tl-tip-out { from { opacity: 1; } to { opacity: 0; } }
+@media (pointer: coarse) {
+  .tl-tip { height: 36px; }
+  .tl-tip__x { width: 30px; height: 30px; }
+}
 
 /* Pointer-specific copy. */
 .tl-ob-coarse { display: none; }
@@ -151,18 +140,6 @@
 @media (pointer: coarse) {
   .tl-ob-fine { display: none; }
   .tl-ob-coarse { display: inline; }
-}
-
-/* ── Motion: rises out of the rail; sinks back into it ───────────────────── */
-.tl-ob[data-anim="in"] { animation: tl-ob-in var(--tl-dur-slow) var(--tl-ease) both; }
-.tl-ob[data-anim="out"] { animation: tl-ob-out 220ms var(--tl-ease) both; pointer-events: none; }
-@keyframes tl-ob-in {
-  from { opacity: 0; transform: translateY(12px); }
-  to   { opacity: 1; transform: none; }
-}
-@keyframes tl-ob-out {
-  from { opacity: 1; transform: none; }
-  to   { opacity: 0; transform: translateY(12px); }
 }
 
 /* The "?" button pings once when the welcome is put away. ::after is the
@@ -184,28 +161,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tl-ob[data-anim], #notesBtn[data-ping]::before { animation-duration: 0.01ms !important; }
-}
-
-/* ── Phone: 2×2 tiles beside the button ─────────────────────────────────── */
-/* It is taller than the rail here, so it rests on the screen's floor over
-   the rail and rises into the board as little as two rows allow. */
-@media (max-width: 759px) {
-  .tl-ob {
-    left: var(--tl-space-3);
-    right: var(--tl-space-3);
-    bottom: var(--tl-space-3);
-    translate: none;
-    max-width: none;
-    height: auto;
-    padding: var(--tl-space-2) var(--tl-space-3) var(--tl-space-2) var(--tl-space-2);
-  }
-  .tl-ob__moves {
-    flex: 1;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-  .tl-ob__moves li { height: 40px; padding-right: 4px; }
-  .tl-ob__moves .tl-ob-glyph { width: 24px; }
-  .tl-ob__go { height: 36px; }
+  #notesBtn[data-ping]::before { animation-duration: 0.01ms !important; }
+  .tl-tip[data-state] { animation: none; }
 }
