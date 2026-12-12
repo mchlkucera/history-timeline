@@ -28,12 +28,16 @@
      which the view prints as its credit line.
 
    OUTPUT  public/data/paleo/<Ma>.json   { ma, polys: [[lon10, lat10, …], …] }
-           public/data/paleo/index.json  { ages, model, source, licence, citation }
+           public/data/paleo/index.json  { ages, model, source, licence, citation, motion }
+   The globe reads these snapshots. The flat map draws the MOVING plates from
+   motion.json instead (every 5 Ma to 300 Ma, every 20 Ma beyond), which
+   scripts/build-paleo-motion.mjs writes — run it after this one.
    Coordinates are integer TENTHS of a degree (±1800, ±900): one character
    shorter than "134.7" and the same 11 km precision, which is already finer
    than the reconstruction's own uncertainty at 250 Ma by orders of magnitude.
 
-   Run:  node scripts/build-paleo.mjs          (needs network to gws.gplates.org)
+   Run:  node scripts/build-paleo.mjs && node scripts/build-paleo-motion.mjs
+         (needs network to gws.gplates.org; one request at a time is kinder)
    ============================================================================= */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -124,9 +128,9 @@ function pack(fc) {
 await mkdir(OUT, { recursive: true });
 let total = 0;
 const ages = [];
-// a few at a time — it is a free academic service
-for (let i = 0; i < AGES.length; i += 4) {
-  const batch = AGES.slice(i, i + 4);
+// one at a time — it is a free academic service
+for (let i = 0; i < AGES.length; i += 1) {
+  const batch = AGES.slice(i, i + 1);
   const res = await Promise.all(batch.map(async ma => [ma, pack(await fetchAge(ma))]));
   for (const [ma, polys] of res) {
     const body = JSON.stringify({ ma, polys });
@@ -141,5 +145,6 @@ await writeFile(join(OUT, 'index.json'), JSON.stringify({
   source: 'GPlates Web Service (EarthByte), gws.gplates.org',
   licence: 'CC BY 4.0',
   citation: 'Merdith et al. (2021), Earth-Science Reviews 214, 103477',
+  motion: 'motion.json',
 }));
 console.log(`total ${(total / 1024 / 1024).toFixed(2)} MB in ${ages.length} snapshots`);

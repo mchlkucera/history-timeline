@@ -119,9 +119,11 @@ function territoryFill(sov: string, light: boolean, sea: string): [string, strin
    Laurasia, into Pangaea and on to Rodinia. 0 Ma is left out: it is today's
    coastline, and the atlas already draws today.
 
-   Each age is ~90 KB, so they are fetched one at a time when the map nears
-   them (the current step and two either side) and cached for the session —
-   never at boot, and never all 2 MB at once the way the globe takes them.
+   These are the STEPS — the slider's stops, the notes, the named moments. What
+   is drawn between them is continuous: paleomotion.ts turns the plates to any
+   age from one file (motion.json, ~250 KB gzipped, every 5 Ma back to 300 Ma),
+   fetched when the map nears deep time and never at boot. The per-age
+   snapshots below are only the fallback if that file cannot be had.
    The list is a constant for the same reason ATLAS_YEARS is: the slider and the
    axis need it synchronously. It mirrors public/data/paleo/index.json.
 ============================================================================= */
@@ -680,10 +682,11 @@ export const WorldMap = {
   },
   /**
    * ONE MAP CHANGING, NOT A SLIDESHOW. Each step crossfades from the frame
-   * before it (FADE_MS): borders dissolve into bare land at the 3000 BCE seam,
-   * and before history one reconstruction dissolves into the next. No morph —
-   * the plates are not interpolated, only the pictures. A pan or a zoom ends
-   * the fade at once, since the old picture no longer lines up.
+   * before it (FADE_MS): borders dissolve into bare land at the 3000 BCE seam.
+   * Before history the plates themselves move (paleomotion.ts), so two
+   * reconstruction steps in a row do not fade at all (glides()); only the
+   * per-age fallback and the drawn early Earth still dissolve. A pan or a zoom
+   * ends the fade at once, since the old picture no longer lines up.
    */
   _fade: null as null | { img: HTMLCanvasElement; t0: number },
   snapFade() {
