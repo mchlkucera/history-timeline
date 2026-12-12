@@ -536,7 +536,7 @@ function blur(src: Float32Array, dst: Float32Array, tmp: Float32Array, nx: numbe
   }
 }
 const AREA_BLUR: Record<string, Float32Array> = {};
-const HEAT_CACHE = new Map<string, { cv: HTMLCanvasElement; D: Float32Array; r: number; nx: number; ny: number }>();
+const HEAT_CACHE = new Map<string, { cv: HTMLCanvasElement; D: Float32Array; S?: Float32Array; r: number; nx: number; ny: number }>();
 let HP: Float32Array | null = null, HPB: Float32Array | null = null, HTMP: Float32Array | null = null;
 
 // OKLab, for a ramp whose steps look like steps
@@ -612,6 +612,94 @@ function heatRaster(IX: number, r: number, sig: number, a: number, m: number, lu
   return hit || null;
 }
 
+// ---------------------------------------------------------------- the map's surface
+// "Fix the spottiness" (owner, 12. 12. 2026). The heat above is the model as it is:
+// 101 point kernels over a thin residual, so on the Map's colony Africa and the
+// Americas read as polka dots — each centre a round island, nothing between them.
+// The Map's Habitation layer draws a SURFACE made from the same numbers instead:
+//   1. log10 of the density (people per km²), so a blur averages ORDERS OF MAGNITUDE:
+//      the valley between two centres rises toward them instead of staying at the
+//      residual, and neighbouring kernels merge into one landscape;
+//   2. a normalised gaussian on the GROUND — sigma SURF_SIG degrees of latitude, the
+//      longitude sigma widened by 1/cos(lat) so the kernel is round in km, not on the
+//      plate — weighted by land fraction, so the sea neither drags a coast down nor
+//      counts as people. It also reaches a little way out to sea, so the colour runs
+//      to the vector coast clip instead of fading inside the last 1° cell;
+//   3. a share (SURF_RAW) of the unsmoothed field laid back on, so the Nile, the
+//      Ganges and the delta cores still stand out of their plains;
+//   4. each region rescaled so its people add back up to the published total — by a
+//      factor that is itself blurred across the region borders, so no seam shows.
+// The Population view keeps the raw heat; this is only how the Map shows it.
+const SURF_SIG = 2.6, SURF_RAW = 0.4, SURF_MIN = 0.02;
+interface Surf { n: number; w: Float32Array; reg: Int8Array; den: Float32Array; regB: Float32Array[]; rows: Float32Array[]; col: Float32Array; tmp: Float32Array; num: Float32Array }
+let SURF: Surf | null = null;
+/** Separable gaussian per row (longitude wraps, latitude clamps), row y using rows[y]. */
+function blurGround(src: Float32Array, dst: Float32Array, tmp: Float32Array, nx: number, ny: number, rows: Float32Array[], col: Float32Array) {
+  for (let y = 0; y < ny; y++) {
+    const w = rows[y], R = (w.length - 1) >> 1, row = y * nx;
+    for (let x = 0; x < nx; x++) {
+      let a = 0;
+      for (let k = -R; k <= R; k++) { let xx = x + k; if (xx < 0) xx += nx; else if (xx >= nx) xx -= nx; a += src[row + xx] * w[k + R]; }
+      tmp[row + x] = a;
+    }
+  }
+  const R = (col.length - 1) >> 1;
+  for (let y = 0; y < ny; y++) {
+    for (let x = 0; x < nx; x++) {
+      let a = 0;
+      for (let k = -R; k <= R; k++) { const yy = y + k < 0 ? 0 : y + k >= ny ? ny - 1 : y + k; a += tmp[yy * nx + x] * col[k + R]; }
+      dst[y * nx + x] = a;
+    }
+  }
+}
+/** The land weights, their blur and each region's blurred share: year-independent, once. */
+function surfBase(D: Float32Array, nx: number, ny: number, deg: number, r: number): Surf | null {
+  if (SURF && SURF.n === nx * ny) return SURF;
+  const F = FIELD, hg = heatGrid(r); if (!F || !hg) return null;
+  const n = nx * ny, w = new Float32Array(n), reg = new Int8Array(n).fill(-1);
+  for (let q = 0; q < hg.fl.length; q++) reg[hg.fh[q]] = F.reg[hg.fl[q]];
+  for (let h = 0; h < n; h++) {
+    if (!(D[h] > 0)) continue;
+    const la = 85 - (((h / nx) | 0) + 0.5) * deg, kx = Math.max(Math.cos(la * D2R), 0.04);
+    w[h] = Math.min(1, hg.area[h] / ((KM_DEG * deg) ** 2 * kx));
+  }
+  const rows: Float32Array[] = [];
+  for (let y = 0; y < ny; y++) rows.push(gaussW(SURF_SIG / deg / Math.max(Math.cos((85 - (y + 0.5) * deg) * D2R), 0.3)));
+  const col = gaussW(SURF_SIG / deg), tmp = new Float32Array(n), den = new Float32Array(n);
+  blurGround(w, den, tmp, nx, ny, rows, col);
+  const regB: Float32Array[] = [], one = new Float32Array(n);
+  for (let k = 0; k < 8; k++) {
+    one.fill(0);
+    for (let h = 0; h < n; h++) if (reg[h] === k) one[h] = w[h];
+    const b = new Float32Array(n); blurGround(one, b, tmp, nx, ny, rows, col); regB.push(b);
+  }
+  return SURF = { n, w, reg, den, regB, rows, col, tmp, num: new Float32Array(n) };
+}
+const SURF_LF = new Float32Array(8), SURF_P = new Float64Array(8), SURF_S = new Float64Array(8);
+/** The smoothed surface for one heat raster (people per km², defined a little way out to sea). */
+function surface(D: Float32Array, nx: number, ny: number, deg: number, r: number): Float32Array | null {
+  const B = surfBase(D, nx, ny, deg, r), hg = heatGrid(r); if (!B || !hg) return null;
+  const { n, w, reg, den, num, tmp } = B, L = new Float32Array(n), out = new Float32Array(n);
+  for (let h = 0; h < n; h++) num[h] = w[h] ? w[h] * Math.log10(Math.max(D[h], SURF_MIN)) : 0;
+  blurGround(num, L, tmp, nx, ny, B.rows, B.col);
+  SURF_P.fill(0); SURF_S.fill(0);
+  for (let h = 0; h < n; h++) {
+    const dn = den[h]; if (dn < 1e-3) { L[h] = NaN; continue; }
+    let v = L[h] / dn;
+    if (D[h] > 0) v += SURF_RAW * (Math.log10(Math.max(D[h], SURF_MIN)) - v);
+    L[h] = v;
+    const k = reg[h];
+    if (k >= 0 && D[h] > 0) { SURF_P[k] += D[h] * hg.area[h]; SURF_S[k] += 10 ** v * hg.area[h]; }
+  }
+  for (let k = 0; k < 8; k++) SURF_LF[k] = SURF_S[k] > 0 ? Math.log10(SURF_P[k] / SURF_S[k]) : 0;
+  for (let h = 0; h < n; h++) {
+    const v = L[h]; if (v !== v) continue;
+    let c = 0; for (let k = 0; k < 8; k++) c += SURF_LF[k] * B.regB[k][h];
+    out[h] = 10 ** (v + c / den[h]);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- the view
 const NB = 32;                       // colour buckets, so playback is not a fillStyle storm
 // Per-frame scratch, hoisted: a 60fps scrub should not hand the GC 200 objects a second.
@@ -677,7 +765,7 @@ export const Pop = {
   /** The heat field at a year, for the Map's Habitation layer (maplayers.ts): the
    *  same model, ramp and cache as this view at its default detail, in degrees
    *  (x = lon + 180, y = 85 − lat), one pixel per `FINE * r` degrees. */
-  heatLayer(year: number): null | { cv: HTMLCanvasElement; D: Float32Array; r: number; nx: number; ny: number; deg: number; lut: Uint8ClampedArray } {
+  heatLayer(year: number): null | { cv: HTMLCanvasElement; D: Float32Array; S: Float32Array; r: number; nx: number; ny: number; deg: number; lut: Uint8ClampedArray } {
     const S = this.slices();
     if (!POPS || !S.length) return null;
     const g = buildGrid(2); if (!g) return null;
@@ -696,14 +784,18 @@ export const Pop = {
       INV[r] = sm > 0 ? POPV[r] / sm : 0;
     }
     const hit = heatRaster(IX, 2, 1.2, a, m, lut);
-    return hit && { ...hit, deg: FINE * hit.r, lut };
+    if (!hit) return null;
+    // the Map draws the smoothed surface (§ the map's surface); kept on the cache entry
+    const surf = hit.S || (hit.S = surface(hit.D, hit.nx, hit.ny, FINE * hit.r, hit.r) || hit.D);
+    return { ...hit, S: surf, deg: FINE * hit.r, lut };
   },
-  /** People per km² at a point off the last heatLayer raster, or null off the land. */
-  densityIn(h: { D: Float32Array; nx: number; ny: number; deg: number }, lon: number, lat: number): number | null {
+  /** People per km² at a point off the last heatLayer raster — the smoothed surface the
+   *  Map draws, when there is one — or null off the land. */
+  densityIn(h: { D: Float32Array; S?: Float32Array; nx: number; ny: number; deg: number }, lon: number, lat: number): number | null {
     const x = Math.floor((lon + 180) / h.deg), y = Math.floor((85 - lat) / h.deg);
     if (x < 0 || y < 0 || x >= h.nx || y >= h.ny) return null;
-    const d = h.D[y * h.nx + x];
-    return d > 0 ? d : null;
+    const p = y * h.nx + x, d = h.D[p];
+    return d > 0 ? (h.S ? h.S[p] : d) : null;
   },
 
   // -------------------------------------------------- DOM (new ids, legacy fallback)
@@ -1148,15 +1240,15 @@ export const Pop = {
 
   /** The heat's key: the ramp itself, on the log scale it is drawn with. It
    *  says "modelled" because the shape inside each region is. */
-  legendHeat(ctx: CanvasRenderingContext2D, cw: number, H: number, T: Tokens, lut: Uint8ClampedArray) {
+  legendHeat(ctx: CanvasRenderingContext2D, cw: number, H: number, T: Tokens, lut: Uint8ClampedArray, isos?: number[]) {
     const w = 196, h = 52, x = cw - w - LEGEND_R, y = H - h - 12;
     ctx.fillStyle = T.panel; ctx.globalAlpha = .93; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1;
     ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.strokeRect(x + .5, y + .5, w - 1, h - 1);
-    this.heatKeyBody(ctx, x, y, w, T, lut);
+    this.heatKeyBody(ctx, x, y, w, T, lut, isos);
   },
   /** The heat key's contents (title, ramp, ticks) in a w × 52 box at x, y, with
    *  no card: maplayers.ts stacks it as one section of a shared key card. */
-  heatKeyBody(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, T: Tokens, lut: Uint8ClampedArray) {
+  heatKeyBody(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, T: Tokens, lut: Uint8ClampedArray, isos?: number[]) {
     ctx.fillStyle = T.ink2; ctx.font = fontUI(12, 600); ctx.textAlign = 'left';
     ctx.fillText('People per km² · modelled', x + 11, y + 16);
     const bx = x + 11, bw = w - 22, by = y + 23, bh = 9;
@@ -1168,6 +1260,17 @@ export const Pop = {
     ctx.strokeStyle = T.line; ctx.strokeRect(bx - .5, by - .5, bw + 1, bh + 1);
     ctx.fillStyle = T.ink3; ctx.font = fontUI(12);
     const at = (d: number) => bx + heatT(d) * bw;
+    if (isos) {
+      // the Map's contour lines, marked where they sit on the ramp and labelled: the
+      // rings on the ground are these numbers
+      ctx.strokeStyle = T.panel; ctx.lineWidth = 1;
+      for (const d of isos) { const xx = Math.round(at(d)) + .5; ctx.beginPath(); ctx.moveTo(xx, by); ctx.lineTo(xx, by + bh); ctx.stroke(); }
+      ctx.textAlign = 'center';
+      for (const d of isos) if (d < 1000) ctx.fillText(d.toLocaleString(), at(d), y + 45);
+      ctx.textAlign = 'right'; ctx.fillText('1k+', bx + bw, y + 45);
+      ctx.textAlign = 'left';
+      return;
+    }
     ctx.fillText('0.2', bx, y + 45);
     ctx.textAlign = 'center'; ctx.fillText('10', at(10), y + 45);
     ctx.textAlign = 'right'; ctx.fillText('1,000+', bx + bw, y + 45);

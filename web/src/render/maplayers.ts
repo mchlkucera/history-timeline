@@ -32,7 +32,7 @@
 import '../styles/maplayers.css';
 import {
   EVENTS, POLITIES, SelStore, TimeStore, catColor, clamp, evId, fmtRange, fmtYear, fontUI, hexOklch, hideTip,
-  maxChroma, mix, oklchHex, reduceMotion, showTip, textW, tokens, type Tokens,
+  maxChroma, mix, oklchHex, reduceMotion, showTip, sovColor, textW, tokens, type Tokens,
 } from './shared';
 import { anyRegionOff, regionOfPolity, regionOn, regionsOff, subscribeRegions, type RegionKey } from './regions';
 import { derivedCount, derivedPolity, interiorPoint, polityForFeature } from './subject';
@@ -397,6 +397,16 @@ function colonyAlpha(v: number, maxA: number, lo = 0.12, hi = 0.55, rings = 6, r
   const ring = v > lo + 0.08 && c > 0 ? Math.pow(c, 1 / (rw * rw * 25)) * ra * Math.min(1, maxA * 2.2) : 0;
   return Math.min(1, a + ring);
 }
+/** A field's rings and edge by its reach in km. "Gunpowder at 1500 across Asia" drew
+ *  many faint rings over half a continent, which read as noise (owner, 12. 12. 2026):
+ *  so a local colony keeps 4 generations, a regional one 3, a broad one 2, and once the
+ *  reach is continental there are none — one soft tint with a clear core (a wider,
+ *  earlier-starting core ramp) says "it is everywhere here, strongest there". */
+const COLONY_CONTINENTAL = 2800;
+function colonyShape(km: number): [number, number, number] {
+  if (km >= COLONY_CONTINENTAL) return [0, 0.1, 0.75];
+  return [km < 900 ? 4 : km < 1800 ? 3 : 2, 0.12, 0.55];
+}
 /** Fields drawn per area, at most: where more overlap (Europe c. 1900), only the
  *  strongest three show at that spot. A muddy five-hue blend tells nothing; three
  *  colonies with clear rings still do, and the key lists the rest. */
@@ -446,6 +456,7 @@ function colonyRender(slot: string, fields: Field[], nx: number, ny: number, x0:
     const breadth = clamp(2500 / Math.max(1, f.it.r || 1), 0.35, 1);
     const r = Math.max(f.r, 1.5), maxA = Math.min(0.78, (0.08 + 1.5 * f.a) * breadth);
     if (maxA < 0.02) continue;
+    const [rings, lo, hi] = colonyShape(f.it.r || 0);
     const blobs: number[][] = [[f.x, f.y, r, f.sx, 1]];
     for (const [x, y, rr, sx] of f.trail) blobs.push([x, y, Math.max(rr, 1.5), sx, 0.5]);
     const cell = (wx: number) => (wx - x0) / cx, row = (wy: number) => (wy - y0) / cy;
@@ -481,7 +492,7 @@ function colonyRender(slot: string, fields: Field[], nx: number, ny: number, x0:
       for (let i = i0; i <= i1; i++) {
         const p = j * nx + i;
         if (n[p] >= COLONY_DEPTH) continue;
-        const a = colonyAlpha(v[p], maxA);
+        const a = colonyAlpha(v[p], maxA, lo, hi, rings);
         if (a <= 0.004) continue;
         const k4 = p * 4, t = (1 - acc[k4 + 3]) * a;      // front to back: the stronger stays on top
         acc[k4] += R * t; acc[k4 + 1] += G * t; acc[k4 + 2] += Bl * t; acc[k4 + 3] += t;
@@ -543,27 +554,63 @@ function clipLand(ctx: CanvasRenderingContext2D, land: Path2D | null, tx: number
   ctx.clip(land);
   ctx.scale(1 / s, 1 / s); ctx.translate(-tx, -ty);
 }
-/** Habitation's value on a screen grid: the density raster bilinearly sampled per cell. */
-function habitationSharp(h: { D: Float32Array; nx: number; ny: number; deg: number }, ink: string, nx: number, ny: number,
-  lonOf: (i: number) => number, latOf: (j: number) => number): HTMLCanvasElement {
+/** HABITATION AS A COLONY: the smoothed density surface (population.ts § the map's
+ *  surface, people per km², log scale) is the value; one neutral ink, on the grey land.
+ *  The fill is the soft core/edge ramp; on it, a thin contour LINE at each decade of
+ *  density (HAB_ISO: 1, 10, 100, 1,000 per km²), the same marks as the key's ramp.
+ *  The line's width is held in screen pixels by dividing the distance to the level by
+ *  the local gradient, so a steep valley side and a gentle plain draw the same hairline
+ *  (a fixed band in value broke into dots on the steep sides and smeared on the flat). */
+const HAB_LO = Math.log10(0.2), HAB_HI = Math.log10(1000);
+const habV = (d: number) => d > 0 ? Math.max(-0.3, (Math.log10(d) - HAB_LO) / (HAB_HI - HAB_LO)) : -0.3;
+/** the core alpha and edge of Habitation's colony (value 0 = 0.2/km², 1 = 1,000/km²) */
+const HAB_MAXA = 0.8, HAB_EDGE: [number, number] = [0.16, 0.95];
+/** the contour levels, people per km²: decades, as the key labels them */
+const HAB_ISO = [1, 10, 100, 1000];
+const HAB_ISO0 = habV(1), HAB_ISOD = 1 / (HAB_HI - HAB_LO);       // the first level's value, a decade in value
+/** a contour line's peak alpha and half-width in CSS px */
+const HAB_LINE_A = 0.2, HAB_LINE_W = 0.75;
+/** Value → alpha, given the value's gradient per CSS px and the line's half-width there. */
+function habAlpha(v: number, g: number, lw: number): number {
+  let a = v > HAB_EDGE[0] ? sstep(HAB_EDGE[0], HAB_EDGE[1], v) * HAB_MAXA : 0;
+  const t = (v - HAB_ISO0) / HAB_ISOD, k = Math.round(t);
+  if (k >= 0 && k < HAB_ISO.length) {
+    const px = Math.abs(t - k) * HAB_ISOD / Math.max(g, 1e-5) / lw;
+    if (px < 2.5) a += HAB_LINE_A * (k ? 1 : 0.6) * Math.exp(-px * px);     // the outermost (1/km²) the faintest
+  }
+  return a > 1 ? 1 : a;
+}
+/** One raster's values for the colony, cached per raster: the surface on the log scale. */
+const _habV = new WeakMap<Float32Array, Float32Array>();
+function habValues(S: Float32Array): Float32Array {
+  let V = _habV.get(S);
+  if (!V) { V = new Float32Array(S.length); for (let p = 0; p < S.length; p++) V[p] = habV(S[p]); _habV.set(S, V); }
+  return V;
+}
+/** Habitation's value on a screen grid: the surface bilinearly sampled per cell, `cpd` cells per degree. */
+function habitationSharp(h: { S: Float32Array; nx: number; ny: number; deg: number }, ink: string, nx: number, ny: number,
+  lonOf: (i: number) => number, latOf: (j: number) => number, c: number): HTMLCanvasElement {
   const cv = cbuf('hab', nx, ny).cv;
-  const m = /^#?([0-9a-f]{6})$/i.exec(ink), c = m ? parseInt(m[1], 16) : 0x6b5a49;
-  const R = (c >> 16) & 255, G = (c >> 8) & 255, Bl = c & 255;
+  const m = /^#?([0-9a-f]{6})$/i.exec(ink), ci = m ? parseInt(m[1], 16) : 0x6b5a49;
+  const R = (ci >> 16) & 255, G = (ci >> 8) & 255, Bl = ci & 255;
   const g = cv.getContext('2d')!, img = g.createImageData(nx, ny), px = img.data;
-  const val = (p: number) => { const d = h.D[p]; return d > 0 ? Math.max(0, habV(d)) : -0.15; };
+  const V = habValues(h.S), W = h.nx;
+  // CSS px per raster cell, and the line's half-width: at least ~¾ of a grid cell, or it aliases into dots
+  const pxPerCell = c * h.deg / Math.max(1e-9, Math.abs(lonOf(1) - lonOf(0))), lw = Math.max(HAB_LINE_W, 0.75 * c);
   for (let j = 0; j < ny; j++) {
     const lat = latOf(j), fy = (85 - lat) / h.deg - 0.5;
     if (fy < -0.5 || fy > h.ny - 0.5) continue;
     const jj = Math.max(0, Math.min(h.ny - 2, Math.floor(fy))), ty = Math.max(0, Math.min(1, fy - jj));
     for (let i = 0; i < nx; i++) {
       const lon = lonOf(i), fx = (lon + 180) / h.deg - 0.5;
-      if (fx < -0.5 || fx > h.nx - 0.5) continue;
-      const ii = Math.max(0, Math.min(h.nx - 2, Math.floor(fx))), tx = Math.max(0, Math.min(1, fx - ii));
-      const p = jj * h.nx + ii;
-      const v = (val(p) * (1 - tx) + val(p + 1) * tx) * (1 - ty) + (val(p + h.nx) * (1 - tx) + val(p + h.nx + 1) * tx) * ty;
-      if (v <= HAB_EDGE[0]) continue;
-      const a = colonyAlpha(v + 0.035 * colonyNoise(lon + 180, 85 - lat), HAB_MAXA, HAB_EDGE[0], HAB_EDGE[1], ...HAB_RINGS);
-      if (a <= 0) continue;
+      if (fx < -0.5 || fx > W - 0.5) continue;
+      const ii = Math.max(0, Math.min(W - 2, Math.floor(fx))), tx = Math.max(0, Math.min(1, fx - ii));
+      const p = jj * W + ii, v00 = V[p], v10 = V[p + 1], v01 = V[p + W], v11 = V[p + W + 1];
+      const v = (v00 * (1 - tx) + v10 * tx) * (1 - ty) + (v01 * (1 - tx) + v11 * tx) * ty;
+      if (v <= HAB_ISO0 - 0.05 && v <= HAB_EDGE[0]) continue;
+      const gx = (v10 - v00) * (1 - ty) + (v11 - v01) * ty, gy = (v01 - v00) * (1 - tx) + (v11 - v10) * tx;
+      const a = habAlpha(v + 0.02 * colonyNoise(lon + 180, 85 - lat), Math.sqrt(gx * gx + gy * gy) / pxPerCell, lw);
+      if (a <= 0.004) continue;
       const k = (j * nx + i) * 4;
       px[k] = R; px[k + 1] = G; px[k + 2] = Bl; px[k + 3] = a * 255;
     }
@@ -571,23 +618,15 @@ function habitationSharp(h: { D: Float32Array; nx: number; ny: number; deg: numb
   g.putImageData(img, 0, 0);
   return cv;
 }
-/** HABITATION AS A COLONY: the modelled density (people per km², log scale) is the
- *  value; one neutral ink, on the grey land. Upsampled ×HAB_UP with bilinear
- *  interpolation before the ramp, so the rings are smooth isolines, not 1° steps. */
+/** The world picture a gesture stretches: the raster upsampled ×HAB_UP, bilinear, so the
+ *  contours are smooth lines, not 1° steps. */
 const HAB_UP = 3;
-const HAB_LO = Math.log10(0.2), HAB_HI = Math.log10(1000);
-const habV = (d: number) => d > 0 ? (Math.log10(d) - HAB_LO) / (HAB_HI - HAB_LO) : 0;
-/** the core alpha and edge of Habitation's colony (value 0 = 0.2/km², 1 = 1,000/km²) */
-const HAB_MAXA = 0.8, HAB_EDGE: [number, number] = [0.24, 0.95];
-/** Habitation's isolines: four, wider and fainter (the density surface is steep, a thin band breaks into dots) */
-const HAB_RINGS: [number, number, number] = [4, 0.11, 0.14];
 const _habCache = new WeakMap<HTMLCanvasElement, { key: string; cv: HTMLCanvasElement }>();
-function habitationColony(h: { cv: HTMLCanvasElement; D: Float32Array; nx: number; ny: number; deg: number }, ink: string): HTMLCanvasElement {
+function habitationColony(h: { cv: HTMLCanvasElement; S: Float32Array; nx: number; ny: number; deg: number }, ink: string): HTMLCanvasElement {
   const hit = _habCache.get(h.cv);
   if (hit && hit.key === ink) return hit.cv;
-  const { D, nx, ny, deg } = h, W = nx * HAB_UP, H = ny * HAB_UP;
-  const V = new Float32Array(nx * ny);
-  for (let p = 0; p < nx * ny; p++) V[p] = D[p] > 0 ? Math.max(0, habV(D[p])) : -0.15;
+  const { nx, ny, deg } = h, W = nx * HAB_UP, H = ny * HAB_UP;
+  const V = habValues(h.S);
   const cv = hit?.cv || document.createElement('canvas'); cv.width = W; cv.height = H;
   const g = cv.getContext('2d')!, img = g.createImageData(W, H), px = img.data;
   const m = /^#?([0-9a-f]{6})$/i.exec(ink), c = m ? parseInt(m[1], 16) : 0x6b5a49;
@@ -596,11 +635,12 @@ function habitationColony(h: { cv: HTMLCanvasElement; D: Float32Array; nx: numbe
     const fy = (y + 0.5) / HAB_UP - 0.5, j = Math.max(0, Math.min(ny - 2, Math.floor(fy))), ty = Math.max(0, Math.min(1, fy - j));
     for (let x = 0; x < W; x++) {
       const fx = (x + 0.5) / HAB_UP - 0.5, i = Math.max(0, Math.min(nx - 2, Math.floor(fx))), tx = Math.max(0, Math.min(1, fx - i));
-      const p = j * nx + i;
-      const val = (V[p] * (1 - tx) + V[p + 1] * tx) * (1 - ty) + (V[p + nx] * (1 - tx) + V[p + nx + 1] * tx) * ty;
-      if (val <= HAB_EDGE[0]) continue;
-      const a = colonyAlpha(val + 0.035 * colonyNoise(x / HAB_UP * deg, y / HAB_UP * deg), HAB_MAXA, HAB_EDGE[0], HAB_EDGE[1], ...HAB_RINGS);
-      if (a <= 0) continue;
+      const p = j * nx + i, v00 = V[p], v10 = V[p + 1], v01 = V[p + nx], v11 = V[p + nx + 1];
+      const val = (v00 * (1 - tx) + v10 * tx) * (1 - ty) + (v01 * (1 - tx) + v11 * tx) * ty;
+      if (val <= HAB_ISO0 - 0.05 && val <= HAB_EDGE[0]) continue;
+      const gx = (v10 - v00) * (1 - ty) + (v11 - v01) * ty, gy = (v01 - v00) * (1 - tx) + (v11 - v10) * tx;
+      const a = habAlpha(val + 0.02 * colonyNoise(x / HAB_UP * deg, y / HAB_UP * deg), Math.sqrt(gx * gx + gy * gy) / HAB_UP, 0.8);
+      if (a <= 0.004) continue;
       const k = (y * W + x) * 4;
       px[k] = R; px[k + 1] = G; px[k + 2] = Bl; px[k + 3] = a * 255;
     }
@@ -809,6 +849,23 @@ const FIELD_WHAT: Record<'ideas' | 'tech' | 'both', [string, string]> = {
  *  (population.ts LEGEND_R, so it lines up with Habitation's and clears the zoom buttons). */
 const KEY_W = 220, KEY_N = 6, KEY_R = 58;
 
+/** A state's very light tint on the plain land: its identity hue (sovColor), 9% of the way. */
+const _stTint = new Map<string, string>();
+function stateTint(sov: string, ground: string): string {
+  const k = ground + sov; let c = _stTint.get(k);
+  if (!c) {
+    const src = sovColor(sov), m = /^hsl\(([\d.]+)\s+([\d.]+)%\s+([\d.]+)%\)$/.exec(src);
+    let hex = src;
+    if (m) {
+      const h = +m[1], sa = +m[2] / 100, l = +m[3] / 100, a = sa * Math.min(l, 1 - l);
+      const f = (n: number) => { const q = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(q - 3, 9 - q, 1)))); };
+      hex = '#' + [f(0), f(8), f(4)].map(v => v.toString(16).padStart(2, '0')).join('');
+    }
+    _stTint.set(k, c = /^#[0-9a-f]{6}$/i.test(hex) ? mix(ground, hex, 0.09) : ground);
+  }
+  return c;
+}
+
 export const MapLayers = {
   on: { ...DEFAULT } as Record<LayerId, boolean>,
   host: null as MapHost | null,
@@ -827,8 +884,15 @@ export const MapLayers = {
   _sharp: {} as Record<string, Sharp>,
   _sharpT: 0 as any,
   _sharpGo: false,
-  /** The wash that is on, if any. Under one, map.ts draws States as outlines. */
-  wash(): LayerId | null { return this.host?.deep() ? null : WASHES.find(w => this.on[w]) || null; },
+  /** The wash that is on, if any. Under one, map.ts draws States as outlines.
+   *  IDEAS AND TECH COUNT AS ONE FOR THAT (owner, 12. 12. 2026: with States on the
+   *  colonies "nearly vanish" into the full fills): the States step back to thin
+   *  outlines over a very light tint (paintLand), so the colonies are the figure.
+   *  With neither on, full fills come back. Habitation/Horizon keep precedence. */
+  wash(): LayerId | null {
+    if (this.host?.deep()) return null;
+    return WASHES.find(w => this.on[w]) || (this.on.ideas ? 'ideas' : this.on.tech ? 'tech' : null);
+  },
   _bar: null as RegionBar | null,
   _cursor: false,
   _loaded: false,
@@ -1126,6 +1190,15 @@ export const MapLayers = {
     ctx.lineJoin = 'round';
     ctx.lineWidth = 2.2 / s; ctx.strokeStyle = mix(T.sea, fill, 0.45); ctx.stroke(land);
     ctx.fillStyle = fill; ctx.fill(land);
+    // States under Ideas/Tech: each territory a VERY light tint of its own hue, so the
+    // states still read as states while the colonies on top are the figure
+    const w = this.wash(), host = this.host;
+    if (this.on.borders && host && (w === 'ideas' || w === 'tech')) {
+      for (const { f, p } of host.buildPaths(host.year())) {
+        const sov = (f.sov || '').trim(); if (!sov || sov === '?') continue;
+        ctx.fillStyle = stateTint(sov, fill); ctx.fill(p, 'evenodd');
+      }
+    }
   },
 
   /** THE GREY OF A SWITCHED-OFF REGION's land: the plain ground, a step toward the sea. */
@@ -1541,7 +1614,7 @@ export const MapLayers = {
     const lonOf = (x: number) => ((x - host.tx) / s) / host.MW * 360 - 180;
     const latOf = (y2: number) => 85 - ((y2 - host.ty) / s) / host.MH * 145;
     const sh = this.sharpView('hab', host, dim, `${key}|${Pop.ixForYear(host.exactYear()).toFixed(3)}`, (r, g) =>
-      habitationSharp(h, ink, g.nx, g.ny, i => lonOf(r.x + (i + 0.5) * g.c), j => latOf(r.y + (j + 0.5) * g.c)));
+      habitationSharp(h, ink, g.nx, g.ny, i => lonOf(r.x + (i + 0.5) * g.c), j => latOf(r.y + (j + 0.5) * g.c), g.c));
     if (sh) {
       (ctx as any).imageSmoothingQuality = 'high';
       ctx.drawImage(sh.cv, 0, 0, sh.cv.width, sh.cv.height, sh.x, sh.y, sh.w, sh.h);
@@ -1662,7 +1735,7 @@ export const MapLayers = {
   paintKeys(ctx: CanvasRenderingContext2D, dim: Dim) {
     const heat = this.wash() === 'pop' && this._heat ? this._heat : null;
     const T = tokens(), lut = heat ? habLut(T, (hexOklch(T.bg)[0] || 1) > 0.5) : null;
-    if (!this.legendFields(ctx, dim, lut) && lut) Pop.legendHeat(ctx, dim.cw, dim.ch, T, lut);
+    if (!this.legendFields(ctx, dim, lut) && lut) Pop.legendHeat(ctx, dim.cw, dim.ch, T, lut, HAB_ISO);
   },
 
   /**
@@ -1691,9 +1764,9 @@ export const MapLayers = {
       const which = this.on.ideas && this.on.tech ? 'both' : this.on.tech ? 'tech' : 'ideas';
       [fName, fInfo] = FIELD_WHAT[which];
       fHead = `${fName} · ${yr}`.toUpperCase();
-      // the biggest on the ground first: reach times strength, one entry per name
+      // in the order they are drawn, top first: colonyRender lays the strongest on top
       const seen = new Set<string>();
-      const rows = [...shown].sort((p, q) => q.a * q.r - p.a * p.r)
+      const rows = [...shown].sort((p, q) => q.a - p.a)
         .filter(f => !seen.has(f.it.label) && (seen.add(f.it.label), true));
       list = rows.slice(0, KEY_N); more = rows.length - list.length;
       cols = list.length > 4 ? 2 : 1; perCol = Math.ceil(list.length / cols);
@@ -1735,7 +1808,7 @@ export const MapLayers = {
       this._hits.push({ id, b: [ix - 8, iy - 8, ix + 8, iy + 8], tip, act: at => showTip(at.x + at.width / 2, at.y + at.height / 2, tip) });
     };
     if (lut) {
-      Pop.heatKeyBody(ctx, x, y, w, T, lut);
+      Pop.heatKeyBody(ctx, x, y, w, T, lut, HAB_ISO);
       if (hF || hFl) rule(y + hHeat);
     }
     if (hF) {
