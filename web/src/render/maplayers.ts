@@ -209,7 +209,9 @@ function fieldColor(id: string, light: boolean): string {
 }
 const FQ = 1.25;                                   // offscreen pixels per world unit
 const FK = 1.6;                                    // alpha headroom: faint wide fields band in 8 bits
-let _fcv: { cv: HTMLCanvasElement; key: string } | null = null;
+let _fcv: { cv: HTMLCanvasElement; key: string; fields: Field[] } | null = null;
+/** Habitation clipped to the land, in world units: a pan redraws one image, not a clip */
+let _pcv: { cv: HTMLCanvasElement; key: string } | null = null;
 let _ftmp: HTMLCanvasElement | null = null;
 
 export const MapLayers = {
@@ -316,7 +318,7 @@ export const MapLayers = {
     const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
     const area = cw * ch;
     const capPeople = clamp(Math.round(area / 30000), 6, 32);
-    const capNames = clamp(Math.round(area / 120000), 4, 10);
+    const capNames = clamp(Math.round(area / 120000), 2, 10);
     const placed: number[][] = [];
     // the territory names already on the frame are SOFT obstacles: a mark
     // avoids them if it can, and sits over one only when there is no room
@@ -638,9 +640,10 @@ export const MapLayers = {
   paintFields(ctx: CanvasRenderingContext2D, host: MapHost, dim: Dim, T: Tokens) {
     const light = (hexOklch(T.bg)[0] || 1) > 0.5;
     const year = host.exactYear();
-    this._fields = this.fieldsAt(host, year, light);
-    if (!this._fields.length) return;
     const key = `${year.toFixed(1)}|${this.on.ideas}|${this.on.tech}|${SelStore.id}|${light}|${host.MW}x${host.MH}|${EVENTS.length}|${REL.spreads.length}`;
+    // a pan keeps the year: the fields, and their picture, are the last ones
+    this._fields = _fcv && _fcv.key === key ? _fcv.fields : this.fieldsAt(host, year, light);
+    if (!this._fields.length) return;
     if (!_fcv || _fcv.key !== key) {
       const cv = _fcv?.cv || document.createElement('canvas');
       const tmp = _ftmp || (_ftmp = document.createElement('canvas'));
@@ -674,12 +677,12 @@ export const MapLayers = {
       const out = cv.getContext('2d')!;
       out.clearRect(0, 0, W, H);
       out.filter = 'blur(1.5px)'; out.drawImage(tmp, 0, 0); out.filter = 'none';
-      _fcv = { cv, key };
+      _fcv = { cv, key, fields: this._fields };
     }
     const s = this._fs = host.k * dim.s0;
     ctx.save();
     ctx.translate(host.tx, host.ty); ctx.scale(s / FQ, s / FQ);
-    ctx.imageSmoothingEnabled = true; (ctx as any).imageSmoothingQuality = 'high';
+    ctx.imageSmoothingEnabled = true; (ctx as any).imageSmoothingQuality = 'low';   // soft pictures; 'high' costs a frame on software canvases
     ctx.globalAlpha = 1 / FK;
     ctx.drawImage(_fcv.cv, 0, 0);
     ctx.restore();
@@ -713,14 +716,30 @@ export const MapLayers = {
     const h = Pop.heatLayer(host.exactYear());
     this._heat = h;
     if (!h) return;
-    const s = host.k * dim.s0, land = host.landPath(host.year());
+    const s = host.k * dim.s0, y = host.year();
+    const PQ = s > 2.5 ? 3 : 2;                      // sharper coasts once zoomed in
+    const key = `${y}|${host.MW}x${host.MH}|${PQ}`;
+    if (!_pcv || _pcv.key !== key || (_pcv.cv as any)._src !== h.cv) {
+      const land = host.landPath(y);
+      const cv = _pcv?.cv || document.createElement('canvas');
+      const W = Math.ceil(host.MW * PQ), H = Math.ceil(host.MH * PQ);
+      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+      const g = cv.getContext('2d')!;
+      g.setTransform(PQ, 0, 0, PQ, 0, 0); g.clearRect(0, 0, host.MW, host.MH);
+      g.save();
+      if (land) g.clip(land);                        // nothing reaches the sea
+      g.scale(host.MW / 360, host.MH / 145);         // the raster is in degrees from 180°W, 85°N
+      g.imageSmoothingEnabled = true; (g as any).imageSmoothingQuality = 'high';
+      g.drawImage(h.cv, 0, 0, h.nx * h.deg, h.ny * h.deg);
+      g.restore();
+      (cv as any)._src = h.cv;
+      _pcv = { cv, key };
+    }
     ctx.save();
-    ctx.translate(host.tx, host.ty); ctx.scale(s, s);
-    if (land) ctx.clip(land);                        // nothing reaches the sea
-    ctx.scale(host.MW / 360, host.MH / 145);         // the raster is in degrees from 180°W, 85°N
-    ctx.imageSmoothingEnabled = true; (ctx as any).imageSmoothingQuality = 'high';
+    ctx.translate(host.tx, host.ty); ctx.scale(s / PQ, s / PQ);
+    ctx.imageSmoothingEnabled = true; (ctx as any).imageSmoothingQuality = 'low';   // soft pictures; 'high' costs a frame on software canvases
     ctx.globalAlpha = 0.94;
-    ctx.drawImage(h.cv, 0, 0, h.nx * h.deg, h.ny * h.deg);
+    ctx.drawImage(_pcv.cv, 0, 0);
     ctx.restore();
   },
 
