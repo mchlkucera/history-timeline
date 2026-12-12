@@ -10,8 +10,8 @@ import {
 import { bindMapNav, BTN_STEP, PlateView, type MapNav } from './mapnav';
 import { SelCard } from './selcard';
 import { plateScale, stageHeight } from './frame';
-import { describe, featureLabel, interiorPoint, polityForFeature, registerSubject, territoryAt } from './subject';
-import { MapLayers } from './maplayers';
+import { derivedCount, derivedPolity, describe, featureLabel, interiorPoint, polityForFeature, registerSubject, territoryAt } from './subject';
+import { MapLayers, geoOn, plainLand } from './maplayers';
 import { EARLY_MA, EARLY_NAMES, EARLY_NOTE, THEIA_AT, earlyTexture, geoClock, iceLand, iceWash, isEarly, paintImpact } from './earlyearth';
 import { momentAt, stateAt } from './globe/eras';
 
@@ -165,6 +165,22 @@ function peopleInk(f: { sov: string; name: string; area: number; bb: number[] })
     if (f.bb[0] >= g.bb[0] && f.bb[2] <= g.bb[2] && f.bb[1] >= g.bb[1] && f.bb[3] <= g.bb[3]) return g.ink;
   }
   return null;
+}
+/**
+ * CULTURE AREAS ARE NOT STATES. The atlas draws "Bantu", "Khoisan" or "Plain bison
+ * hunters" with the same ruler-straight edges as a kingdom's frontier. They are drawn
+ * paler, inset from their edges and named in italic, so the edge reads as approximate.
+ */
+const CULTURE_RE = /hunter|gatherer|forager|fishers|fichers|\bpeoples?\b|\bcultures?\b|nomads|pastoral|herders|farmers|\btribes\b/i;
+const CULTURE_NAMES = new Set(['Bantu', 'Khoisan', 'Khoiasan', 'Austronesians', 'Dravidians', 'Semites', 'Berbers', 'Saami', 'Ainu', 'Celtiberians', 'Cimerians', 'Arameans', 'Vedic Aryans']);
+function isCulture(f: any, y: number): boolean {
+  const n = derivedCount();
+  if (f._culN === n) return f._cul;
+  const nm = typeof f.name === 'string' ? f.name.trim() : '';
+  let c = CULTURE_RE.test(nm) || CULTURE_NAMES.has(nm);
+  if (!c && n) { const pid = polityForFeature(f.sov, f.name, y); c = !!pid && derivedPolity(pid)?.kind === 'peoples'; }
+  f._culN = n; f._cul = c;
+  return c;
 }
 /** "4.54 billion years ago" — the deep readout's words for an age in Ma. */
 const ageWords = (ma: number) => { const p = deepParts(YREF - ma * 1e6); return p ? `${p[0]} ${p[1]}` : fmtYear(YREF - ma * 1e6); };
@@ -393,6 +409,16 @@ export const WorldMap = {
     });
     built.sort((a: any, b: any) => b.f.area - a.f.area);
     return this.paths[y] = built;
+  },
+  /** All of a snapshot's land as one path: the ground under States off and the washes. */
+  _landP: {} as Record<number, Path2D>,
+  landPath(y: number): Path2D | null {
+    if (this._landP[y]) return this._landP[y];
+    const paths = this.buildPaths(y);
+    if (!paths.length) return null;
+    const land = new Path2D();
+    for (const { p } of paths) land.addPath(p);
+    return this._landP[y] = land;
   },
   year(): number { return MAP_STEPS[this.ix].year; },
 
@@ -677,30 +703,54 @@ export const WorldMap = {
      * a bruise. Only the hairline still spends alpha — a shared edge stroked
      * twice just comes out a shade firmer, which is what a shared edge is.
      */
-    ctx.lineWidth = 0.7 / (this.k * s0);
-    ctx.strokeStyle = T.stroke;
-    for (const { f, p } of paths) {
-      const on = !dimming || onSel(f);
-      const ink = peopleInk(f);
-      const [fill, dimmed] = territoryFill(ink || f.sov, lightGround, T.sea);
+    const scale = this.k * s0, states = MapLayers.on.borders, land = this.landPath(y);
+    // UNDER A WASH THE STATES ARE LINES: Habitation or Horizon colours the land, the borders draw over it
+    const wash = MapLayers.wash();
+    if (states && !wash) {
+      ctx.lineWidth = 0.7 / scale;
+      ctx.strokeStyle = T.stroke;
+      const ground = plainLand(T, lightGround);
+      for (const { f, p } of paths) {
+        const on = !dimming || onSel(f);
+        const ink = peopleInk(f);
+        const [fill, dimmed] = territoryFill(ink || f.sov, lightGround, T.sea);
+        const cul = isCulture(f, y);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = cul ? mix(on ? fill : dimmed, ground, 0.5) : on ? fill : dimmed;
+        ctx.fill(p, 'evenodd');
+        // inset: a band of bare ground inside its own edge, so neighbours get a gap
+        if (cul && !ink && f.lw * scale > 36) {
+          ctx.save(); ctx.clip(p, 'evenodd');
+          ctx.lineWidth = 6 / scale; ctx.strokeStyle = ground; ctx.stroke(p);
+          ctx.restore();
+          continue;
+        }
+        ctx.globalAlpha = (on ? .85 : .3) * (ink ? .35 : 1);
+        ctx.stroke(p);
+      }
+    } else if (land) MapLayers.paintLand(ctx, land, scale, T, lightGround);
+    ctx.globalAlpha = 1;
+    ctx.restore();
+    MapLayers.paintUnder(ctx, this, dim);            // the wash and the Ideas/Tech fields (maplayers.ts)
+    ctx.save();
+    ctx.translate(this.tx, this.ty); ctx.scale(scale, scale);
+    if (states && wash) {
+      ctx.lineWidth = 0.8 / scale; ctx.strokeStyle = T.ink2; ctx.globalAlpha = .55;
+      for (const { p } of paths) ctx.stroke(p);
       ctx.globalAlpha = 1;
-      ctx.fillStyle = on ? fill : dimmed;
-      ctx.fill(p, 'evenodd');
-      ctx.globalAlpha = (on ? .85 : .3) * (ink ? .35 : 1);
-      ctx.stroke(p);
     }
     // the selection outline, drawn last so it is never cut by a neighbour
-    if (dimming) {
-      ctx.globalAlpha = 1;
-      ctx.lineWidth = 1.7 / (this.k * s0);
+    if (states && dimming) {
+      ctx.lineWidth = 1.7 / scale;
       ctx.strokeStyle = T.ink;
       for (const { f, p } of paths) if (onSel(f)) ctx.stroke(p);
-      ctx.lineWidth = 0.7 / (this.k * s0);
+      ctx.lineWidth = 0.7 / scale;
     }
-    ctx.globalAlpha = 1;
-    this.labels(ctx, paths, dim, T);
+    if (land) MapLayers.veil(ctx, this, land, states ? paths : null, scale, T, lightGround);
+    if (states) this.labels(ctx, paths, dim, T); else this._lbl = [];
     ctx.restore(); ctx.textAlign = 'left';
-    MapLayers.paint(ctx, this, dim);                 // people, ideas, tech — and Borders off (maplayers.ts)
+    MapLayers.paint(ctx, this, dim);                 // people and the fields' names (maplayers.ts)
+    MapLayers.paintKeys(ctx, dim);
     // THE BIG NUMBER IS WHERE YOU ARE, NOT WHAT IS DRAWN. Everywhere else the
     // 32px readout is TimeStore — "where you are" app-wide, the same rule the
     // span views state outright about the red index. The map answered with the
@@ -739,7 +789,7 @@ export const WorldMap = {
         : `<b>The world in ${fmtYear(y)}.</b> Drawing the borders…`);
       return;
     }
-    $('#capsule')!.innerHTML = `${lede}${near}<b>The world in ${fmtYear(y)}.</b> ${CAPSULES[String(y)] || ''}`;
+    $('#capsule')!.innerHTML = `${lede}${near}<b>The world in ${fmtYear(y)}.</b> ${CAPSULES[String(y)] || ''}${MapLayers.note()}`;
   },
   /** The rail's year cell and the keyboard slider — written on every paint, so
    *  every step of the wheel, the arrows and Play shows its year. */
@@ -965,9 +1015,12 @@ export const WorldMap = {
       for (const o of boxes) if (b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]) { clash = true; break; }
       if (clash) continue;
       boxes.push(b); seen.add(c.nm); hits.push({ f: c.f, b });
-      ctx.lineWidth = 3 / scale; ctx.strokeStyle = T.bg; ctx.globalAlpha = .55;
+      const lit = geoOn(this.ilon(c.cx), this.ilat(c.cy)) ? 1 : 0.4;   // a greyed region keeps its names, quieter
+      const cul = isCulture(c.f, this.year());
+      ctx.font = cul ? 'italic ' + fontUI(11 / scale, 500) : font;
+      ctx.lineWidth = 3 / scale; ctx.strokeStyle = T.bg; ctx.globalAlpha = .55 * lit;
       ctx.strokeText(c.nm, c.cx, c.cy);
-      ctx.globalAlpha = .95; ctx.fillStyle = T.ink;
+      ctx.globalAlpha = .95 * lit; ctx.fillStyle = cul ? T.ink2 : T.ink;
       ctx.fillText(c.nm, c.cx, c.cy);
     }
     ctx.globalAlpha = 1;
@@ -1002,7 +1055,7 @@ export const WorldMap = {
     // THE ATLAS ARRIVING IS A REPAINT. Path2Ds built before it landed describe
     // an empty world, so the memo is dropped whole — cheap, once, and it also
     // covers the failure case, where the capsule has a new sentence to print.
-    onAtlas(() => { this.paths = {}; this.render(); });
+    onAtlas(() => { this.paths = {}; this._landP = {}; this.render(); });
     TimeStore.subscribe(() => {
       if (TimeStore.source === 'map') return;          // our own write — no-op (anti-loop)
       this.stop();
@@ -1089,7 +1142,7 @@ export const WorldMap = {
     if (f) {
       const nm = featureLabel(f, this.year());
       const of = nm.named && f.sov !== f.name && f.sov && f.sov !== '?' ? `<div class=m>part of <b>${f.sov}</b></div>` : '';
-      showTip(e.clientX, e.clientY, `<div class=t>${nm.title}</div>${of}<div class=m>${fmtYear(this.year())}${nm.named ? ' · click to select' : ''}</div>`);
+      showTip(e.clientX, e.clientY, `<div class=t>${nm.title}</div>${of}<div class=m>${fmtYear(this.year())}${nm.named ? ' · click to select' : ''}</div>${MapLayers.hoverExtra(lon, lat)}`);
     } else hideTip();
   },
   /** What a single click on the map selects — a tap the controller did not

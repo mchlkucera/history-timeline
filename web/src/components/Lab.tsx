@@ -40,6 +40,7 @@ import { Globe } from '@/render/globe';
 import { beliefSystemOf, braidHome, BRAID_IDS, Braids, initBraid } from '@/render/braid';
 import { Horizon } from '@/render/horizon';
 import { Pop, loadPopulation } from '@/render/population';
+import { MapLayers, type LayerId } from '@/render/maplayers';
 import { buildGallery } from '@/render/gallery';
 import { Conn, initConn, loadRelations } from '@/render/connections';
 import { searchCorpus, searchLayers, queryMatch, setSearchAliases, yearOf, type Haystack, type Hit, type LayerHit } from '@/render/search';
@@ -85,7 +86,9 @@ const GROUPS: { id: string; label: string; members: ViewId[] }[] = [
   // no longer validates 'vertical', so an old link lands on the horizontal one.
   // With one member the Timeline group shows no mode control at all.
   { id: 'g-time', label: 'Timeline', members: ['zoom'] },
-  { id: 'g-map', label: 'Map', members: ['map', 'pop', 'horizon', 'globe'] },
+  // ONE MAP, LAYERS ON IT: Habitation and Horizon are chips on the map's bar now,
+  // and the Borders map runs back through deep time itself (LEGACY_MAP redirects).
+  { id: 'g-map', label: 'Map', members: ['map'] },
   // EMPIRES · BELIEFS · IDEOLOGIES. "I think it should be Empires/Beliefs/
   // Ideologies." The two belief corpora used to be one member of this seg with
   // a preset chip inside its own panel — a view that offered to become another
@@ -178,7 +181,7 @@ interface ViewMeta { seg: string; name: string; gist: string; meta: string; rail
 
 const VIEWS: Record<ViewId, ViewMeta> = {
   map: {
-    seg: 'Borders', name: 'World map + time dial', rail: 'live',
+    seg: 'Map', name: 'World map + time dial', rail: 'live',
     gist: 'Fix a moment, show me everywhere — Shift-scroll to move the world through time.',
     meta: '18 snapshots · 3000 BCE – 1994 · continents back 1 billion years',
   },
@@ -266,7 +269,10 @@ const VIEWS: Record<ViewId, ViewMeta> = {
   },
 };
 
-const ORDER: ViewId[] = ['zoom', 'map', 'pop', 'horizon', 'globe', 'flow', 'braid', 'ideology', 'conn', 'cube', 'concepts'];
+const ORDER: ViewId[] = ['zoom', 'map', 'flow', 'braid', 'ideology', 'conn', 'cube', 'concepts'];
+// Old map views land on the one map, with their layer on (globe: the map's own deep time).
+const LEGACY_MAP: Record<string, LayerId | null> = { pop: 'pop', horizon: 'horizon', globe: null };
+const isLegacyMap = (v: string) => Object.prototype.hasOwnProperty.call(LEGACY_MAP, v);
 
 /* A VIEW IS A HAYSTACK TOO. The three kinds of row in the dropdown used to be
    matched three different ways; they are all queryMatch() now, so "usa" cannot
@@ -1204,7 +1210,7 @@ function frameSettled(a: number, b: number, at?: number) {
   }, 900);                                           // animTo's tween is 650ms
 }
 
-interface UrlState { v: ViewId | null; y: number | null; s: number | null; sel: string | null }
+interface UrlState { v: ViewId | null; y: number | null; s: number | null; sel: string | null; layer?: LayerId | null }
 
 const subNever = () => () => {};
 const readDebug = () => new URLSearchParams(location.search).has('debug');
@@ -1218,7 +1224,8 @@ function readUrl(): UrlState {
     const y = ry === null ? NaN : Number(ry);
     const sp = rs === null ? NaN : Number(rs);
     return {
-      v: rv && (ORDER as string[]).includes(rv) ? rv as ViewId : null,
+      v: rv && isLegacyMap(rv) ? 'map' : rv && (ORDER as string[]).includes(rv) ? rv as ViewId : null,
+      layer: rv && isLegacyMap(rv) ? LEGACY_MAP[rv] : null,
       y: Number.isFinite(y) && y >= YMIN && y <= YMAX ? Math.round(y) : null,
       s: Number.isFinite(sp) && sp > 0 ? sp : null,
       sel: (q.get('sel') || '').slice(0, 200) || null,
@@ -1461,6 +1468,7 @@ export default function Lab() {
      (Onboarding.tsx, Hints), and the dot on "?" still says a view has notes. */
 
   const go = useCallback((id: string) => {
+    if (isLegacyMap(id)) { const l = LEGACY_MAP[id]; if (l) MapLayers.set(l, true); setView('map'); return; }
     const v = (id === 'sketch' ? 'braid' : id) as ViewId;
     if (!VIEWS[v]) return;
     setView(v);
@@ -1538,7 +1546,8 @@ export default function Lab() {
   // invisible — the data has not landed yet, so the loading overlay is still up
   // and no canvas has painted.
   useEffect(() => {
-    const v0 = url0.current?.v;
+    const v0 = url0.current?.v, l0 = url0.current?.layer;
+    if (l0) MapLayers.set(l0, true);
     if (v0) setView(v0);
   }, []);
 
