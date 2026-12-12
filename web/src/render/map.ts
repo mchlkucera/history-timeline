@@ -11,7 +11,7 @@ import { bindMapNav, BTN_STEP, PlateView, type MapNav } from './mapnav';
 import { SelCard } from './selcard';
 import { plateScale, stageHeight } from './frame';
 import { describe, featureLabel, interiorPoint, polityForFeature, registerSubject, territoryAt } from './subject';
-import { MapLayers } from './maplayers';
+import { MapLayers, geoOn } from './maplayers';
 import { EARLY_MA, EARLY_NAMES, EARLY_NOTE, THEIA_AT, earlyTexture, geoClock, iceLand, iceWash, isEarly, paintImpact } from './earlyearth';
 import { momentAt, stateAt } from './globe/eras';
 
@@ -394,6 +394,16 @@ export const WorldMap = {
     built.sort((a: any, b: any) => b.f.area - a.f.area);
     return this.paths[y] = built;
   },
+  /** All of a snapshot's land as one path: the ground under States off and the washes. */
+  _landP: {} as Record<number, Path2D>,
+  landPath(y: number): Path2D | null {
+    if (this._landP[y]) return this._landP[y];
+    const paths = this.buildPaths(y);
+    if (!paths.length) return null;
+    const land = new Path2D();
+    for (const { p } of paths) land.addPath(p);
+    return this._landP[y] = land;
+  },
   year(): number { return MAP_STEPS[this.ix].year; },
 
   /**
@@ -677,30 +687,33 @@ export const WorldMap = {
      * a bruise. Only the hairline still spends alpha — a shared edge stroked
      * twice just comes out a shade firmer, which is what a shared edge is.
      */
-    ctx.lineWidth = 0.7 / (this.k * s0);
-    ctx.strokeStyle = T.stroke;
-    for (const { f, p } of paths) {
-      const on = !dimming || onSel(f);
-      const ink = peopleInk(f);
-      const [fill, dimmed] = territoryFill(ink || f.sov, lightGround, T.sea);
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = on ? fill : dimmed;
-      ctx.fill(p, 'evenodd');
-      ctx.globalAlpha = (on ? .85 : .3) * (ink ? .35 : 1);
-      ctx.stroke(p);
-    }
+    const scale = this.k * s0, states = MapLayers.on.borders, land = this.landPath(y);
+    if (states) {
+      ctx.lineWidth = 0.7 / scale;
+      ctx.strokeStyle = T.stroke;
+      for (const { f, p } of paths) {
+        const on = !dimming || onSel(f);
+        const ink = peopleInk(f);
+        const [fill, dimmed] = territoryFill(ink || f.sov, lightGround, T.sea);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = on ? fill : dimmed;
+        ctx.fill(p, 'evenodd');
+        ctx.globalAlpha = (on ? .85 : .3) * (ink ? .35 : 1);
+        ctx.stroke(p);
+      }
+    } else if (land) MapLayers.paintLand(ctx, land, scale, T, lightGround);
+    ctx.globalAlpha = 1;
     // the selection outline, drawn last so it is never cut by a neighbour
-    if (dimming) {
-      ctx.globalAlpha = 1;
-      ctx.lineWidth = 1.7 / (this.k * s0);
+    if (states && dimming) {
+      ctx.lineWidth = 1.7 / scale;
       ctx.strokeStyle = T.ink;
       for (const { f, p } of paths) if (onSel(f)) ctx.stroke(p);
-      ctx.lineWidth = 0.7 / (this.k * s0);
+      ctx.lineWidth = 0.7 / scale;
     }
-    ctx.globalAlpha = 1;
-    this.labels(ctx, paths, dim, T);
+    if (land) MapLayers.veil(ctx, this, land, states ? paths : null, scale, T, lightGround);
+    if (states) this.labels(ctx, paths, dim, T); else this._lbl = [];
     ctx.restore(); ctx.textAlign = 'left';
-    MapLayers.paint(ctx, this, dim);                 // people, ideas, tech — and Borders off (maplayers.ts)
+    MapLayers.paint(ctx, this, dim);                 // people, ideas, tech (maplayers.ts)
     // THE BIG NUMBER IS WHERE YOU ARE, NOT WHAT IS DRAWN. Everywhere else the
     // 32px readout is TimeStore — "where you are" app-wide, the same rule the
     // span views state outright about the red index. The map answered with the
@@ -965,9 +978,10 @@ export const WorldMap = {
       for (const o of boxes) if (b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]) { clash = true; break; }
       if (clash) continue;
       boxes.push(b); seen.add(c.nm); hits.push({ f: c.f, b });
-      ctx.lineWidth = 3 / scale; ctx.strokeStyle = T.bg; ctx.globalAlpha = .55;
+      const lit = geoOn(this.ilon(c.cx), this.ilat(c.cy)) ? 1 : 0.4;   // a greyed region keeps its names, quieter
+      ctx.lineWidth = 3 / scale; ctx.strokeStyle = T.bg; ctx.globalAlpha = .55 * lit;
       ctx.strokeText(c.nm, c.cx, c.cy);
-      ctx.globalAlpha = .95; ctx.fillStyle = T.ink;
+      ctx.globalAlpha = .95 * lit; ctx.fillStyle = T.ink;
       ctx.fillText(c.nm, c.cx, c.cy);
     }
     ctx.globalAlpha = 1;
@@ -1002,7 +1016,7 @@ export const WorldMap = {
     // THE ATLAS ARRIVING IS A REPAINT. Path2Ds built before it landed describe
     // an empty world, so the memo is dropped whole — cheap, once, and it also
     // covers the failure case, where the capsule has a new sentence to print.
-    onAtlas(() => { this.paths = {}; this.render(); });
+    onAtlas(() => { this.paths = {}; this._landP = {}; this.render(); });
     TimeStore.subscribe(() => {
       if (TimeStore.source === 'map') return;          // our own write — no-op (anti-loop)
       this.stop();

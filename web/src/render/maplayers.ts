@@ -7,11 +7,10 @@
 // in its corner, any combination, every one following the map's year, zoom
 // and pan:
 //
-//   · BORDERS — the atlas, exactly as map.ts draws it (on by default). Called
-//     "Borders" because that is the view's name in the switcher and because it
-//     is the honest word: the atlas also draws peoples, confederations and
-//     nameless ground, which "States" would misname. Off, the land goes one
-//     calm neutral and a click on it selects nothing.
+//   · STATES — the atlas, exactly as map.ts draws it (on by default; id
+//     'borders' so stored choices survive). Named as Flow names its ribbons, so
+//     one word means one thing across the app. Off, the land goes one calm
+//     neutral and a click on it selects nothing.
 //   · PEOPLE — every life in the corpus (LIVES + the curated lanes' `life`
 //     members) alive in the reader's year, at the place the corpus ties them
 //     to (PLACEMAP / the lane member's lat-lon). Portrait chips, ringed in the
@@ -28,13 +27,14 @@
 //
 // Nothing here owns the map. map.ts calls paint() once at the end of a
 // historical frame (handing over its projection) and asks click() first in its
-// click path; everything else — the chips, the hover tip, the counts — lives
-// in this file.
-import '../styles/maplayers.css';
+// click path; everything else — the chips (on the shared region bar), the
+// hover tip, the region veil — lives in this file.
 import {
-  EVENTS, SelStore, TimeStore, catColor, clamp, evId, fmtRange, fontUI, hexHsl, hexOklch, hideTip,
+  EVENTS, SelStore, TimeStore, catColor, clamp, evId, fmtRange, fontUI, hexOklch, hideTip,
   maxChroma, mix, oklchHex, showTip, textW, tokens, type Tokens,
 } from './shared';
+import { anyRegionOff, regionOn, subscribeRegions, type RegionKey } from './regions';
+import { mountRegionBar, type RegionBar } from './regionbar';
 import { REL, SPREADCAT } from './relations';
 import { drawThumb, onThumbsReady } from './thumbs';
 import { SelCard } from './selcard';
@@ -50,10 +50,30 @@ export interface MapHost {
   buildPaths(y: number): { f: any; p: Path2D }[];
   render(): void;
 }
+
+/* WHERE A POINT IS, FOR THE REGION FILTER. The map greys ground, not polities: with
+   Europe off, British India stays lit. Coarse lon/lat boxes in the Timeline's lane
+   groups; Oceania rides with the Americas, as the polity data files it. */
+export const MAP_REGIONS: readonly RegionKey[] = ['EU', 'ME', 'AS', 'AM'];
+const REGION_BOX: Record<string, [number, number, number, number][]> = {
+  AM: [[-180, -90, -25, 90], [110, -90, 180, -8]],
+  EU: [[-25, 35, 26, 90], [26, 42.5, 60, 90]],
+  ME: [[-25, -90, 26, 35], [26, -90, 63, 42.5]],
+  AS: [[60, 42.5, 180, 90], [63, -90, 110, 42.5], [110, -8, 180, 42.5]],
+};
+export function geoRegion(lon: number, lat: number): RegionKey {
+  if (lon < -25 || (lon >= 110 && lat < -8)) return 'AM';
+  if (lon < 26) return lat >= 35 ? 'EU' : 'ME';
+  if (lon < 60) return lat >= 42.5 ? 'EU' : 'ME';
+  if (lon < 63) return lat >= 42.5 ? 'AS' : 'ME';
+  return 'AS';
+}
+/** Is the ground at this point in a region the reader has on? */
+export const geoOn = (lon: number, lat: number) => regionOn(geoRegion(lon, lat));
 interface Dim { cw: number; ch: number; s0: number }
 
 const LAYERS: { id: LayerId; label: string; title: string; sw: string }[] = [
-  { id: 'borders', label: 'Borders', sw: 'var(--tl-cat-power)', title: 'Borders — states, empires and peoples from the atlas' },
+  { id: 'borders', label: 'States', sw: 'var(--tl-cat-power)', title: 'States — empires, kingdoms and the lands of peoples, from the atlas' },
   { id: 'people', label: 'People', sw: 'var(--tl-ink-2)', title: 'People — who was alive in this year, where they lived and worked' },
   { id: 'ideas', label: 'Ideas', sw: 'var(--tl-cat-belief)', title: 'Ideas — movements in belief, thought and the arts under way in this year' },
   { id: 'tech', label: 'Tech & trade', sw: 'var(--tl-cat-sci)', title: 'Tech & trade — how far key technologies and trade had spread by this year' },
@@ -154,17 +174,16 @@ function rgba(hex: string, a: number): string {
 /** The land with no borders on it: the atlas's own "nobody named" ground
  *  (map.ts TINT.neutral, NEUTRAL_C), so switching Borders off reads as the same
  *  world with the claims lifted, not as a different map. */
-function plainLand(T: Tokens, light: boolean): string {
+export function plainLand(T: Tokens, light: boolean): string {
   const h = hexOklch(T.sea)[2], L = light ? 0.83 : 0.375;
   return oklchHex(L, Math.min(0.010, maxChroma(L, h) * 0.97), h);
 }
-const _land = new Map<number, Path2D>();
 
 export const MapLayers = {
   on: { ...DEFAULT } as Record<LayerId, boolean>,
   host: null as MapHost | null,
   _hits: [] as Hit[],
-  _box: null as HTMLElement | null,
+  _bar: null as RegionBar | null,
   _cursor: false,
   _loaded: false,
 
@@ -192,61 +211,30 @@ export const MapLayers = {
 
   /** First paint: the chips, the hover and the repaint hooks — once per canvas. */
   bind(host: MapHost) {
-    if (this.host === host && this._box) return;
+    if (this.host === host && this._bar) return;
     this.host = host;
     this.load();
     const box = host.cv.parentElement;
-    if (box && !this._box) {
-      const g = document.createElement('div');
-      g.className = 'tl-maplayers';
-      g.setAttribute('role', 'group');
-      g.setAttribute('aria-label', 'What the map shows');
-      for (const L of LAYERS) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'tl-maplayers__chip';
-        b.dataset.layer = L.id;
-        b.title = L.title;
-        b.style.setProperty('--sw', L.sw);
-        b.innerHTML = `<span class="tl-maplayers__w">${L.label}</span><span class="tl-maplayers__n"></span>`;
-        b.addEventListener('click', () => this.set(L.id, !this.on[L.id]));
-        // a press on a chip is not a press on the map under it
-        b.addEventListener('pointerdown', e => e.stopPropagation());
-        g.appendChild(b);
-      }
-      box.appendChild(g);
-      this._box = g;
-      this.syncChips();
+    if (box && !this._bar) {
+      // ONE ROW WITH THE REGIONS: the shared bar (regionbar.ts), the layers after its divider
+      this._bar = mountRegionBar(box, {
+        regions: MAP_REGIONS, label: 'What the map shows',
+        extra: LAYERS.map(L => ({
+          key: L.id, label: L.label, title: L.title, dot: L.sw,
+          pressed: () => this.on[L.id], toggle: () => this.set(L.id, !this.on[L.id]),
+        })),
+      });
+      subscribeRegions(() => { if (host.cv.clientWidth) host.render(); });
     }
     host.cv.addEventListener('pointermove', e => this.onMove(e));
     TimeStore.subscribe(() => this.syncDeep());
     onThumbsReady(() => { if (this.on.people && host.cv.clientWidth && !host.deep()) host.render(); });
     this.syncDeep();
   },
-  syncChips() {
-    if (!this._box) return;
-    for (const b of Array.from(this._box.children) as HTMLElement[]) {
-      const id = b.dataset.layer as LayerId;
-      b.setAttribute('aria-pressed', this.on[id] ? 'true' : 'false');
-    }
-  },
-  /** Before history there is nothing to layer: the chips step aside. */
+  syncChips() { this._bar?.sync(); },
+  /** Before history there is nothing to layer and no region to filter: the bar steps aside. */
   syncDeep() {
-    if (this._box && this.host) this._box.hidden = this.host.deep();
-  },
-  _counts: '',
-  syncCounts(items: Item[]) {
-    if (!this._box) return;
-    const n: Record<string, number> = { people: 0, ideas: 0, tech: 0 };
-    for (const it of items) n[it.layer]++;
-    const sig = `${n.people}|${n.ideas}|${n.tech}`;
-    if (sig === this._counts) return;
-    this._counts = sig;
-    for (const b of Array.from(this._box.children) as HTMLElement[]) {
-      const id = b.dataset.layer as LayerId;
-      const el = b.querySelector('.tl-maplayers__n');
-      if (el) el.textContent = id === 'borders' ? '' : String(n[id]);
-    }
+    if (this._bar && this.host) this._bar.el.style.display = this.host.deep() ? 'none' : '';
   },
 
   /**
@@ -265,13 +253,12 @@ export const MapLayers = {
     const { cw, ch, s0 } = dim, s = host.k * s0;
     const year = TimeStore.year;
     const all = itemsAt(year);
-    this.syncCounts(all);
     ctx.save();
-    if (!this.on.borders) this.paintPlain(ctx, host, dim, T);
     const sel = SelStore.id;
     // the selected thing is shown even with its layer off — "where is it" is
-    // the one question a selection always gets answered on a map
-    const items = all.filter(it => this.on[it.layer] || it.id === sel);
+    // the one question a selection always gets answered on a map; a region the
+    // reader switched off keeps its marks off, unless one is that selection
+    const items = all.filter(it => (this.on[it.layer] && (it.kind === 'spread' || geoOn(it.lon, it.lat))) || it.id === sel);
     if (!items.length) { ctx.restore(); return; }
     const X = (lon: number) => host.tx + s * host.px(lon);
     const Y = (lat: number) => host.ty + s * host.py(lat);
@@ -461,33 +448,33 @@ export const MapLayers = {
     ctx.restore();
   },
 
-  /** BORDERS OFF: the same sea, the same graticule, one ground for all the land. */
-  paintPlain(ctx: CanvasRenderingContext2D, host: MapHost, dim: Dim, T: Tokens) {
-    const y = host.year(), s = host.k * dim.s0;
-    let land = _land.get(y);
-    if (!land) {
-      const paths = host.buildPaths(y);
-      if (paths.length) {
-        land = new Path2D();
-        for (const { p } of paths) land.addPath(p);
-        _land.set(y, land);
+  /** STATES OFF, or under a wash: one ground for all the land, with a soft coast.
+   *  Called by map.ts with the world transform up (`s` = world-to-screen scale). */
+  paintLand(ctx: CanvasRenderingContext2D, land: Path2D, s: number, T: Tokens, light: boolean) {
+    const fill = plainLand(T, light);
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 2.2 / s; ctx.strokeStyle = mix(T.sea, fill, 0.45); ctx.stroke(land);
+    ctx.fillStyle = fill; ctx.fill(land);
+  },
+
+  /** THE REGIONS SWITCHED OFF GO GREY, NOT AWAY: a neutral veil over their land, with
+   *  the borders faintly kept so the shapes still read. World transform up. */
+  veil(ctx: CanvasRenderingContext2D, host: MapHost, land: Path2D, paths: { p: Path2D }[] | null, s: number, T: Tokens, light: boolean) {
+    if (!anyRegionOff(MAP_REGIONS)) return;
+    const clip = new Path2D();
+    for (const k of MAP_REGIONS) {
+      if (regionOn(k)) continue;
+      for (const [x0, y0, x1, y1] of REGION_BOX[k]) {
+        const X0 = host.px(x0), X1 = host.px(x1), Y0 = host.py(y1), Y1 = host.py(y0);
+        clip.rect(X0, Y0, X1 - X0, Y1 - Y0);
       }
     }
-    const hsl = hexHsl(T.sea); const light = (hsl ? hsl[2] : 92) > 50;
     ctx.save();
-    ctx.fillStyle = T.sea; ctx.fillRect(0, 0, dim.cw, dim.ch);
-    ctx.translate(host.tx, host.ty); ctx.scale(s, s);
-    ctx.lineWidth = 0.6 / s; ctx.strokeStyle = T.line; ctx.globalAlpha = .5;
-    ctx.beginPath();
-    for (let lon = -180; lon <= 180; lon += 30) { ctx.moveTo(host.px(lon), 0); ctx.lineTo(host.px(lon), host.MH); }
-    for (let lat = -60; lat <= 85; lat += 30) { ctx.moveTo(0, host.py(lat)); ctx.lineTo(host.MW, host.py(lat)); }
-    ctx.stroke(); ctx.globalAlpha = 1;
-    if (land) {
-      const fill = plainLand(T, light);
-      // a soft coast: one wide stroke in a sea-ward tint, then the fill over it
-      ctx.lineJoin = 'round';
-      ctx.lineWidth = 2.2 / s; ctx.strokeStyle = mix(T.sea, fill, 0.45); ctx.stroke(land);
-      ctx.fillStyle = fill; ctx.fill(land);
+    ctx.clip(clip);
+    ctx.globalAlpha = 0.84; ctx.fillStyle = mix(plainLand(T, light), T.sea, 0.25); ctx.fill(land);
+    if (paths) {
+      ctx.globalAlpha = 0.28; ctx.lineWidth = 0.7 / s; ctx.strokeStyle = T.stroke;
+      for (const { p } of paths) ctx.stroke(p);
     }
     ctx.restore();
   },

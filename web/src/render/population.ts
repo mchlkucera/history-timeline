@@ -574,6 +574,44 @@ function heatLut(land: RGB, ochre: RGB, ink: RGB): Uint8ClampedArray {
 const LEGEND_R = 58;
 const heatT = (d: number) => clamp((Math.log10(Math.max(d, 1e-9)) - HEAT_LO) / (HEAT_HI - HEAT_LO), 0, 1);
 
+/** The density raster at a fractional slice index, cached: this view's heat and
+ *  the Map's Habitation layer (Pop.heatLayer) draw the same pixels. INV is set by the caller. */
+function heatRaster(IX: number, r: number, sig: number, a: number, m: number, lut: Uint8ClampedArray) {
+  const key = `${IX.toFixed(3)}|${r}|${sig.toFixed(2)}|${LUT_SIG}`;
+  let hit = HEAT_CACHE.get(key);
+  const F = FIELD, hg = heatGrid(r);
+  if (!hit && F && hg) {
+    const n = hg.nx * hg.ny, w = gaussW(sig);
+    if (!HP || HP.length < n) { HP = new Float32Array(208800); HPB = new Float32Array(208800); HTMP = new Float32Array(208800); }
+    const P = HP.subarray(0, n), PB = HPB!.subarray(0, n), TMP = HTMP!.subarray(0, n);
+    P.fill(0);
+    for (let q = 0; q < hg.fl.length; q++) {
+      const i = hg.fl[q];
+      P[hg.fh[q]] += (F.B[i] + a * (F.K0[i] * (1 - m) + F.K1[i] * m)) * INV[F.reg[i]];
+    }
+    blur(P, PB, TMP, hg.nx, hg.ny, w);
+    const ak = `${r}|${sig.toFixed(2)}`;
+    let AB = AREA_BLUR[ak];
+    if (!AB) { AB = AREA_BLUR[ak] = new Float32Array(n); blur(hg.area, AB, new Float32Array(n), hg.nx, hg.ny, w); }
+    const cvh = document.createElement('canvas'); cvh.width = hg.nx; cvh.height = hg.ny;
+    const hx = cvh.getContext('2d')!;
+    const img = hx.createImageData(hg.nx, hg.ny), px = img.data;
+    const D = new Float32Array(n);
+    const amin = (KM_DEG * FINE * r) ** 2 * 0.004;
+    for (let h = 0; h < n; h++) {
+      const A = AB[h]; if (A < amin) continue;
+      const d = D[h] = PB[h] / A * 1e6;              // people per km² of land
+      const li = ((heatT(d) * 255) | 0) * 3, j = h * 4;
+      px[j] = lut[li]; px[j + 1] = lut[li + 1]; px[j + 2] = lut[li + 2]; px[j + 3] = 255;
+    }
+    hx.putImageData(img, 0, 0);
+    hit = { cv: cvh, D, r, nx: hg.nx, ny: hg.ny };
+    HEAT_CACHE.set(key, hit);
+    while (HEAT_CACHE.size > 10) HEAT_CACHE.delete(HEAT_CACHE.keys().next().value as string);
+  }
+  return hit || null;
+}
+
 // ---------------------------------------------------------------- the view
 const NB = 32;                       // colour buckets, so playback is not a fillStyle storm
 // Per-frame scratch, hoisted: a 60fps scrub should not hand the GC 200 objects a second.
@@ -635,6 +673,37 @@ export const Pop = {
     if (!S.length) { this._wantYear = y; return; }
     this._wantYear = null;
     this.ix = this.ixForYear(y);
+  },
+  /** The heat field at a year, for the Map's Habitation layer (maplayers.ts): the
+   *  same model, ramp and cache as this view at its default detail, in degrees
+   *  (x = lon + 180, y = 85 − lat), one pixel per `FINE * r` degrees. */
+  heatLayer(year: number): null | { cv: HTMLCanvasElement; D: Float32Array; r: number; nx: number; ny: number; deg: number; lut: Uint8ClampedArray } {
+    const S = this.slices();
+    if (!POPS || !S.length) return null;
+    const g = buildGrid(2); if (!g) return null;
+    const T = tokens();
+    const dark = lum(parseRGB(T.bg, [245, 247, 246])) < 0.4;
+    const land = parseRGB(css('--tl-land') || css('--land'), dark ? [30, 42, 44] : [237, 239, 233]);
+    const lut = heatLut(land, parseRGB(T.s[3], dark ? [210, 166, 60] : [138, 107, 21]), parseRGB(T.ink, dark ? [222, 230, 228] : [18, 24, 26]));
+    const IX = this.ixForYear(year), yr = this.yearAt(IX);
+    const i0 = clamp(Math.floor(IX), 0, S.length - 1), i1 = clamp(i0 + 1, 0, S.length - 1), fr = IX - i0;
+    const m = modernity(yr), a = agrarian(yr);
+    POPS.regions.forEach((rg: any, k: number) => {
+      POPV[k] = (S[i0].pop[rg.id] || 0) + ((S[i1].pop[rg.id] || 0) - (S[i0].pop[rg.id] || 0)) * fr;
+    });
+    for (let r = 0; r < 8; r++) {
+      const sm = g.SB[r] + a * (g.SK0[r] * (1 - m) + g.SK1[r] * m);
+      INV[r] = sm > 0 ? POPV[r] / sm : 0;
+    }
+    const hit = heatRaster(IX, 2, 1.2, a, m, lut);
+    return hit && { ...hit, deg: FINE * hit.r, lut };
+  },
+  /** People per km² at a point off the last heatLayer raster, or null off the land. */
+  densityIn(h: { D: Float32Array; nx: number; ny: number; deg: number }, lon: number, lat: number): number | null {
+    const x = Math.floor((lon + 180) / h.deg), y = Math.floor((85 - lat) / h.deg);
+    if (x < 0 || y < 0 || x >= h.nx || y >= h.ny) return null;
+    const d = h.D[y * h.nx + x];
+    return d > 0 ? d : null;
   },
 
   // -------------------------------------------------- DOM (new ids, legacy fallback)
@@ -910,38 +979,7 @@ export const Pop = {
     if (this.style === 'heat') {
       const r = this.step >= 2 ? 2 : 1;                 // the reduced lattice: 1° unless Fine
       const sig = (this.step * 0.6) / (FINE * r);       // smoothing radius follows Detail
-      const key = `${IX.toFixed(3)}|${r}|${sig.toFixed(2)}|${LUT_SIG}`;
-      let hit = HEAT_CACHE.get(key);
-      const F = FIELD, hg = heatGrid(r);
-      if (!hit && F && hg) {
-        const n = hg.nx * hg.ny, w = gaussW(sig);
-        if (!HP || HP.length < n) { HP = new Float32Array(208800); HPB = new Float32Array(208800); HTMP = new Float32Array(208800); }
-        const P = HP.subarray(0, n), PB = HPB!.subarray(0, n), TMP = HTMP!.subarray(0, n);
-        P.fill(0);
-        for (let q = 0; q < hg.fl.length; q++) {
-          const i = hg.fl[q];
-          P[hg.fh[q]] += (F.B[i] + a * (F.K0[i] * (1 - m) + F.K1[i] * m)) * INV[F.reg[i]];
-        }
-        blur(P, PB, TMP, hg.nx, hg.ny, w);
-        const ak = `${r}|${sig.toFixed(2)}`;
-        let AB = AREA_BLUR[ak];
-        if (!AB) { AB = AREA_BLUR[ak] = new Float32Array(n); blur(hg.area, AB, new Float32Array(n), hg.nx, hg.ny, w); }
-        const cvh = document.createElement('canvas'); cvh.width = hg.nx; cvh.height = hg.ny;
-        const hx = cvh.getContext('2d')!;
-        const img = hx.createImageData(hg.nx, hg.ny), px = img.data;
-        const D = new Float32Array(n);
-        const amin = (KM_DEG * FINE * r) ** 2 * 0.004;
-        for (let h = 0; h < n; h++) {
-          const A = AB[h]; if (A < amin) continue;
-          const d = D[h] = PB[h] / A * 1e6;              // people per km² of land
-          const li = ((heatT(d) * 255) | 0) * 3, j = h * 4;
-          px[j] = lut[li]; px[j + 1] = lut[li + 1]; px[j + 2] = lut[li + 2]; px[j + 3] = 255;
-        }
-        hx.putImageData(img, 0, 0);
-        hit = { cv: cvh, D, r, nx: hg.nx, ny: hg.ny };
-        HEAT_CACHE.set(key, hit);
-        while (HEAT_CACHE.size > 10) HEAT_CACHE.delete(HEAT_CACHE.keys().next().value as string);
-      }
+      const hit = heatRaster(IX, r, sig, a, m, lut);
       if (hit) {
         this._heat = hit;
         inDegrees(() => {
