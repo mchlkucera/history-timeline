@@ -623,6 +623,16 @@ function habitationSharp(h: { S: Float32Array; nx: number; ny: number; deg: numb
   g.putImageData(img, 0, 0);
   return cv;
 }
+/** colonyNoise per pixel of a W × H Habitation picture (deg degrees per raster cell), once per size */
+let _habNoise: { key: string; N: Float32Array } | null = null;
+function habNoise(W: number, H: number, deg: number): Float32Array {
+  const key = `${W}x${H}|${deg}`;
+  if (_habNoise && _habNoise.key === key) return _habNoise.N;
+  const N = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) N[y * W + x] = colonyNoise(x / HAB_UP * deg, y / HAB_UP * deg);
+  _habNoise = { key, N };
+  return N;
+}
 /** The world picture a gesture stretches: the raster upsampled ×HAB_UP, bilinear, so the
  *  contours are smooth lines, not 1° steps. */
 const HAB_UP = 3;
@@ -636,15 +646,21 @@ function habitationColony(h: { cv: HTMLCanvasElement; S: Float32Array; nx: numbe
   const g = cv.getContext('2d')!, img = g.createImageData(W, H), px = img.data;
   const m = /^#?([0-9a-f]{6})$/i.exec(ink), c = m ? parseInt(m[1], 16) : 0x6b5a49;
   const R = (c >> 16) & 255, G = (c >> 8) & 255, Bl = c & 255;
+  // YEAR STEPS UNDER 8 ms (12. 12. 2026: a step with Habitation on cost ~27 ms, ~5 of
+  // them the three sines of the ground noise per pixel): the noise is fixed per pixel,
+  // so it is computed once per picture size; and a raster cell whose four corners are
+  // all below the first level draws nothing, so its pixels are skipped without the lerp.
+  const NZ = habNoise(W, H, deg), cut = Math.min(HAB_ISO0 - 0.05, HAB_EDGE[0]);
   for (let y = 0; y < H; y++) {
     const fy = (y + 0.5) / HAB_UP - 0.5, j = Math.max(0, Math.min(ny - 2, Math.floor(fy))), ty = Math.max(0, Math.min(1, fy - j));
     for (let x = 0; x < W; x++) {
       const fx = (x + 0.5) / HAB_UP - 0.5, i = Math.max(0, Math.min(nx - 2, Math.floor(fx))), tx = Math.max(0, Math.min(1, fx - i));
       const p = j * nx + i, v00 = V[p], v10 = V[p + 1], v01 = V[p + nx], v11 = V[p + nx + 1];
+      if (v00 <= cut && v10 <= cut && v01 <= cut && v11 <= cut) continue;
       const val = (v00 * (1 - tx) + v10 * tx) * (1 - ty) + (v01 * (1 - tx) + v11 * tx) * ty;
       if (val <= HAB_ISO0 - 0.05 && val <= HAB_EDGE[0]) continue;
       const gx = (v10 - v00) * (1 - ty) + (v11 - v01) * ty, gy = (v01 - v00) * (1 - tx) + (v11 - v10) * tx;
-      const a = habAlpha(val + 0.02 * colonyNoise(x / HAB_UP * deg, y / HAB_UP * deg), Math.sqrt(gx * gx + gy * gy) / HAB_UP, 0.8);
+      const a = habAlpha(val + 0.02 * NZ[y * W + x], Math.sqrt(gx * gx + gy * gy) / HAB_UP, 0.8);
       if (a <= 0.004) continue;
       const k = (y * W + x) * 4;
       px[k] = R; px[k + 1] = G; px[k + 2] = Bl; px[k + 3] = a * 255;
@@ -932,7 +948,10 @@ export const MapLayers = {
     this.syncChips();
     if (!v && !this.on.borders) hideTip();
     this.host?.render();
+    window.dispatchEvent(new Event('tl-layers'));   // the bottom rail's marks follow the layers (railevents.ts)
   },
+  /** The layers on the map now, with their swatches, for the bottom rail (railevents.ts). */
+  active(): { id: LayerId; sw: string; label: string }[] { this.load(); return LAYERS.filter(L => this.pressed(L.id)).map(L => ({ id: L.id, sw: L.sw, label: L.label })); },
 
   /** First paint: the chips, the hover and the repaint hooks — once per canvas. */
   bind(host: MapHost) {
@@ -974,9 +993,14 @@ export const MapLayers = {
       const deep = this.host.deep();
       this._bar.setOff(deep);
       this._deepBar?.setOff(!deep);
-      if (Life.explicit === null) this.syncChips();   // the default flips at ~10,000 years ago
+      // the default flips at ~10,000 years ago: re-sync only when it does (a per-frame
+      // sync cost ~2 ms of every Habitation year step, 12. 12. 2026)
+      const lifeOn = Life.isOn();
+      if (Life.explicit === null && lifeOn !== this._lifeOn) { this.syncChips(); window.dispatchEvent(new Event('tl-layers')); }
+      this._lifeOn = lifeOn;
     }
   },
+  _lifeOn: null as boolean | null,
 
   /**
    * Called by WorldMap.paint() at the end of a historical frame, with the world
@@ -1613,6 +1637,13 @@ export const MapLayers = {
   },
 
   paintPop(ctx: CanvasRenderingContext2D, host: MapHost, dim: Dim) {
+    const t0 = performance.now();
+    try { this.paintPopBody(ctx, host, dim); } finally {
+      // read-only diagnostic, like __sharpMs: what the last Habitation paint cost (a year step rebuilds it)
+      (globalThis as any).__habMs = +(performance.now() - t0).toFixed(2);
+    }
+  },
+  paintPopBody(ctx: CanvasRenderingContext2D, host: MapHost, dim: Dim) {
     const h = Pop.heatLayer(host.exactYear());
     this._heat = h;
     if (!h) return;

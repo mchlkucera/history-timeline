@@ -414,3 +414,52 @@
   #timerail .tl-scale__ev::after,
   #timerail .tl-scale__ev[data-side="l"]::after { top: 2px; left: 4px; right: auto; }
 }
+
+/* ── THE MAP'S ESSENTIAL EVENTS (railevents.ts) ───────────────────────────────
+   A small dot in the layer's colour, sitting on the rule just above the ticks'
+   foot, for each essential event of a layer that is on. Hover names it with its
+   year (a label above the dot); a click goes to its year (it is a .tl-scale__ev). */
+#timerail .tl-scale__ev.tl-scale__lev,
+#timerail .tl-scale__ev.tl-scale__lev[data-side="l"] {
+  top: calc(var(--tl-rail-time, 64px) - var(--tl-scale-base, 16px) - 12px);
+  width: 13px;
+  height: 13px;
+  margin-left: -6.5px;
+  padding: 0;
+  font-size: 0;
+  transform: none;
+  z-index: 1;
+}
+#timerail .tl-scale__ev.tl-scale__lev::before {
+  display: block;
+  top: 3.5px;
+  left: 3.5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tl-lev, var(--tl-ink-2));
+  box-shadow: 0 0 0 1.5px var(--tl-surface);
+  opacity: 0.9;
+}
+#timerail .tl-scale__ev.tl-scale__lev::after {
+  content: attr(data-tip);
+  display: none;
+  top: auto;
+  bottom: calc(100% + 3px);
+  left: 50%;
+  width: auto;
+  height: auto;
+  padding: 2px 6px;
+  transform: translateX(-50%);
+  border-radius: 4px;
+  background: var(--tl-surface);
+  box-shadow: 0 0 0 1px var(--tl-line, rgba(0,0,0,.12)), 0 2px 6px rgba(0,0,0,.12);
+  font: var(--tl-w-medium) 11px/15px var(--tl-font-ui);
+  color: var(--tl-ink);
+  white-space: nowrap;
+  pointer-events: none;
+}
+@media (hover: hover) {
+  #timerail .tl-scale__ev.tl-scale__lev:hover::before { background: var(--tl-lev, var(--tl-ink)); opacity: 1; transform: scale(1.35); }
+  #timerail .tl-scale__ev.tl-scale__lev:hover::after { display: block; background: var(--tl-surface); }
+}
