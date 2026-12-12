@@ -1336,7 +1336,7 @@ const sayStep = (r: number) => r >= 1e9 ? `${r / 1e9} billion years` : r >= 1e6 
   : r === 1 ? '1 year' : `${r.toLocaleString('en')} years`;
 /** a held ‹ › starts repeating after HOLD_MS, every REPEAT_MS, and goes up one
  *  decade for every DECADE_MS held (at most MAX_DECADES) */
-const HOLD_MS = 400, REPEAT_MS = 90, DECADE_MS = 1000, MAX_DECADES = 3, LABEL_MS = 800;
+const HOLD_MS = 400, REPEAT_MS = 110, DECADE_MS = 1000, MAX_DECADES = 2, LABEL_MS = 800;
 /** a window view's Play: this many of today's steps a second */
 const PLAY_STEPS_PER_S = 8;
 
@@ -1835,11 +1835,15 @@ export default function Lab() {
   /** What one tap moves right now, in years, measured AT the moment: the bar's
    *  window in v (timerail.ts) over STEP_PER_SPAN, turned into years where you
    *  stand — so a window straddling the 10,000-year seam does not hand 1783 CE
-   *  a step sized for 8 Ma. */
-  const ctlStep = (): number => {
-    const here = railNow(); if (!here) return 1;
+   *  a step sized for 8 Ma.
+   *  `mult` scales the step ON THE RULER (in v), not in years: in deep time a
+   *  held ×100 is a hundred times the distance you see move, where ×100 in
+   *  years would compound into a jump past the Big Bang. In history the two
+   *  are the same thing. */
+  const ctlStep = (mult = 1): number => {
+    const here = railNow(); if (!here) return mult;
     const a = Number.isFinite(Rail.ta) ? Rail.ta : Rail.a, b = Number.isFinite(Rail.tb) ? Rail.tb : Rail.b;
-    const dv = (Number.isFinite(a) && Number.isFinite(b) && b > a ? b - a : 1600) / STEP_PER_SPAN;
+    const dv = mult * (Number.isFinite(a) && Number.isFinite(b) && b > a ? b - a : 1600) / STEP_PER_SPAN;
     return snapDecade(Math.abs(here.year - ty(tv(here.year) - dv)));
   };
   /** one move of `r` years; it pauses whatever is playing (scrubTo stops the
@@ -1867,7 +1871,7 @@ export default function Lab() {
     }, LABEL_MS);
   };
   const keyStep = (dir: number, mult: number) => {
-    const r = ctlStep() * mult;
+    const r = ctlStep(mult);
     railStep(dir, r); showStep(dir, r); fadeStep();
   };
 
@@ -1878,7 +1882,7 @@ export default function Lab() {
   const holdTick = () => {
     const h = hold.current; if (!h) return;
     const dec = Math.min(MAX_DECADES, Math.floor((performance.now() - h.t0) / DECADE_MS));
-    const r = ctlStep() * Math.pow(10, dec);
+    const r = ctlStep(Math.pow(10, dec));
     railStep(h.dir, r); showStep(h.dir, r);
   };
   const holdEnd = () => {

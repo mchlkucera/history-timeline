@@ -319,9 +319,15 @@ const TIPS: Record<TipId, TipDef> = {
     text: () => 'Drag the bar or press play',
     key: c => (c ? null : 'Space'),
     at: () => {
-      const box = document.getElementById('timerail');
-      const a = [...(box?.querySelectorAll('[aria-label="Play through time"], .tl-play') ?? [])].find(shown);
-      return a && box ? { a, box } : null;
+      const rail = document.getElementById('timerail');
+      const a = [...(rail?.querySelectorAll('[aria-label="Play through time"], .tl-play') ?? [])].find(shown);
+      if (!a || !rail) return null;
+      // ‹ ▶ › float in a pill above the year on a desktop (timerail.css
+      // .tl-timectl): the tip stands above the pill, not on it. On a phone the
+      // pill is part of the bar, and the bar is the box.
+      const pill = a.closest('.tl-timectl');
+      const box = pill && pill.getBoundingClientRect().top < rail.getBoundingClientRect().top ? pill : rail;
+      return { a, box };
     },
     sides: ['above'],
   },

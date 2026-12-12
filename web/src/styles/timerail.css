@@ -116,7 +116,8 @@
   touch-action: manipulation;
   transition: background var(--tl-dur-fast) var(--tl-ease), color var(--tl-dur-fast) var(--tl-ease);
 }
-#timerail .tl-timectl :is(.tl-timectl__btn, .tl-play) svg { width: 14px; height: 14px; display: block; }
+#timerail .tl-timectl :is(.tl-timectl__btn, .tl-play) svg { width: 14px; height: 14px; }
+#timerail .tl-timectl__btn svg { display: block; }
 @media (hover: hover) {
   #timerail .tl-timectl :is(.tl-timectl__btn, .tl-play):hover { background: var(--tl-hover); color: var(--tl-ink); }
 }
@@ -149,6 +150,23 @@
 .tl-timectl__step[data-show="true"] { opacity: 1; transform: translate(0, -50%); transition-duration: 80ms; }
 @media (prefers-reduced-motion: reduce) {
   .tl-timectl__step, .tl-timectl__step[data-show="true"] { transition: opacity 120ms linear; transform: translate(0, -50%); }
+}
+
+/* THE PILL HAS ROOM OF ITS OWN on the Timeline. The lanes column's signpost
+   ("Culture, Ideas ↓", app.css .tl-lthemes) used to sit on the bar, exactly
+   where the pill now floats; it steps up above the pill, and the strip under it
+   stays solid, so no lane name runs under ‹ ▶ ›. */
+@media (min-width: 601px) {
+  .tl-app { --tl-timectl-room: calc(var(--tl-ctl) + 6px + 2 * var(--tl-space-4)); }
+  .tl-lthemes { bottom: var(--tl-timectl-room); }
+  .tl-lthemes::after {
+    content: ""; position: absolute; left: 0; right: 0; top: 100%;
+    height: var(--tl-timectl-room);
+    background: var(--tl-surface);
+    pointer-events: none;
+  }
+  .tl-layers__bar[data-open="false"] + .tl-lthemes { bottom: calc(var(--tl-timectl-room) + var(--tl-space-2)); }
+  .tl-layers__bar[data-open="false"] + .tl-lthemes::after { display: none; }
 }
 
 /* the readout: one cell, left of the ruler, ruled off from it */
