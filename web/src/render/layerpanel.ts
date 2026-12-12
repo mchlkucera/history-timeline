@@ -88,6 +88,7 @@ import {
 } from './layers';
 import { SelCard } from './selcard';
 import { AXIS_TOP, FOLD_MS, TL, laneParts } from './timeline';
+import { closeMenu, menuOpen, openMenu, type MenuItem } from './lanemenu';
 
 const el2 = (t: string, c?: string, h?: string) => el(t, c, h);
 const el = (t: string, c?: string, h?: string) => {
@@ -136,6 +137,9 @@ export const LayerPanel = {
   _themesKey: '',
   _on: '',                           // the lane a touch reader chose (N12)
   _more: null as HTMLButtonElement | null,
+  _none: null as HTMLElement | null,
+  /** "Show only this": the lane or group it is showing, and the folds to put back. */
+  _only: null as null | { key: string; rf: string[]; fs: ReturnType<typeof Layers.foldState> },
 
   init() {
     const host = this.host = $<HTMLElement>('#layerPanel');
@@ -162,7 +166,8 @@ export const LayerPanel = {
     window.addEventListener('pointercancel', () => this.onUp());
     document.addEventListener('pointerdown', e => {
       const t = e.target as HTMLElement;
-      if (!t.closest('.tl-lpop') && !t.closest('[data-a="more"]') && !t.closest('[data-lbar]')) closePops();
+      if (!t.closest('.tl-lpop') && !t.closest('.tl-lmenu') && !t.closest('[data-a="more"]')
+        && !t.closest('[data-a="menu"]') && !t.closest('[data-lbar]')) closePops();
     }, true);
 
     /* THE BAR IS THE SWITCH AND NOTHING ELSE. Adding a lane moved under the last
@@ -187,6 +192,27 @@ export const LayerPanel = {
       th.type = 'button'; th.dataset.lbar = 'themes'; th.hidden = true;
       th.addEventListener('click', () => this.toThemes());
       bar.after(th);
+      /* NO LANES, SAID IN PLACE. With every lane removed the board was an empty
+         dark sheet with nothing to press (owner, 12. 12. 2026: "if i remove all
+         lanes i dont see any button!"). A centred note over the stage names the
+         state and offers both ways back; it belongs to the Timeline, so it
+         hides with the bar on every other view (app.css). */
+      const none = this._none = el('div', 'tl-lnone');
+      none.hidden = true;
+      const card = el('div', 'tl-lnone__card');
+      card.setAttribute('role', 'status');
+      const add = el('button', 'tl-lnone__b tl-lnone__b--main') as HTMLButtonElement;
+      add.type = 'button'; add.dataset.a = 'more'; add.textContent = '+ Add lanes';
+      add.setAttribute('aria-haspopup', 'dialog');
+      add.addEventListener('click', () => openPicker(add));
+      const def = el('button', 'tl-lnone__b') as HTMLButtonElement;
+      def.type = 'button'; def.textContent = 'Restore default lanes';
+      def.addEventListener('click', () => this.restoreDefault());
+      const acts = el('div', 'tl-lnone__acts'); acts.append(add, def);
+      card.append(el('p', 'tl-lnone__t', 'No lanes shown'),
+        el('p', 'tl-lnone__s', 'Add lanes to see history on the timeline.'), acts);
+      none.append(card);
+      th.after(none);
       // the sheet moves without a new layout, so the signpost reads the scroll too
       let raf = 0;
       document.getElementById('tab-zoom')?.addEventListener('scroll', () => {
@@ -204,6 +230,19 @@ export const LayerPanel = {
       });
     }
     this.apply();
+    /* [ AND ] FOLD AND OPEN THE WHOLE BOARD on the Timeline. Free there: the
+       cube's slice stepping (cube3d/engine.ts) only listens on its own view. */
+    document.addEventListener('keydown', e => {
+      if (e.key !== '[' && e.key !== ']') return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if (!this.bar || this.bar.hidden) return;              // not the Timeline
+      e.preventDefault();
+      this.foldAll(e.key === '[');
+    });
+    // "Reset to default" in the globe menu reloads the page; its Undo is here
+    this.offerResetUndo();
 
     // Any change to the model rebuilds the rows and re-eases the workspace.
     Layers.subscribe(() => { this.build(); TL.fold(); TL.paint(); });
@@ -322,6 +361,8 @@ export const LayerPanel = {
       // it. A group showing ANY lane reads as open — ▾, its lanes — and what it
       // still folds away follows as one quiet row below them ("+ Art ·
       // Literature"), which opens the rest.
+      // a group with no lanes left is not on the board (layers.ts lanes())
+      if (!g.kids.length) continue;
       const folded = Layers.foldedKids(g);
       const isFold = folded.length > 0 && folded.length === g.kids.length;
       const gh = el('div', 'tl-lrow tl-lrow--group' + (isFold ? ' tl-lrow--fold' : ''));
@@ -333,9 +374,10 @@ export const LayerPanel = {
       const nm = el('div', 'tl-lname tl-lname--group'); nm.textContent = g.name; nm.dataset.a = 'gdrag';
       if (isFold) gh.title = `${g.name}: ${folded.map(shortName).join(' · ')} — click to open`;
       const ct = el('div', 'tl-lcnt'); ct.textContent = isFold ? String(g.kids.length) : '';
-      // a group row is chevron, name and (folded) count; lanes leave and come
-      // back through "+ More lanes", so the ungroup × is not offered here
-      gh.append(chev, nm, ct);
+      // a group row is name, chevron and (folded) count, then its ⋯ — the
+      // chevron sits after the words (owner, 12. 12. 2026: "lets move chevrons
+      // to the right of text")
+      gh.append(nm, chev, ct, dots('g:' + g.id, g.name));
       host.append(gh);
       this.rows.push({ el: gh, key: 'g:' + g.id, type: 'group', g });
       for (const k of g.kids) if (Layers.visible(k.id)) this.pushLayer(k.id, true);
@@ -359,7 +401,17 @@ export const LayerPanel = {
     more.title = 'Choose which lanes are on the board';
     more.setAttribute('aria-haspopup', 'dialog');
     host.append(more);
+    /* THE PANEL'S OWN ⋯, at the right end of its header strip: what acts on
+       every lane at once. Inside the column (it follows the scroll with the
+       strip), so it is there on a phone too, where the switch docks in the rail. */
+    const hm = el('button', 'tl-lhead', ICON_DOTS) as HTMLButtonElement;
+    hm.type = 'button'; hm.dataset.a = 'menu'; hm.dataset.k = 'all';
+    hm.title = 'All lanes'; hm.setAttribute('aria-label', 'Actions for all lanes');
+    hm.setAttribute('aria-haspopup', 'menu'); hm.setAttribute('aria-expanded', 'false');
+    host.append(hm);
     this.bundle();
+    const empty = Layers.ids().length === 0;
+    if (this._none) this._none.hidden = !empty;
     if (this._lay) this.place(this._lay);
   },
 
@@ -370,7 +422,7 @@ export const LayerPanel = {
      of its own, and every lane reads only its own part (12/500, ink-3,
      indented) — the region is said once. Only the last lane of a group keeps
      the rule under it; the canvas leaves the group line its room (GRP_LINE). */
-  _groups: [] as { g: string; el: HTMLButtonElement; keys: string[] }[],
+  _groups: [] as { g: string; el: HTMLElement; btn: HTMLButtonElement; keys: string[] }[],
   bundle() {
     const rows = this.rows.filter(r => r.type === 'layer' && !r.el.classList.contains('tl-lrow--in'));
     let prev: string | null | undefined;
@@ -394,16 +446,19 @@ export const LayerPanel = {
       if (nm) nm.textContent = p.lane;
       if (p.group !== null && first) {
         const gname = p.group;
-        const b = el('button', 'tl-lgrp') as HTMLButtonElement;
+        // the header is a strip holding two buttons: the fold toggle and its ⋯
+        const w = el('div', 'tl-lgrp');
+        const b = el('button', 'tl-lgrp__b') as HTMLButtonElement;
         b.type = 'button';
-        // AUDIT D19 · ONE ROW PATTERN: chevron · name · count, the same row a
-        // theme group reads ("› Culture 3"), folded or open
-        b.append(el('span', 'tl-lchev tl-lgrp__chev', '›'), el('span', 'tl-lgrp__n', gname), el('span', 'tl-lgrp__c', ''));
+        // AUDIT D19 · ONE ROW PATTERN: name · chevron · count, the same row a
+        // theme group reads ("Culture › 3"), folded or open
+        b.append(el('span', 'tl-lgrp__n', gname), el('span', 'tl-lchev tl-lgrp__chev', '›'), el('span', 'tl-lgrp__c', ''));
         // Enter and Space come with the element; the canvas's folded row is the
         // other half of the same button (timeline.ts foldAt)
         b.addEventListener('click', () => TL.toggleRegion(gname));
-        this.host?.append(b);
-        this._groups.push({ g: gname, el: b, keys: [r.key] });
+        w.append(b, dots('rg:' + gname, gname));
+        this.host?.append(w);
+        this._groups.push({ g: gname, el: w, btn: b, keys: [r.key] });
         r.el.dataset.grp = gname;
       } else {
         delete r.el.dataset.grp;
@@ -429,8 +484,8 @@ export const LayerPanel = {
       const n = G.keys.length;
       // every write below is guarded (shared.ts, setHidden): this runs on every
       // paint, and an unchanged attribute re-set re-styled the document root
-      setAttr(G.el, 'aria-expanded', String(!folded));
-      setAttr(G.el, 'title', folded ? `${G.g}: ${n} lanes — open` : `Fold ${G.g} to one row`);
+      setAttr(G.btn, 'aria-expanded', String(!folded));
+      setAttr(G.btn, 'title', folded ? `${G.g}: ${n} lanes — open` : `Fold ${G.g} to one row`);
       setText(G.el.querySelector('.tl-lgrp__c'), folded ? String(n) : '');
       let y: number | null = null, stuck = false;
       if (head) {
@@ -462,14 +517,16 @@ export const LayerPanel = {
     chev.setAttribute('aria-expanded', String(!shut));
     const nm = el('div', 'tl-lname'); nm.textContent = d.name; nm.dataset.a = 'drag';
     nm.title = d.name + ' — drag to reorder';
-    /* THE CONTROLS ARE A LINE OF THEIR OWN under the name, so the name is never
-       cut to make room for them: a 3-way Less · Normal · More switch and the ×,
-       shown on hover or focus (always on touch) by opacity, nothing reflows.
-       A lane here for now has Keep and × in that place instead. */
-    const ctl = el('div', 'tl-lctl');
-    const x = el('button', 'tl-lx tl-licon') as HTMLButtonElement;
-    x.type = 'button'; x.innerHTML = ICON_X;
+    /* ONE ⋯ PER ROW (owner, 12. 12. 2026: "show the buttons only after clicking
+       on some three dots"). Detail, the moves and Remove live in its menu; the
+       row itself is name, chevron, ⋯. A lane here for now still answers on its
+       row — Keep and × on a line of their own — because that is a question the
+       board is asking, not a setting. */
+    r.append(nm, chev);
     if (Layers.tempOf(id)) {
+      const ctl = el('div', 'tl-lctl');
+      const x = el('button', 'tl-lx tl-licon') as HTMLButtonElement;
+      x.type = 'button'; x.innerHTML = ICON_X;
       r.classList.add('tl-lrow--temp');
       nm.title = d.name + ' — opened for now. Keep it, or × to let it go';
       const keep = el('button', 'tl-ltemp', 'Keep') as HTMLButtonElement;
@@ -477,23 +534,8 @@ export const LayerPanel = {
       x.dataset.a = 'dismiss'; x.title = 'Let it go — the board goes back to what it was';
       x.setAttribute('aria-label', 'Dismiss ' + d.name);
       ctl.append(keep, x);
-    } else {
-      const seg = el('div', 'tl-lseg');
-      seg.setAttribute('role', 'group');
-      seg.setAttribute('aria-label', 'How much of ' + d.name);
-      const cur = Layers.detail(id);
-      SEG_WORDS.forEach((w, i) => {
-        const b = el('button', 'tl-lseg__b', w) as HTMLButtonElement;
-        b.type = 'button'; b.dataset.a = 'det'; b.dataset.d = String(i);
-        b.setAttribute('aria-pressed', String(i === cur));
-        b.title = DETAIL_TEXT[d.kind][i][1];
-        seg.append(b);
-      });
-      x.dataset.a = 'remove'; x.title = 'Remove — Undo, or tick it in + More lanes';
-      x.setAttribute('aria-label', 'Remove ' + d.name);
-      ctl.append(seg, x);
-    }
-    r.append(chev, nm, ctl);
+      r.append(ctl);
+    } else r.append(dots(id, d.name));
     host.append(r);
     this.rows.push({ el: r, key: shut ? 'c:' + id : id, type: 'layer' });
   },
@@ -509,8 +551,24 @@ export const LayerPanel = {
     // below it, empty), and the column grows only if the sheet has no room
     let foot = 0;
     for (const L of lay.lanes) if (!L.dying) foot = Math.max(foot, L.top + L.h);
+    // never under the masthead strip, whatever is (or is not) above it
+    foot = Math.max(foot, AXIS_TOP);
     host.style.height = Math.max(lay.H, foot + MORE_H) + 'px';
     if (this._more) this._more.style.top = foot + 'px';
+    /* "+ MORE LANES" IS NEVER LEFT ABOVE THE WINDOW. Removing lanes shrinks the
+       board but not the scroll offset: the sheet keeps its minimum height, so a
+       reader who had scrolled down and then removed everything was left looking
+       at the empty film BELOW the last row, with the rows and "+ More lanes"
+       scrolled away under the axis — the "I don't see any button" report. When
+       the whole board sits above the window, bring the window back to it. */
+    const st = TL.scrollState();
+    if (st.view && !this._drag && foot + MORE_H < st.top + AXIS_TOP + MORE_H) {
+      const want = Math.max(0, foot + MORE_H + AXIS_TOP - st.view);
+      if (st.top > want + 1) requestAnimationFrame(() => {
+        const s2 = TL.scrollState();
+        if (s2.top > want + 1) TL.scrollBy(want - s2.top);
+      });
+    }
     const byKey = new Map<string, any>();
     for (const L of lay.lanes) byKey.set(L.key, L);
     for (const r of this.rows) {
@@ -717,6 +775,192 @@ export const LayerPanel = {
     });
   },
 
+  // ── the ⋯ menus ───────────────────────────────────────────────────────────
+  /** Open the menu behind a ⋯: the panel's own ('all'), a region's ('rg:…'),
+   *  a theme group's ('g:…') or a lane's (its id). */
+  openRowMenu(btn: HTMLElement) {
+    const k = btn.dataset.k || '';
+    if (menuOpen(btn)) { closeMenu(); return; }
+    closePops();
+    // focus goes back to the same ⋯ after the action — found again by its key,
+    // since most actions rebuild the rows
+    const ret = () => (this.host?.querySelector(`[data-a="menu"][data-k="${CSS.escape(k)}"]`) as HTMLElement | null)
+      || (this.host?.querySelector('[data-a="menu"][data-k="all"]') as HTMLElement | null);
+    openMenu(btn, this.menuItems(k), ret, k === 'all' ? 'All lanes' : btn.getAttribute('aria-label') || 'Lane');
+  },
+  menuItems(k: string): MenuItem[] {
+    if (k === 'all') {
+      const any = Layers.ids().length > 0;
+      const dets = Layers.ids().map(id => Layers.detail(id));
+      const same = dets.length && dets.every(d => d === dets[0]) ? dets[0] : -1;
+      return [
+        { label: 'Collapse all', act: () => this.foldAll(true), kbd: '[', disabled: !any },
+        { label: 'Expand all', act: () => this.foldAll(false), kbd: ']', disabled: !any },
+        { head: 'Detail for all' },
+        ...SEG_WORDS.map((w, i) => ({ label: w, radio: true, checked: same === i, disabled: !any,
+          act: () => Layers.setDetailAll(i as Detail) })),
+        { sep: true },
+        { label: 'Restore default lanes', act: () => this.restoreDefault() },
+        { label: 'Remove all lanes', act: () => this.removeAll(), danger: true, disabled: !any },
+      ];
+    }
+    const only = this._only?.key === k;
+    const onlyItem: MenuItem = only
+      ? { label: 'Show all again', act: () => this.showOnly(k) }
+      : { label: 'Show only this', act: () => this.showOnly(k) };
+    if (k.startsWith('rg:')) {
+      const name = k.slice(3);
+      const folded = TL.regionFolded(name);
+      return [
+        { label: folded ? 'Expand' : 'Collapse', act: () => TL.toggleRegion(name) },
+        onlyItem,
+        { sep: true },
+        { label: `Remove ${name}`, act: () => this.removeIds(this.regionIds(name), name), danger: true },
+      ];
+    }
+    if (k.startsWith('g:')) {
+      const gid = k.slice(2);
+      const g = Layers.root.find(n => n.t === 'G' && n.id === gid) as GNode | undefined;
+      if (!g) return [];
+      const i = Layers.root.indexOf(g);
+      const showsNothing = Layers.foldedKids(g).length === g.kids.length;
+      return [
+        { label: showsNothing ? 'Expand' : 'Collapse', act: () => foldOrOpen(gid) },
+        onlyItem,
+        { label: 'Move up', act: () => Layers.moveTo(gid, true, Layers.root, i - 1), disabled: i <= 0 },
+        { label: 'Move down', act: () => Layers.moveTo(gid, true, Layers.root, i + 2), disabled: i >= Layers.root.length - 1 },
+        { sep: true },
+        { label: `Remove ${g.name}`, act: () => this.removeIds(g.kids.map(x => x.id), g.name), danger: true },
+      ];
+    }
+    const id = k;
+    const d = layerDef(id); if (!d) return [];
+    const w = Layers.walk().find(x => x.n.t === 'L' && x.n.id === id);
+    const cur = Layers.detail(id);
+    return [
+      { head: 'Detail' },
+      ...SEG_WORDS.map((word, i) => ({ label: word, radio: true, checked: i === cur, title: DETAIL_TEXT[d.kind][i][1],
+        act: () => Layers.setDetail(id, i as Detail) })),
+      { sep: true },
+      onlyItem,
+      { label: 'Move up', act: () => this.moveBy(id, -1), disabled: !w || w.i <= 0 },
+      { label: 'Move down', act: () => this.moveBy(id, 1), disabled: !w || w.i >= w.list.length - 1 },
+      { sep: true },
+      { label: 'Remove lane', act: () => this.removeLane(id), danger: true },
+    ];
+  },
+  /** One step up or down its own list — the drag's move, by keyboard. */
+  moveBy(id: string, dir: -1 | 1) {
+    const w = Layers.walk().find(x => x.n.t === 'L' && x.n.id === id); if (!w) return;
+    Layers.moveTo(id, false, w.list, dir < 0 ? w.i - 1 : w.i + 2);
+    this.locate(id);
+  },
+  /** The lanes of a region block, read off the rows (bundle()). */
+  regionIds(name: string): string[] {
+    const G = this._groups.find(x => x.g === name);
+    return G ? G.keys.map(k => k.replace(/^c:/, '')) : [];
+  },
+  /** Take several lanes off at once, with one Undo that puts back exactly the
+   *  board that was there. */
+  removeIds(ids: string[], what: string) {
+    if (!ids.length) return;
+    const snap = Layers.snapshotAll();
+    for (const id of ids) if (Layers.visible(id)) TL.closeLayer(id);
+    for (const id of ids) Layers.temp.delete(id);
+    for (const w of Layers.walk().reverse()) if (w.n.t === 'L' && ids.includes(w.n.id)) (w.list as any[]).splice(w.i, 1);
+    Layers.emit();
+    toast('Removed ' + what, () => { for (const id of ids) TL.dying.delete(id); Layers.restoreAll(snap); });
+  },
+  removeAll() {
+    const ids = Layers.ids(); if (!ids.length) return;
+    const snap = Layers.snapshotAll();
+    for (const id of ids) if (Layers.visible(id)) TL.closeLayer(id);
+    Layers.removeAll();
+    this._only = null;
+    toast('Removed all lanes', () => { for (const id of ids) TL.dying.delete(id); Layers.restoreAll(snap); });
+  },
+  restoreDefault() {
+    const snap = Layers.snapshotAll(), rf = this.regionFolds();
+    this._only = null;
+    closePops();
+    TL.setRegionFolds([]);
+    Layers.restoreDefault();
+    toast('Default lanes back', () => { TL.setRegionFolds(rf); Layers.restoreAll(snap); });
+  },
+  regionFolds(): string[] { return this._groups.map(G => G.g).filter(g => TL.regionFolded(g)); },
+  /** Collapse all ([) or Expand all (]): every region, theme group and lone lane. */
+  foldAll(fold: boolean) {
+    this._only = null;
+    const solo = (id: string) => { const d = layerDef(id); return !!d && laneParts(d.name).group === null; };
+    Layers.foldAll(fold, solo);
+    TL.setRegionFolds(fold ? this._groups.map(G => G.g) : []);
+  },
+  /** SHOW ONLY THIS: every other region, theme and lone lane folds to its row,
+   *  this one opens and comes to the top. The same item again ("Show all
+   *  again") puts every fold back as it was before the first one. */
+  showOnly(k: string) {
+    if (this._only?.key === k) {
+      const o = this._only; this._only = null;
+      TL.setRegionFolds(o.rf);
+      Layers.applyFoldState(o.fs);
+      return;
+    }
+    if (!this._only) this._only = { key: k, rf: this.regionFolds(), fs: Layers.foldState() };
+    else this._only.key = k;
+    // what k stands in: a region, a theme group, or a lane (in a region, a theme, or alone)
+    let region: string | null = null, gid: string | null = null, lane: string | null = null;
+    if (k.startsWith('rg:')) region = k.slice(3);
+    else if (k.startsWith('g:')) gid = k.slice(2);
+    else {
+      lane = k;
+      const g = Layers.groupOf(k);
+      if (g) gid = g.id;
+      else { const d = layerDef(k); region = d ? laneParts(d.name).group : null; }
+    }
+    for (const nd of Layers.root) {
+      if (nd.t === 'G') {
+        nd.collapsed = nd.id !== gid;
+        for (const kid of nd.kids) { delete kid.show; if (kid.id === lane) delete kid.shut; }
+        continue;
+      }
+      const d = layerDef(nd.id);
+      const solo = !!d && laneParts(d.name).group === null;
+      if (nd.id === lane) delete nd.shut;
+      else if (solo) nd.shut = true;
+    }
+    Layers.temp.clear();
+    Layers.emit();
+    TL.setRegionFolds(this._groups.map(G => G.g).filter(g => g !== region));
+    // once the folds have closed, the shown block's head goes to the top
+    const head = region ? 'rg:' + region : gid ? 'g:' + gid : lane!;
+    setTimeout(() => {
+      const lay = this._lay, sc = TL.scroller(), cv = document.getElementById('zoomCanvas');
+      if (!lay || !sc || !cv) return;
+      const L = lay.lanes.find((x: any) => x.key === head) || lay.lanes.find((x: any) => x.key === lane);
+      if (!L) return;
+      const port = sc.getBoundingClientRect();
+      TL.scrollBy(cv.getBoundingClientRect().top + L.top - (port.top + AXIS_TOP));
+    }, FOLD_MS + 120);
+  },
+  /** After "Reset to default" (resetEverything) the page reloads; the toast
+   *  with its Undo is shown here, on the fresh page. */
+  offerResetUndo() {
+    let raw: string | null = null;
+    try { raw = sessionStorage.getItem(RESET_UNDO); sessionStorage.removeItem(RESET_UNDO); } catch { /* private mode */ }
+    if (!raw) return;
+    let snap: { local: Record<string, string | null>; session: Record<string, string | null>; url: string } | null = null;
+    try { snap = JSON.parse(raw); } catch { return; }
+    if (!snap) return;
+    const s = snap;
+    setTimeout(() => toast('Back to the default view', () => {
+      try {
+        for (const [k, v] of Object.entries(s.local)) { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); }
+        for (const [k, v] of Object.entries(s.session)) { if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); }
+      } catch { /* private mode */ }
+      location.replace(s.url);
+    }), 400);
+  },
+
   // ── the five operations ───────────────────────────────────────────────────
   onClick(e: Event) {
     if (performance.now() - this._dragEnd < 250) return;     // the lift that ended a drag
@@ -724,11 +968,11 @@ export const LayerPanel = {
     const row = (e.target as HTMLElement).closest('.tl-lrow') as HTMLElement | null;
     const lid = row?.dataset.lid, gid = row?.dataset.gid;
     // THE WHOLE FOLDED ROW OPENS IT — everywhere but its ungroup ×.
-    if (gid && row!.classList.contains('tl-lrow--fold') && t?.dataset.a !== 'ungroup') {
+    if (gid && row!.classList.contains('tl-lrow--fold') && t?.dataset.a !== 'ungroup' && t?.dataset.a !== 'menu') {
       openGroup(gid); return;
     }
     // …and so does a folded lane's, everywhere but its own controls
-    if (lid && row!.classList.contains('tl-lrow--shut') && !['remove', 'det', 'dismiss', 'keep'].includes(t?.dataset.a || '')) {
+    if (lid && row!.classList.contains('tl-lrow--shut') && !['remove', 'det', 'dismiss', 'keep', 'menu'].includes(t?.dataset.a || '')) {
       Layers.setShut(lid, false); return;
     }
     if (!t) return;
@@ -755,6 +999,7 @@ export const LayerPanel = {
       case 'remove': if (lid) this.removeLane(lid); break;
       case 'det': if (lid) Layers.setDetail(lid, Number(t.dataset.d) as Detail); break;
       case 'more': openPicker(t); break;
+      case 'menu': this.openRowMenu(t); break;
       // AUDIT N12: on touch a tap on a lane's name chooses it, and only the
       // chosen lane shows its controls (app.css §6); a second tap lets go
       case 'drag': if (lid && row && typeof matchMedia !== 'undefined' && matchMedia('(hover: none)').matches) {
@@ -843,12 +1088,44 @@ export const LayerPanel = {
   },
 };
 
+/* ── RESET TO DEFAULT (the globe menu) ───────────────────────────────────────
+   The app's own remembered UI, and nothing of the reader's: the lanes and their
+   folds, the column switch, the regions filter, the map layers, the time rail's
+   window and the card's place. Appearance (tl-theme), the tips and notes already
+   seen, recent searches and the Wikipedia cache stay. The view, year and span
+   live in the URL, so the page goes to the bare address: Timeline, default
+   framing. */
+const RESET_LOCAL = ['tl.layers.v1', 'tl.regionFold.v1', 'tl-layers-open', 'tl-regions-off', 'tl-map-layers', 'tl.own.v1'];
+const RESET_SESSION = ['tl-rail-window', 'tl.card.pos.v1'];
+const RESET_UNDO = 'tl-reset-undo';
+export function resetEverything() {
+  try {
+    const local: Record<string, string | null> = {}, session: Record<string, string | null> = {};
+    for (const k of RESET_LOCAL) { local[k] = localStorage.getItem(k); localStorage.removeItem(k); }
+    for (const k of RESET_SESSION) { session[k] = sessionStorage.getItem(k); sessionStorage.removeItem(k); }
+    sessionStorage.setItem(RESET_UNDO, JSON.stringify({ local, session, url: location.href }));
+  } catch { /* private mode: nothing was stored, so the reload is the reset */ }
+  location.replace(location.pathname);
+}
+
+/** A row's ⋯: the one control a lane or group row shows. */
+function dots(k: string, name: string): HTMLButtonElement {
+  const b = el('button', 'tl-ldots', ICON_DOTS) as HTMLButtonElement;
+  b.type = 'button'; b.dataset.a = 'menu'; b.dataset.k = k;
+  b.title = 'More for ' + name;
+  b.setAttribute('aria-label', 'Actions for ' + name);
+  b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false');
+  return b;
+}
+
 /** The switch's three words: short enough to sit on a 148px phone column. */
 const SEG_WORDS: readonly string[] = ['Less', 'Normal', 'More'];
 /** The "+ More lanes" row's height under the last lane. */
 const MORE_H = 36;
 const svgI = (d: string) => `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">${d}</svg>`;
 const ICON_X = svgI('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>');
+const ICON_DOTS = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="currentColor">'
+  + '<circle cx="3.5" cy="8" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="12.5" cy="8" r="1.25"/></svg>';
 
 // ── opening and folding a group ─────────────────────────────────────────────
 /** The selection does not outlive the only lane that was drawing it — the
@@ -908,6 +1185,7 @@ function pop() {
 }
 export function closePops() {
   if (_pop) _pop.style.display = 'none';
+  closeMenu(false);
   document.querySelectorAll('.tl-ldetail.is-open').forEach(n => n.classList.remove('is-open'));
 }
 function place(anchor: HTMLElement) {

@@ -31,7 +31,7 @@ import { buildRelIndex } from '@/render/relations';
 import { FLOW_GLYPH, SelCard, type SelSource } from '@/render/selcard';
 import { WorldMap, MAP_STEPS, MAP_H0, deepParts, fmtMapYear } from '@/render/map';
 import { TL } from '@/render/timeline';
-import { LayerPanel } from '@/render/layerpanel';
+import { LayerPanel, resetEverything } from '@/render/layerpanel';
 import { VT } from '@/render/vertical';
 import { Flow, initFlow } from '@/render/flow';
 import { regionOfPolity, regionOn, setRegion } from '@/render/regions';
@@ -4116,6 +4116,10 @@ export default function Lab() {
               <span className="tl-menu__go" aria-hidden="true">{I.next}</span>)}
             <div className="tl-menu__sep" role="separator" />
             {row(I.reset, 'Reset view', () => { closeMenu(true); resetView(); }, kbd('R'), !canReset)}
+            {/* the whole app back to a first visit's: default lanes, every region,
+                default map layers, the Timeline at its home framing. Appearance,
+                tips and recent searches stay (layerpanel.ts resetEverything). */}
+            {row(I.reset, 'Reset to default', () => { closeMenu(false); resetEverything(); })}
             {row(I.keys, 'Keyboard shortcuts', () => setMenuPage('keys'),
               <span className="tl-menu__go" aria-hidden="true">{I.next}</span>)}
             {debug && (
