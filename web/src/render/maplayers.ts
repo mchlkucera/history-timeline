@@ -355,6 +355,8 @@ function colonyAlpha(v: number, maxA: number, lo = 0.12, hi = 0.55, rings = 6, r
  *  strongest three show at that spot. A muddy five-hue blend tells nothing; three
  *  colonies with clear rings still do, and the key lists the rest. */
 const COLONY_DEPTH = 3;
+/** fields a colony render considers at most (keeps one sharp render near SHARP_BUDGET_MS) */
+const COLONY_MAX = 18;
 /** the colony grid, in cells across the world: fine enough for the rings, cheap
  *  enough to rebuild on every year step of a playback (~100k cells) */
 const COLONY_NX = 540;
@@ -389,7 +391,8 @@ function colonyRender(slot: string, fields: Field[], nx: number, ny: number, x0:
   }
   acc.fill(0); n.fill(0);
   // by strength, not size: a fresh local colony keeps its place over a world-wide old one
-  const order = [...fields].sort((p, q) => q.a - p.a);
+  // the strongest COLONY_MAX only: below them three colonies already fill every cell
+  const order = [...fields].sort((p, q) => q.a - p.a).slice(0, COLONY_MAX);
   for (const f of order) {
     // the core's alpha follows the field's strength, which fieldsAt already thins for a
     // broad reach and old age: a world-wide old spread is a faint ground tint, a fresh
@@ -482,7 +485,7 @@ function sharpGrid(slot: string, w: number, h: number) {
 }
 function sharpTimed<T>(slot: string, fn: () => T): T {
   const t0 = performance.now(), out = fn(), ms = performance.now() - t0;
-  _sharpCells[slot] = clamp(_sharpCells[slot] * clamp(SHARP_BUDGET_MS / Math.max(ms, 0.5), 0.5, 1.5), 60000, 250000);
+  _sharpCells[slot] = clamp(_sharpCells[slot] * clamp(SHARP_BUDGET_MS / Math.max(ms, 0.5), 0.5, 1.5), 30000, 250000);
   (globalThis as any).__sharpMs = { ...((globalThis as any).__sharpMs || {}), [slot]: +ms.toFixed(1), [slot + 'Cells']: Math.round(_sharpCells[slot]) };
   return out;
 }
