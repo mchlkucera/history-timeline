@@ -24,7 +24,9 @@
    OUTPUT  public/data/paleo/motion.json
      { ages: [0, 5, …, 1000],
        q:     [[w,x,y,z × ages] per plate],   quaternions × 1e4, 0,0,0,0 where absent
-       feats: [[plate, nRuns, k0, k1, …(runs of age indices present), lon10, lat10, …], …] }
+       feats: [[plate, ow, ox, oy, oz, nRuns, k0, k1, …(runs of age indices present), lon10, lat10, …], …] }
+   A feature's rotation at an age is its plate's, times its own fixed offset
+   (identity for nearly all; see 3b).
    The base ring is in tenths of a degree, in the frame of the YOUNGEST age the
    feature exists at (for nearly all of them: today).
 
@@ -221,8 +223,36 @@ for (const f of master) {
   });
   if (pi < 0) { plates.push(new Map()); pi = plates.length - 1; }
   for (const [k, a] of q) if (!plates[pi].has(k)) plates[pi].set(k, a);
-  feats.push([pi, runs.length / 2, ...runs, ...flat]);
+  feats.push({ pi, runs, flat, f, ks, off: [1, 0, 0, 0] });
 }
+
+/* ---- 3b. A SHAPE THE SERVICE REDRAWS AT EVERY AGE rides with its land --
+   Some coastlines come back with a different outline at each age (Europe's
+   does: the service cuts it where plates meet), so they match at one age
+   only. Left alone, each would sit still for its step and jump at the next.
+   Instead each one is carried by the plate of the nearest long-lived
+   feature at its own age: R(k) = R_host(k) · R_host(kb)ᵀ, stored as the host's
+   plate plus a fixed offset quaternion. */
+const apply = (R, v) => [dot(R[0], v), dot(R[1], v), dot(R[2], v)];
+const anchors = feats.filter(e => e.ks.length >= 6);
+let hosted = 0;
+for (const e of feats) {
+  if (e.ks.length >= 6) continue;
+  const kb = e.ks[0];
+  const c = norm(e.f.base.v.reduce((a, v) => [a[0] + v[0], a[1] + v[1], a[2] + v[2]], [0, 0, 0]));
+  let best = null, bd = Infinity;
+  for (const h of anchors) {
+    const R = h.f.rot.get(kb); if (!R) continue;
+    const vs = h.f.base.v, step = Math.max(1, Math.floor(vs.length / 60));
+    for (let i = 0; i < vs.length; i += step) { const d = chord(apply(R, vs[i]), c); if (d < bd) { bd = d; best = h; } }
+  }
+  if (!best || bd > 0.35) continue;                // ~20°: nothing close enough to ride with
+  const Rh = best.f.rot.get(kb);
+  e.pi = best.pi; e.off = quatOf([0, 1, 2].map(i => [0, 1, 2].map(j => Rh[j][i])));   // R_host(kb)ᵀ
+  hosted++;
+}
+console.log(`${hosted} short-lived outlines ride with a host plate`);
+const featOut = feats.map(e => [e.pi, ...e.off.map(x => Math.round(x * 1e4)), e.runs.length / 2, ...e.runs, ...e.flat]);
 
 /* ---- 4. one continuous sign per plate, so a slerp never takes the long way */
 const qOut = plates.map(P => {
@@ -237,7 +267,7 @@ const qOut = plates.map(P => {
   return row;
 });
 
-const body = JSON.stringify({ ages: AGES, model: MODEL, q: qOut, feats });
+const body = JSON.stringify({ ages: AGES, model: MODEL, q: qOut, feats: featOut });
 await writeFile(join(OUT, 'motion.json'), body);
-const verts = feats.reduce((s, f) => s + (f.length - 2 - 2 * f[1]) / 2, 0);
+const verts = feats.reduce((s, e) => s + e.flat.length / 2, 0);
 console.log(`motion.json: ${feats.length} features (${verts} vertices) on ${plates.length} plates over ${AGES.length} ages — ${(body.length / 1024).toFixed(0)} KB`);

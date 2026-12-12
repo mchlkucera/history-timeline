@@ -41,13 +41,19 @@ export function loadMotion(done: () => void): Promise<void> {
     .then((d: { ages: number[]; q: number[][]; feats: number[][] }) => {
       const D = Math.PI / 180;
       const feats: Feat[] = d.feats.map(f => {
-        // [plate, nRuns, k0, k1, …, lon10, lat10, …]
-        const at = new Uint8Array(d.ages.length), o = 2 + 2 * f[1];
-        for (let r = 0; r < f[1]; r++) for (let k = f[2 + 2 * r]; k <= f[3 + 2 * r]; k++) at[k] = 1;
+        // [plate, ow, ox, oy, oz, nRuns, k0, k1, …, lon10, lat10, …]. The
+        // fixed offset is folded into the base vectors here, once.
+        const nr = f[5], at = new Uint8Array(d.ages.length), o = 6 + 2 * nr;
+        for (let r = 0; r < nr; r++) for (let k = f[6 + 2 * r]; k <= f[7 + 2 * r]; k++) at[k] = 1;
+        const ow = f[1] / 1e4, ox = f[2] / 1e4, oy = f[3] / 1e4, oz = f[4] / 1e4;
+        const O = [1 - 2 * (oy * oy + oz * oz), 2 * (ox * oy - ow * oz), 2 * (ox * oz + ow * oy),
+          2 * (ox * oy + ow * oz), 1 - 2 * (ox * ox + oz * oz), 2 * (oy * oz - ow * ox),
+          2 * (ox * oz - ow * oy), 2 * (oy * oz + ow * ox), 1 - 2 * (ox * ox + oy * oy)];
         const n = (f.length - o) / 2, v = new Float32Array(n * 3);
         for (let i = 0; i < n; i++) {
           const lon = f[o + 2 * i] / 10 * D, lat = f[o + 1 + 2 * i] / 10 * D, c = Math.cos(lat);
-          v[3 * i] = c * Math.cos(lon); v[3 * i + 1] = c * Math.sin(lon); v[3 * i + 2] = Math.sin(lat);
+          const x = c * Math.cos(lon), y = c * Math.sin(lon), z = Math.sin(lat);
+          v[3 * i] = O[0] * x + O[1] * y + O[2] * z; v[3 * i + 1] = O[3] * x + O[4] * y + O[5] * z; v[3 * i + 2] = O[6] * x + O[7] * y + O[8] * z;
         }
         return { plate: f[0], at, v };
       });
@@ -101,7 +107,8 @@ export function motionAt(ma: number): MotionFrame | null {
     if (!inA && !inB) continue;
     if (!inB && f >= 0.999) continue;
     if (!inA && f <= 0.001) continue;
-    const m = plateMatrix(M.q[ft.plate], k, f, inA, inB);
+    const q = M.q[ft.plate], hasA = q[4 * k] !== 0 || q[4 * k + 1] !== 0, hasB = k + 1 < A.length && (q[4 * k + 4] !== 0 || q[4 * k + 5] !== 0);
+    const m = plateMatrix(q, k, f, hasA || !hasB, hasB);
     const v = ft.v, n = v.length / 3, out = new Float32Array(n * 2);
     for (let i = 0; i < n; i++) {
       const x = v[3 * i], y = v[3 * i + 1], z = v[3 * i + 2];
