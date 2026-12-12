@@ -144,7 +144,7 @@ interface Dim { cw: number; ch: number; s0: number }
 const LAYERS: { id: LayerId; label: string; title: string; sw: string }[] = [
   { id: 'borders', label: 'States', sw: 'var(--tl-cat-power)', title: 'States — empires, kingdoms and the lands of peoples, from the atlas' },
   { id: 'pop', label: 'Habitation', sw: 'var(--tl-cat-society)', title: 'Habitation — where people lived, as a modelled density wash' },
-  { id: 'horizon', label: 'Horizon', sw: 'var(--tl-cat-reach)', title: 'Horizon — how far news from one city had got: click a city to stand there' },
+  { id: 'horizon', label: 'News reach', sw: 'var(--tl-cat-reach)', title: 'News reach — how far news from a city had travelled by this date' },
   { id: 'people', label: 'People', sw: 'var(--tl-ink-2)', title: 'People — who was alive in this year, where they lived and worked' },
   { id: 'ideas', label: 'Ideas', sw: 'var(--tl-cat-belief)', title: 'Ideas — movements in belief, thought and the arts under way in this year' },
   { id: 'tech', label: 'Tech & trade', sw: 'var(--tl-cat-sci)', title: 'Tech & trade — how far key technologies and trade had spread by this year' },
@@ -322,11 +322,11 @@ export const MapLayers = {
     if (this.host === host && this._bar) return;
     this.host = host;
     this.load();
-    const box = host.cv.parentElement;
-    if (box && !this._bar) {
-      // ONE ROW WITH THE REGIONS: the shared bar (regionbar.ts), the layers after its divider
-      this._bar = mountRegionBar(box, {
-        regions: MAP_REGIONS, label: 'What the map shows', title: 'Map',
+    const bar = document.getElementById('topFilter');
+    if (bar && !this._bar) {
+      // THE TOP BAR'S TWO DROPDOWNS: Regions ⌄ and Layers ⌄ (regionbar.ts, Lab.tsx #topFilter)
+      this._bar = mountRegionBar(bar, {
+        views: ['map'], regions: MAP_REGIONS, label: 'What the map shows', title: 'Map',
         extra: LAYERS.map(L => ({
           key: L.id, label: L.label, title: L.title, pic: PIC[L.id],
           pressed: () => this.on[L.id], toggle: () => this.set(L.id, !this.on[L.id]),
@@ -344,8 +344,7 @@ export const MapLayers = {
   syncDeep() {
     if (this._bar && this.host) {
       const deep = this.host.deep();
-      if (deep) this._bar.fold(false);
-      this._bar.el.style.display = deep ? 'none' : '';
+      this._bar.setOff(deep);
     }
   },
 

@@ -40,7 +40,6 @@ import {
 } from './layers';
 import { beliefLifeEnd } from './subject';
 import { regionOn, subscribeRegions } from './regions';
-import { mountRegionBar } from './regionbar';
 /** A region group's name in the gutter (layers.ts REGION_NAME) → its filter key. */
 const REGION_KEY_OF: Record<string, string> = Object.fromEntries(
   Object.entries(REGION_NAME).filter(([k]) => k !== 'CO').map(([k, n]) => [n, k]));
@@ -4741,11 +4740,6 @@ export const TL = {
       TimeStore.subscribe(() => this.schedule());
       // the shared region filter: an off region's lanes close, an on one's open
       subscribeRegions(() => { this.fold(); this.paint(); });
-      // its folded button sits in the stage's row under the menu (Lab.tsx #zoomUnder)
-      const ur = document.getElementById('zoomUnder');
-      if (ur && !ur.querySelector('.tl-filter')) {
-        mountRegionBar(ur, { regions: ['EU', 'ME', 'AS', 'AM'], label: 'Regions shown on the Timeline', title: 'Regions' });
-      }
       SelStore.subscribe(() => {
         // A CLOSED CARD TAKES THE CURSOR WITH IT (audit D2): the line came back
         // from a pointer that had not moved; the next move draws it again

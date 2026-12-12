@@ -370,7 +370,7 @@ export function Ribbons(cfg: RibbonCfg) {
     /* VERTICAL ZOOM AND PAN. The stack is laid out vz times the plate's height, vz rising
        with the horizontal zoom but damped (vzFor), and `vc` is the layout fraction at the
        plate's middle. OY is where the layout's 0 landed on the last paint, after the clamp. */
-    vc: 0.5, OY: 26, _PH: 1, _LH: 1, _Wp: 1, homeSpan: cfg.d1 - cfg.d0,
+    vc: 0.5, OY: 8, _PH: 1, _LH: 1, _Wp: 1, homeSpan: cfg.d1 - cfg.d0,
     /** The region bar's bottom edge in canvas px (0: no bar); the plate starts under it. */
     barB: 0,
     _raf: 0,
@@ -426,10 +426,10 @@ export function Ribbons(cfg: RibbonCfg) {
     // padded card that supplied the rest; full-bleed, 10px put centred axis labels and
     // edge-most ribbon names half off the plate. Paint, hit-test, wheel and drag all read
     // it from here so they cannot drift apart again.
-    PAD: 22,
+    PAD: 0,
     /** The plate's top inset, kept beside PAD for the same reason: rectOf() and at() read
      *  what the last paint used. A phone gets less of both (render()). */
-    TOP: 26,
+    TOP: 8,
     /** A hovered tree chip whose ribbon was off the window panned it into view: the
      *  window to go back to when the pointer leaves, and the hover-intent timer. */
     peekFrom: null as [number, number] | null, peekT: 0 as any, _anim: 0,
@@ -546,8 +546,11 @@ export function Ribbons(cfg: RibbonCfg) {
       ctx.fillStyle = T.panel; ctx.fillRect(0, 0, cw, H);
       // A PHONE'S PLATE IS THE SCREEN: no side inset (the ribbons run edge to edge), a thin
       // top, a short axis, and a bottom that stops above the card sheet and its tree.
+      // EDGE TO EDGE AT EVERY WIDTH (owner, Dec 2026: "still unused pixels on the left"):
+      // no side inset, and no band at the top now the row under the menu is gone; the
+      // names and the axis labels overlay the ribbons where they must.
       const phone = innerWidth < 760;
-      this.PAD = phone ? 0 : 22; this.TOP = (phone ? 8 : 26) + this.barB;
+      this.PAD = 0; this.TOP = 8 + this.barB;
       const G = this.PAD, Wp = cw - G * 2, PT = this.TOP;
       let BOT = H - 30;
       let vis = this.visList();
@@ -1764,21 +1767,13 @@ export function initFlow() {
   Flow.items = POLITIES;
   Flow.off = offFromStore();
   Flow.init();
-  const box = Flow.cv && Flow.cv.parentElement;
-  if (box && !box.querySelector('.tl-filter')) {
-    // the folded filter, after the States · Beliefs · Ideologies segment in the row under the menu
-    const bar = mountRegionBar(box, {
-      regions: FLOW_REGIONS, label: 'Regions shown in Flow', title: 'Regions',
+  const bar = document.getElementById('topFilter');
+  if (bar && !bar.querySelector('.tl-tf__set[data-for="flow"]')) {
+    // Regions ⌄ in the top bar, before the States · Beliefs · Ideologies dropdown (Lab.tsx)
+    mountRegionBar(bar, {
+      views: ['flow'], regions: FLOW_REGIONS, label: 'Regions shown in Flow', title: 'Regions',
       dot: k => `hsl(${Flow.hues[k] ?? 280} 45% 52%)`,
-    }).row;
-    // the plate starts under the row, so no ribbon or name hides behind it
-    const measure = () => {
-      const b = bar.offsetHeight ? bar.offsetTop + bar.offsetHeight : 0;
-      if (b !== Flow.barB) { Flow.barB = b; if (Flow.cv.clientWidth) Flow.render(); }
-    };
-    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(measure).observe(bar);
-    addEventListener('resize', measure);
-    measure();
+    });
   }
   subscribeRegions(() => Flow.setOff(offFromStore()));
   /* #flowRome AND #flowSplit ARE GONE, HANDLERS AND MARKUP TOGETHER.
