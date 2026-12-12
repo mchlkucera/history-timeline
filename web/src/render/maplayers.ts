@@ -566,7 +566,7 @@ function clipLand(ctx: CanvasRenderingContext2D, land: Path2D | null, tx: number
  *  The line's width is held in screen pixels by dividing the distance to the level by
  *  the local gradient, so a steep valley side and a gentle plain draw the same hairline
  *  (a fixed band in value broke into dots on the steep sides and smeared on the flat). */
-const HAB_LO = Math.log10(0.2), HAB_HI = Math.log10(1000);
+const HAB_LO = Math.log10(0.03), HAB_HI = Math.log10(1000);   // 0.03, not 0.2: the sparse world before the cities (5000 BCE) must still show (12. 12. 2026)
 const habV = (d: number) => d > 0 ? Math.max(-0.3, (Math.log10(d) - HAB_LO) / (HAB_HI - HAB_LO)) : -0.3;
 /** the core alpha and edge of Habitation's colony (value 0 = 0.2/km², 1 = 1,000/km²) */
 const HAB_MAXA = 0.8, HAB_EDGE: [number, number] = [0.16, 0.95];
