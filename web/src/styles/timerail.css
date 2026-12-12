@@ -13,17 +13,17 @@
      on every view, so the readout does not move when the chip is not there */
   --tl-rail-lead: 0px;
   --tl-rail-readout: 188px;
-  grid-template-columns: var(--tl-rail-lead) var(--tl-rail-readout) minmax(0, 1fr);
+  grid-template-columns: var(--tl-rail-lead) auto var(--tl-rail-readout) auto minmax(0, 1fr);
 }
 #timerail > .tl-timerail__tools,
 #timerail > .tl-timerail__read { display: none !important; }
-#timerail > .tl-scale { grid-column: 3; grid-row: 1; }
+#timerail > .tl-scale { grid-column: 5; grid-row: 1; }
 
 /* THE READOUT: one cell, one type size, left-aligned at the same x everywhere.
    A year ("1064") and a window ("29 BCE – 2157") are both measurements, so
    they take the same 18px mono; the quiet subline is the span or the snapshot. */
 #timerail > .tl-timerail__year {
-  grid-column: 2;
+  grid-column: 3;
   grid-row: 1;
   width: var(--tl-rail-readout);
   max-width: none;
@@ -68,3 +68,173 @@
 }
 #timerail .tl-scale__tick[data-minor] { height: 6px; background: var(--tl-tick); }
 #timerail .tl-scale__marks .tl-scale__label { transform: translateX(-50%); }
+
+/* ── STEPS AND PLAY, either side of the year (Lab.tsx railRungs) ─────────────
+   Back on the left, forward and Play on the right, the way the scale runs.
+   Quiet text buttons: the year stays the loudest thing in the cell. */
+#timerail > .tl-railsteps {
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 0 var(--tl-space-2);
+}
+#timerail > .tl-railsteps[data-side="back"] { grid-column: 2; padding-left: var(--tl-space-4); }
+#timerail > .tl-railsteps[data-side="fwd"] {
+  grid-column: 4;
+  padding-right: var(--tl-space-4);
+  border-right: var(--tl-border) solid var(--tl-rule-soft);
+}
+#timerail > .tl-timerail__year { border-right: 0; position: relative; }
+.tl-railstep {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  height: var(--tl-tap);
+  min-width: var(--tl-tap);
+  padding: 0 5px;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--tl-radius-sm);
+  background: transparent;
+  color: var(--tl-ink-2);
+  font: var(--tl-w-medium) var(--tl-text-2xs)/1 var(--tl-font-ui);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--tl-dur-fast) var(--tl-ease), color var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-railstep:hover { background: var(--tl-hover); color: var(--tl-ink); }
+.tl-railstep:active { background: var(--tl-selected); }
+.tl-railstep svg { width: 11px; height: 11px; flex: none; }
+.tl-railplay { display: inline-grid; margin-left: var(--tl-space-2); }
+.tl-railplay > .tl-play[hidden] { display: none; }
+/* views without a clock keep the slot, so the scale is the same width everywhere */
+.tl-railplay:not(:has(> .tl-play:not([hidden]))) { visibility: hidden; }
+.tl-railplay > .tl-play { grid-area: 1 / 1; }
+.tl-railplay > .tl-play[aria-pressed="true"] { color: var(--tl-accent); }
+#timerail[data-mode="legend"] > .tl-railsteps { visibility: hidden; }
+
+/* ── THE YEAR TAKES A TYPED YEAR on the one-year views ──────────────────────── */
+#timerail > .tl-timerail__year[data-edit] { cursor: text; border-radius: var(--tl-radius-control); outline: none; }
+#timerail > .tl-timerail__year[data-edit=""]:hover { background: var(--tl-hover); }
+#timerail > .tl-timerail__year[data-edit]:focus-visible { box-shadow: inset 0 0 0 1.5px var(--tl-focus-ring); }
+.tl-year__edit { display: none; }
+#timerail > .tl-timerail__year[data-edit=""]:is(:hover, :focus-visible) [data-on="true"] .tl-year__era { display: none; }
+#timerail > .tl-timerail__year[data-edit=""]:is(:hover, :focus-visible) .tl-year__edit {
+  display: block;
+  font: var(--tl-w-medium) var(--tl-text-meta)/1.2 var(--tl-font-ui);
+  color: var(--tl-ink);
+  white-space: nowrap;
+}
+.tl-yearedit {
+  position: absolute;
+  inset: 6px var(--tl-space-2);
+  display: flex;
+  align-items: center;
+}
+.tl-yearedit__in {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  padding: 0 var(--tl-space-4);
+  border: 1.5px solid var(--tl-accent);
+  border-radius: var(--tl-radius-control);
+  background: var(--tl-surface);
+  color: var(--tl-ink);
+  font: var(--tl-w-medium) var(--tl-text-base)/1 var(--tl-font-ui);
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+.tl-yearedit__in::placeholder { color: var(--tl-ink-3); }
+.tl-yearedit[data-bad="a"] { animation: tl-yearshake-a 320ms var(--tl-ease); }
+.tl-yearedit[data-bad="b"] { animation: tl-yearshake-b 320ms var(--tl-ease); }
+@keyframes tl-yearshake-a { 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
+@keyframes tl-yearshake-b { 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
+.tl-yearedit__hint {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 10px);
+  padding: var(--tl-space-3) var(--tl-space-4);
+  border: var(--tl-border) solid var(--tl-rule);
+  border-radius: var(--tl-radius-control);
+  background: var(--tl-surface);
+  box-shadow: var(--tl-shadow-pop);
+  color: var(--tl-ink);
+  font: var(--tl-text-meta)/1.3 var(--tl-font-ui);
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tl-yearedit[data-bad] { animation: none; }
+}
+
+/* ── THE BAR READS AS DRAGGABLE (oldmapsonline's needle, in our accent) ────────
+   On a one-year view the needle wears a ring on the rule with a small ◀ ▶ each
+   side; on a window view the band has grip marks at both walls. The whole
+   scale is the handle, so the cursor is a hand on it. */
+#timerail:is([data-mode="live"], [data-mode="span"]) > .tl-scale { cursor: grab; }
+#timerail:is([data-mode="live"], [data-mode="span"]) > .tl-scale[data-grabbing] { cursor: grabbing; }
+.tl-index__knob { display: none; }
+#timerail[data-mode="live"] .tl-index__knob {
+  --knob: 14px;
+  display: block;
+  position: absolute;
+  left: 50%;
+  bottom: var(--tl-scale-base, 16px);
+  width: var(--knob);
+  height: var(--knob);
+  transform: translate(-50%, 50%);
+  border: 3px solid var(--tl-accent);
+  border-radius: 50%;
+  background: var(--tl-surface);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+#timerail[data-mode="live"] .tl-index__knob::before,
+#timerail[data-mode="live"] .tl-index__knob::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 5px;
+  height: 8px;
+  margin-top: -4px;
+  background: var(--tl-accent);
+}
+#timerail[data-mode="live"] .tl-index__knob::before { right: calc(100% + 3px); clip-path: polygon(100% 0, 0 50%, 100% 100%); }
+#timerail[data-mode="live"] .tl-index__knob::after { left: calc(100% + 3px); clip-path: polygon(0 0, 100% 50%, 0 100%); }
+#timerail[data-mode="live"] > .tl-scale[data-grabbing] .tl-index__knob { background: var(--tl-accent-soft); }
+/* the year tag steps out from under the ring and its ▶ */
+#timerail[data-mode="live"] .tl-index__flag { left: 17px; }
+@media (pointer: coarse) {
+  #timerail[data-mode="live"] .tl-index__knob { --knob: 18px; }
+  #timerail[data-mode="live"] .tl-index__flag { left: 20px; }
+}
+#timerail .tl-scale__span::before,
+#timerail .tl-scale__span::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 9px;
+  height: 18px;
+  margin-top: -9px;
+  border: var(--tl-border) solid var(--tl-rule-strong);
+  border-radius: 3px;
+  background:
+    linear-gradient(90deg, transparent 1.5px, var(--tl-ink-3) 1.5px 2.5px, transparent 2.5px 3.5px,
+      var(--tl-ink-3) 3.5px 4.5px, transparent 4.5px 5.5px, var(--tl-ink-3) 5.5px 6.5px, transparent 6.5px)
+      center / 100% 8px no-repeat,
+    var(--tl-surface);
+}
+#timerail .tl-scale__span::before { left: -5px; }
+#timerail .tl-scale__span::after { right: -5px; }
+
+@media (max-width: 1023px) {
+  .tl-railstep[data-rung="0"] { display: none; }
+}
+@media (max-width: 759px) {
+  /* a phone keeps one step each side, chevron only, and Play */
+  .tl-railstep:not([data-rung="1"]) { display: none; }
+  .tl-railstep .tl-railstep__n { display: none; }
+  #timerail > .tl-railsteps { padding: 0; }
+  #timerail > .tl-railsteps[data-side="fwd"] { padding-right: var(--tl-space-1); }
+  .tl-railplay { margin-left: 0; }
+}

@@ -263,9 +263,9 @@ export function railPaint(scale: HTMLElement) {
    While the pointer is held inside the EDGE zone or past it, the window keeps
    sliding — up to 3 × 0.6 widths a second, the deeper into the zone the faster
    — and the year under the pointer is scrubbed with it. Releasing stops. */
-const Drag = { x: 0, scale: null as HTMLElement | null, scrub: null as null | ((y: number) => void), raf: 0, t: 0 };
+const Drag = { x: 0, scale: null as HTMLElement | null, scrub: null as null | ((y: number) => void), raf: 0, t: 0, held: 0 };
 export function railDragBegin(scale: HTMLElement, clientX: number, scrub: (y: number) => void) {
-  Rail.dragging = true; Drag.scale = scale; Drag.x = clientX; Drag.scrub = scrub; Drag.t = performance.now();
+  Rail.dragging = true; Drag.scale = scale; Drag.x = clientX; Drag.scrub = scrub; Drag.t = performance.now(); Drag.held = 0;
   // a slide still easing when the hand lands is finished where it was going,
   // so the year under the finger does not move by itself mid-drag
   if (Rail.raf) setNow(Rail.ta, Rail.tb);
@@ -276,8 +276,11 @@ export function railDragBegin(scale: HTMLElement, clientX: number, scrub: (y: nu
     if (r && r.width) {
       const p = (Drag.x - r.left) / r.width;
       const k = p < EDGE ? -Math.min(3, (EDGE - p) / EDGE) : p > 1 - EDGE ? Math.min(3, (p - (1 - EDGE)) / EDGE) : 0;
+      // held at the edge it speeds up, up to 6× after five seconds: the 70,000 v
+      // from 3000 BCE to 10 Ma is a few seconds' hold, not half a minute
+      Drag.held = k ? Drag.held + dt : 0;
       if (k) {
-        const W = Rail.b - Rail.a, sh = k * W * 0.6 * dt;
+        const W = Rail.b - Rail.a, sh = k * W * 0.6 * dt * Math.min(6, 1 + Drag.held);
         const before = Rail.a;
         setNow(Rail.a + sh, Rail.b + sh);
         if (Rail.a !== before) {
