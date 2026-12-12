@@ -858,7 +858,7 @@ export const SelCard = {
     const sy = e.clientY, pid = e.pointerId, t0 = performance.now();
     const from = el.dataset.snap === 'full' ? 'full' : el.dataset.snap === 'mini' ? 'mini' : 'peek';
     const h0 = el.offsetHeight;
-    const cap = Math.min(el.scrollHeight + 1, innerHeight - 52);
+    let cap = Math.min(el.scrollHeight + 1, innerHeight - 52);
     let dy = 0, moving = false, hPeek = 0;
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pid) return;
@@ -873,6 +873,8 @@ export const SelCard = {
       }
       ev.preventDefault();
       if (hPeek) { el.style.transform = `translateY(${Math.max(0, hPeek - h0 + dy)}px)`; return; }
+      // up from the compact PEEK: the full card's rows come in under the finger
+      if (dy < 0 && from === 'peek' && el.dataset.snap !== 'full') { el.dataset.snap = 'full'; cap = Math.min(el.scrollHeight + 1, innerHeight - 52); }
       if (dy < 0 && from !== 'mini') { el.style.transform = ''; el.style.maxHeight = Math.min(cap, h0 - dy) + 'px'; el.style.height = el.style.maxHeight; }
       else { el.style.height = ''; el.style.maxHeight = ''; el.style.transform = `translateY(${Math.max(0, dy)}px)`; }
     };
@@ -897,6 +899,8 @@ export const SelCard = {
       try { el.releasePointerCapture(pid); } catch { /* never captured */ }
       if (!moving) {                       // a tap on MINI's row opens it again
         if (from === 'mini' && ev.type === 'pointerup') settle('');
+        // a tap on the grip opens the compact card to full, and back
+        else if (ev.type === 'pointerup' && t.closest('.tl-selcard__grip')) { settle(from === 'full' ? '' : 'full'); this.paint(); }
         return;
       }
       const fast = Math.abs(dy) / Math.max(1, performance.now() - t0) > 0.5;   // a flick
@@ -1084,6 +1088,11 @@ export const SelCard = {
           ` aria-label="Open in ${attr(d.label)}${d.mode ? `, ${attr(d.mode)}` : ''}">${VIEW_ICON[d.act] ?? ''}<span>${esc(d.label)}</span>` +
           (d.mode ? `<span class="tl-selcard__open-m">${esc(d.mode)}</span>` : '') + `</button>`;
       }
+      // the phone's compact card opens with this (selcard.css hides it on desktop)
+      const full = el.dataset.snap === 'full';
+      html += `<button type="button" class="tl-selcard__sheetmore" data-act="sheet" aria-expanded="${full}"` +
+        ` aria-label="${full ? 'Show less' : 'Show more'}" title="${full ? 'Show less' : 'Show more'}">` +
+        `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${full ? 'M4.5 6.5 8 10l3.5-3.5' : 'M4.5 9.5 8 6l3.5 3.5'}"/></svg></button>`;
       html += `</div>`;
     }
 
@@ -1545,6 +1554,13 @@ export const SelCard = {
       // dismiss control, so dismissing it has to mean dismissing the thing.
       case 'close': SelStore.set(null); this.hide(true); break;
       case 'locate': this.locate(); break;
+      case 'sheet': {
+        const el = this.el; if (!el) break;
+        if (el.dataset.snap === 'full') delete el.dataset.snap; else el.dataset.snap = 'full';
+        this.paint(); this.placeSoon();
+        (el.querySelector('.tl-selcard__sheetmore') as HTMLElement | null)?.focus({ focusVisible: false } as FocusOptions);
+        break;
+      }
       case 'more': this._noteOpen = !this._noteOpen; this.paint(); this.placeSoon(); break;
       case 'relall': this._relAll = true; this.paint(); this.placeSoon(); break;
       case 'ctxmenu': {

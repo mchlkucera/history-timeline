@@ -1383,6 +1383,32 @@ button.tl-selcard__ctxbtn:active { background: var(--tl-press, var(--tl-surface-
   .tl-selcard[data-snap="mini"] .tl-selcard__name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
+/* THE PHONE SHEET OPENS COMPACT — the picture, the name and dates on one line,
+   and one row of view buttons, ~130px. The place, the note, Expand and Related
+   wait for FULL (drag up, a tap on the grip, or the chevron at the row's end). */
+.tl-selcard__sheetmore { display: none; }
+@media (max-width: 759px) {
+  .tl-selcard:not([data-snap]) > :not(.tl-selcard__grip):not(.tl-selcard__head):not(.tl-selcard__go),
+  .tl-selcard:not([data-snap]) .tl-selcard__head > :not(.tl-selcard__id),
+  .tl-selcard:not([data-snap]) .tl-selcard__present { display: none; }
+  .tl-selcard:not([data-snap]) { gap: 12px; padding-bottom: 12px; }
+  .tl-selcard:not([data-snap]) .tl-selcard__id { grid-template-columns: 40px minmax(0, 1fr); min-height: 40px; }
+  .tl-selcard:not([data-snap]) .tl-selcard__media { width: 40px; height: 40px; }
+  .tl-selcard:not([data-snap]) :is(.tl-selcard__name, .tl-selcard__ends) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tl-selcard__go.tl-selcard__acts { display: flex; gap: 8px; }
+  .tl-selcard__go .tl-selcard__open { flex: 1 1 0; }
+  .tl-selcard__sheetmore {
+    display: grid; place-items: center;
+    flex: none; width: 36px; height: 36px;
+    border: var(--tl-hairline); border-radius: var(--tl-radius-control);
+    background: var(--tl-surface); color: var(--tl-ink-2);
+  }
+  .tl-selcard__sheetmore svg {
+    width: var(--tl-icon); height: var(--tl-icon);
+    fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+  }
+}
+
 /* ── ROUND 4 · ONE CONTROL STYLE, ONE LINE OF NAME (11. 12. 2026) ────────────
    "Culture · Music, the badge picker looks different from the other ones" —
    it takes the Expand row's exact dress: hairline, surface, 30px (36px on a
