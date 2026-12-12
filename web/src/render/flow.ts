@@ -343,7 +343,7 @@ export function Ribbons(cfg: RibbonCfg) {
     // it from here so they cannot drift apart again.
     PAD: 22,
     /** The plate's top inset, kept beside PAD for the same reason: rectOf() and at() read
-     *  what the last paint used. A phone gets less of both (render(), phoneGeom). */
+     *  what the last paint used. A phone gets less of both (render()). */
     TOP: 26,
     /** A hovered tree chip whose ribbon was off the window panned it into view: the
      *  window to go back to when the pointer leaves, and the hover-intent timer. */
