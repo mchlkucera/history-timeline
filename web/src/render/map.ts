@@ -15,6 +15,7 @@ import { MAP_REGIONS, MapLayers, featureOn, plainLand } from './maplayers';
 import { anyRegionOff } from './regions';
 import { EARLY_MA, EARLY_NAMES, EARLY_NOTE, THEIA_AT, earlyTexture, geoClock, iceLand, iceWash, isEarly, paintImpact } from './earlyearth';
 import { momentAt, stateAt } from './globe/eras';
+import { loadMotion, motionAt, motionFailed, motionMax, motionReady } from './paleomotion';
 
 /* =============================================================================
    THE ATLAS TINT — why 1492 was a soup, and what it is now.
@@ -118,9 +119,11 @@ function territoryFill(sov: string, light: boolean, sea: string): [string, strin
    Laurasia, into Pangaea and on to Rodinia. 0 Ma is left out: it is today's
    coastline, and the atlas already draws today.
 
-   Each age is ~90 KB, so they are fetched one at a time when the map nears
-   them (the current step and two either side) and cached for the session —
-   never at boot, and never all 2 MB at once the way the globe takes them.
+   These are the STEPS — the slider's stops, the notes, the named moments. What
+   is drawn between them is continuous: paleomotion.ts turns the plates to any
+   age from one file (motion.json, ~250 KB gzipped, every 5 Ma back to 300 Ma),
+   fetched when the map nears deep time and never at boot. The per-age
+   snapshots below are only the fallback if that file cannot be had.
    The list is a constant for the same reason ATLAS_YEARS is: the slider and the
    axis need it synchronously. It mirrors public/data/paleo/index.json.
 ============================================================================= */
@@ -243,6 +246,24 @@ const PALEO_CENTRE: Record<number, number> = {
   500: -160, 460: -160, 420: 40, 380: 10, 340: 30,
 };
 const centreOf = (ma: number) => PALEO_CENTRE[ma] ?? 0;
+/**
+ * THE TURN BETWEEN TWO AGES IS A PAN, NOT A JUMP. With the plates moving
+ * continuously (paleomotion.ts) the frame has to as well: the centre is eased
+ * along the shorter way round between the ages it is set for, so the frame
+ * swings with the drift instead of snapping at a snapshot.
+ */
+function centreAt(t: number): number {
+  const ks = PALEO_MA;                              // oldest first
+  if (t >= ks[0]) return centreOf(ks[0]);
+  for (let i = 1; i < ks.length; i++) {
+    const a = ks[i - 1], b = ks[i];                 // a older than b
+    if (t > b) {
+      const ca = centreOf(a), cb = centreOf(b), f = (a - t) / (a - b);
+      return wrap180(ca + wrap180(cb - ca) * (f * f * (3 - 2 * f)));
+    }
+  }
+  return centreOf(ks[ks.length - 1]);
+}
 const wrap180 = (x: number) => ((x + 180) % 360 + 360) % 360 - 180;
 
 /**
@@ -282,6 +303,24 @@ const DEEP_NAMES: DeepName[] = [
     at: { 66: [-35, 22], 50: [-38, 22], 35: [-40, 22], 20: [-42, 22], 10: [-42, 22] } },
 ];
 
+/**
+ * A NAME RIDES WITH ITS LAND. Between two snapshot ages that both place it, a
+ * name moves along the straight line between its two places (the shorter way
+ * round), as the continent under it does; otherwise it stays at the place for
+ * the step the map is on.
+ */
+function nameAt(n: DeepName, step: number, t: number): [number, number] | null {
+  const i = PALEO_MA.findIndex(a => a <= t);              // PALEO_MA is oldest first
+  if (i > 0) {
+    const a = n.at[PALEO_MA[i - 1]], b = n.at[PALEO_MA[i]];
+    if (a && b) {
+      const f = (PALEO_MA[i - 1] - t) / (PALEO_MA[i - 1] - PALEO_MA[i]);
+      return [wrap180(a[0] + wrap180(b[0] - a[0]) * f), a[1] + (b[1] - a[1]) * f];
+    }
+  }
+  return n.at[step] || null;
+}
+
 /** The reconstructions in hand, as one Path2D each in the deep world's units
  *  (1000 × 500, 90°N to 90°S), and the requests in flight. */
 const _paleoPath = new Map<number, Path2D>();
@@ -301,23 +340,22 @@ const PALEO_W = 1000, PALEO_H = 500;
  * travelled a full turn of longitude encircles a pole and is closed THROUGH it
  * (Gondwana sat on the South Pole). Coordinates are tenths of a degree.
  */
-function paleoPath(polys: number[][], rot: number): Path2D {
-  const p = new Path2D();
+function paleoPath(polys: ArrayLike<number>[], rot: number, unit = 10, p = new Path2D()): Path2D {
   const X = (lon: number) => (lon + 180) / 360 * PALEO_W, Y = (lat: number) => (90 - lat) / 180 * PALEO_H;
   for (const flat of polys) {
     const n = flat.length / 2; if (n < 3) continue;
     const xs: number[] = [], ys: number[] = [];
-    let off = 0, prev = flat[0] / 10, lo = Infinity, hi = -Infinity;
+    let off = 0, prev = flat[0] / unit, lo = Infinity, hi = -Infinity;
     for (let i = 0; i < n; i++) {
-      const x = flat[2 * i] / 10;
+      const x = flat[2 * i] / unit;
       if (i) { const d = x - prev; if (d > 180) off -= 360; else if (d < -180) off += 360; }
-      prev = x; xs.push(x + off - rot); ys.push(flat[2 * i + 1] / 10);
+      prev = x; xs.push(x + off - rot); ys.push(flat[2 * i + 1] / unit);
     }
     // A RING THAT IS ALL POLE — a scrap of plate within a few degrees of 90° —
     // projects to a hairline the whole width of the frame (the sliver along
     // the top at 250 Ma). It is nothing a reader could see on a globe.
     if (ys.every(v => Math.abs(v) >= 83)) continue;
-    let close = flat[0] / 10 - prev; if (close > 180) close -= 360; else if (close < -180) close += 360;
+    let close = flat[0] / unit - prev; if (close > 180) close -= 360; else if (close < -180) close += 360;
     const end = xs[n - 1] + close;
     if (Math.abs(end - xs[0]) > 180) {
       // the pole it encircles is the one it comes NEAREST to — not the side
@@ -328,24 +366,23 @@ function paleoPath(polys: number[][], rot: number): Path2D {
       xs.push(xs[n - 1], end, end, xs[0]); ys.push(pole, pole, pole, pole);
     }
     for (const x of xs) { if (x < lo) lo = x; if (x > hi) hi = x; }
+    // ONE WINDING FOR EVERY RING. The plate polygons overlap, and the source
+    // winds them both ways: under the nonzero rule two overlapping rings of
+    // opposite winding cancel, and the overlap drew as a sliver of sea with a
+    // coastline across a continent. Each ring is walked the same way round.
+    let sa = 0; for (let i = 0, j = xs.length - 1; i < xs.length; j = i++) sa += (xs[j] - xs[i]) * (ys[j] + ys[i]);
+    const m = xs.length, rev = sa < 0;
     for (const shift of [-360, 0, 360]) {
       if (lo + shift > 180 || hi + shift < -180) continue;
-      for (let i = 0; i < xs.length; i++) {
+      for (let k = 0; k < m; k++) {
+        const i = rev ? m - 1 - k : k;
         const px = X(xs[i] + shift), py = Y(ys[i]);
-        if (i) p.lineTo(px, py); else p.moveTo(px, py);
+        if (k) p.lineTo(px, py); else p.moveTo(px, py);
       }
       p.closePath();
     }
   }
   return p;
-}
-
-/** Land before history: a warm, barely-there stone on either ground — calm
- *  enough to sit under the Reading, warm enough not to read as more sea. */
-const _land: Record<string, string> = {};
-function paleoLand(light: boolean): string {
-  const k = light ? 'L' : 'D';
-  return _land[k] || (_land[k] = light ? oklchHex(0.835, 0.017, 80) : oklchHex(0.415, 0.015, 80));
 }
 
 /** Fetch one age once; `done` repaints when it lands (or fails). A failure
@@ -362,6 +399,42 @@ function loadPaleo(ma: number, done: () => void): Promise<void> {
   return req;
 }
 
+/**
+ * LAND WITH NOBODY ON IT, DRAWN ONE WAY EVERYWHERE — deep time, the years
+ * before the first atlas map, and the early Earth's last continents. The
+ * modern map's own land token (plainLand) and the coast the atlas draws in the
+ * current mode: States on, a T.stroke hairline at .85; off or under a wash,
+ * paintLand's soft halo. A land-coloured stroke of ~0.7° closes the slivers of
+ * sea between overlapping plate polygons (world units, so it holds at every
+ * zoom), and the coast runs just outside it. Every coast is drawn before any
+ * land, so one layer's coast never runs across another's continent.
+ */
+function paintPlain(ctx: CanvasRenderingContext2D, layers: { p: Path2D; alpha: number }[], scale: number, T: any, light: boolean, ice = 0) {
+  const plain = plainLand(T, light);
+  const land = ice ? mix(plain, iceLand(light), 0.85 * ice) : plain;
+  const lines = MapLayers.on.borders && !MapLayers.wash();
+  // iced over, the halo would vanish into the ice: it is drawn in ink instead
+  const coast = ice ? mix(T.sea, T.ink, 0.12 * ice) : lines ? T.stroke : mix(T.sea, land, 0.45);
+  const coastA = ice || !lines ? 1 : 0.85, coastW = (lines && !ice ? 0.7 : 1.1) / scale;
+  const seam = Math.max(2, 1.6 / scale);
+  const a0 = ctx.globalAlpha;
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = seam + 2 * coastW; ctx.strokeStyle = coast;
+  for (const l of layers) { ctx.globalAlpha = a0 * coastA * l.alpha; ctx.stroke(l.p); }
+  for (const l of layers) {
+    ctx.globalAlpha = a0 * l.alpha; ctx.fillStyle = land; ctx.fill(l.p);
+    ctx.lineWidth = seam; ctx.strokeStyle = land; ctx.stroke(l.p);
+  }
+  ctx.globalAlpha = a0;
+}
+
+/** The first atlas map, and how far before it the states fade in. */
+const HIST0 = YEARS[0];
+/** Where the last reconstructed continents have dissolved into the sketch. */
+const ANCIENT_GONE = 1500;
+const sstep = (a: number, b: number, x: number) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
+const PRE_BAND = 500;
+
 export const WorldMap = {
   cv: null as unknown as HTMLCanvasElement, ix: MAP_H0 + 11, k: 1, tx: 0, ty: 0, playing: null as any,
   MW: 1000,
@@ -376,6 +449,26 @@ export const WorldMap = {
   py(lat: number) { return (this.latN() - lat) / this.latSpan() * this.MH; },
   ilon(x: number) { return x / this.MW * 360 - 180; },
   ilat(y: number) { return this.latN() - y / this.MH * this.latSpan(); },
+  /**
+   * BEFORE THE FIRST ATLAS MAP THERE ARE NO STATES (Michal, 12. 12. 2026: "im
+   * in -50 000 and its showing 3000 this is wrong"). The 3000 BCE snapshot is
+   * the nearest step to every year from ~5 Ma down, but it may only be drawn
+   * for its own time: a year more than PRE_BAND older shows today's coasts as
+   * plain land, and the states fade in over the last PRE_BAND years. 1 = the
+   * atlas in full, 0 = none of it.
+   */
+  atlasAlpha(): number {
+    if (this.ix !== MAP_H0) return 1;
+    const y = this.exactYear();
+    return y >= HIST0 ? 1 : clamp(1 - (HIST0 - y) / PRE_BAND, 0, 1);
+  },
+  /** The year block's second line before the first atlas map, or null: the
+   *  truth about what is on screen, never "map of 3000 BCE". */
+  eraNote(year: number): string | null {
+    if (deepParts(year) || year >= HIST0 || this.nearest(year) !== MAP_H0) return null;
+    const ago = YREF - year;
+    return ago >= 19000 && ago <= 26500 ? 'Ice Age · before written history' : 'before written history';
+  },
   /** Is the map before history — a plate reconstruction, no polities? */
   deep(): boolean { return MAP_STEPS[this.ix].ma !== null; },
   /** Every step's age where it has one: 300 for 300 Ma, null in history. */
@@ -528,12 +621,25 @@ export const WorldMap = {
     // the timeline panning through deep time would otherwise pull the
     // reconstructions for a view nobody is looking at.
     if (!this.cv || !this.cv.clientWidth) return;
+    // THE MOVING PLATES FIRST: one file serves every age (paleomotion.ts). The
+    // per-age snapshots are only fetched if it cannot be had.
+    let near = false;
+    for (let j = this.ix - 2; j <= this.ix + 2; j++) { const st = MAP_STEPS[j]; if (st && st.ma !== null && !isEarly(st.ma)) near = true; }
+    if (!near || motionReady()) return;
+    if (!motionFailed()) { void loadMotion(() => { if (this.deep()) this.render(); }); return; }
     for (let j = this.ix - 2; j <= this.ix + 2; j++) {
       const st = MAP_STEPS[j];
       if (st && st.ma !== null && !_paleoPath.has(st.ma) && !failedRecently(st.ma)) void loadPaleo(st.ma, () => this.onPaleo(st.ma!));
     }
   },
   onPaleo(ma: number) { if (this.ma() === ma) this.render(); },
+  /** Two plate-reconstruction steps in a row are one continuous drift once
+   *  the motion is in hand: no cross-fade between them, it would ghost. */
+  glides(a: number, b: number): boolean {
+    const x = MAP_STEPS[a]?.ma, z = MAP_STEPS[b]?.ma;
+    // the drawn early Earth blends by the exact age too (paintAncient)
+    return x != null && z != null && (motionReady() || (isEarly(x) && isEarly(z)));
+  },
   /**
    * NOTHING WITH BORDERS EXISTS BEFORE HISTORY. A polity or territory still
    * selected when the visible map steps into deep time would have its card
@@ -557,7 +663,7 @@ export const WorldMap = {
   go(ix: number): boolean {
     ix = clamp(Math.round(ix), 0, MAP_STEPS.length - 1);
     if (ix === this.ix && TimeStore.year === this.year()) return false;
-    if (ix !== this.ix) this.snapFade();
+    if (ix !== this.ix && !this.glides(this.ix, ix)) this.snapFade();
     this.setIx(ix);
     TimeStore.set(this.year(), 'map');
     this.render();
@@ -572,7 +678,7 @@ export const WorldMap = {
     year = clamp(year, YMIN, YNOW);                 // never past today
     const ix = this.nearest(year);
     if (ix === this.ix && TimeStore.year === Math.round(year)) { this._at = year; return false; }
-    if (ix !== this.ix) this.snapFade();
+    if (ix !== this.ix && !this.glides(this.ix, ix)) this.snapFade();
     this.setIx(ix);
     this._at = year;
     TimeStore.set(year, 'map');
@@ -640,10 +746,11 @@ export const WorldMap = {
   },
   /**
    * ONE MAP CHANGING, NOT A SLIDESHOW. Each step crossfades from the frame
-   * before it (FADE_MS): borders dissolve into bare land at the 3000 BCE seam,
-   * and before history one reconstruction dissolves into the next. No morph —
-   * the plates are not interpolated, only the pictures. A pan or a zoom ends
-   * the fade at once, since the old picture no longer lines up.
+   * before it (FADE_MS): borders dissolve into bare land at the 3000 BCE seam.
+   * Before history the plates themselves move (paleomotion.ts), so two
+   * reconstruction steps in a row do not fade at all (glides()); only the
+   * per-age fallback and the drawn early Earth still dissolve. A pan or a zoom
+   * ends the fade at once, since the old picture no longer lines up.
    */
   _fade: null as null | { img: HTMLCanvasElement; t0: number },
   snapFade() {
@@ -770,7 +877,31 @@ export const WorldMap = {
     // there and this changes nothing; only the card's arrival left them apart,
     // and it is the reader's position that is right. The snapshot keeps its own
     // line: the lede below already says "Nearest snapshot to 184 — …".
+    const aA = this.atlasAlpha();
+    if (aA < 1) {
+      // BEFORE THE ATLAS: the plain map laid over it, opaque until the last
+      // PRE_BAND years, so the states and their names fade in rather than pop
+      ctx.save();
+      ctx.globalAlpha = 1 - aA;
+      ctx.fillStyle = T.sea; ctx.fillRect(0, 0, cw, ch);
+      ctx.translate(this.tx, this.ty); ctx.scale(scale, scale);
+      ctx.lineWidth = 0.6 / scale; ctx.strokeStyle = T.line; ctx.globalAlpha = .5 * (1 - aA);
+      ctx.beginPath();
+      for (let lon = -180; lon <= 180; lon += 30) { ctx.moveTo(this.px(lon), 0); ctx.lineTo(this.px(lon), this.MH); }
+      for (let lat = -60; lat <= 85; lat += 30) { ctx.moveTo(0, this.py(lat)); ctx.lineTo(this.MW, this.py(lat)); }
+      ctx.stroke(); ctx.globalAlpha = 1 - aA;
+      if (land) paintPlain(ctx, [{ p: land, alpha: 1 }], scale, T, lightGround);
+      ctx.restore();
+      if (aA < 0.5) this._lbl = [];
+    }
     this.readout();
+    if (aA < 1) {
+      const ago = YREF - TimeStore.year;
+      const ice = ago >= 19000 && ago <= 26500
+        ? ' Around now the last Ice Age is at its height: sea level is about 120 m lower than today, a land bridge joins Siberia to Alaska, and ice sheets cover much of North America and northern Europe.' : '';
+      $('#capsule')!.innerHTML = `<b>${fmtYear(TimeStore.year)}.</b> Before written history. The first map of states and cultures here is ${fmtYear(HIST0)}, so the land is drawn bare, with today's coasts.${ice}`;
+      return;
+    }
     const near = TimeStore.year !== y ? `Nearest snapshot to <b>${fmtMapYear(TimeStore.year)}</b> — ` : '';
     // The selection's own line comes FIRST: if you pressed "See on map", the
     // answer to "where is it" outranks the capsule prose about the year.
@@ -810,13 +941,26 @@ export const WorldMap = {
   /** The last reconstruction drawn — held on screen while the next one loads,
    *  so a fast scroll never flashes an empty sea. */
   _lastDeep: null as Path2D | null,
+  /** The moving continents' last paths, kept while the age and the frame stay
+   *  put (a hover repaints; it must not rebuild 20,000 vertices). */
+  _mot: null as null | { t: number; rot: number; solid: Path2D; fade: { p: Path2D; alpha: number }[] },
+  /** The age the deep map draws: the reader's own, unrounded, while this step is
+   *  the one nearest it — so Play, the wheel and a rail drag move the plates
+   *  continuously — and the step's own age otherwise. */
+  deepAge(): number {
+    const ma = this.ma()!;
+    if (this.nearest(TimeStore.year) !== this.ix) return ma;
+    const t = (YREF - this.exactYear()) / 1e6;
+    return Number.isFinite(t) ? clamp(t, 0, 4600) : ma;
+  },
   /**
    * BEFORE HISTORY: land and sea, nothing else. No polities, no names, no
-   * highlight — the calm ground the atlas gives nameless land, so the step from
-   * 3000 BCE to 10 Ma changes the shapes and not the palette. A shallow-shelf
-   * halo is the coastline: one wide stroke under one fill, because the
-   * reconstruction's plates overlap and a hairline would draw their seams
-   * across the continents. Called with the world transform up; restores it.
+   * highlight. THE LAND IS THE MODERN MAP'S LAND (Michal, 12. 12. 2026: "why
+   * the shift of colors brown for old earth and grey for new?"): plainLand,
+   * the very token 3000 BCE gives nameless ground, with the coast drawn the
+   * way the atlas draws it in the current mode — so stepping from 10 Ma to
+   * 3000 BCE changes the shapes and nothing else. Called with the world
+   * transform up; restores it.
    */
   renderDeep(ctx: CanvasRenderingContext2D, s0: number, T: any, lightGround: boolean) {
     this._lbl = [];
@@ -825,32 +969,50 @@ export const WorldMap = {
     // one nearest it (a rail drag to 680 Ma is Snowball Earth on the 700 Ma map).
     const here = this.nearest(TimeStore.year) === this.ix;
     const at = here ? (YREF - TimeStore.year) / 1e6 : ma;
-    if (isEarly(ma)) { this.renderEarly(ctx, s0, T, lightGround, ma, at, here); return; }
-    const have = _paleoPath.get(ma);
-    if (!have) this.prefetch();
-    // a failed age draws NO land: the last age's continents under "could not
-    // be loaded" would be a map of the wrong time
-    const path = have || (_paleoFail.has(ma) ? null : this._lastDeep);
-    if (have) this._lastDeep = have;
-    if (path) {
-      const ice = stateAt(ma, []).ice;               // Snowball Earth, 720–635 Ma
-      const land = ice ? mix(paleoLand(lightGround), iceLand(lightGround), 0.85 * ice) : paleoLand(lightGround);
+    const t = this.deepAge();
+    // past the band where the last continents dissolve, only the sketch is left
+    if (isEarly(ma) && (t >= ANCIENT_GONE || !motionReady())) { this.renderEarly(ctx, s0, T, lightGround, ma, at, here, t); return; }
+    const scale = this.k * s0;
+    // THE PLATES MOVE (paleomotion.ts): every age is computed, so a step is a
+    // glide. The per-age snapshots are the fallback if motion.json fails.
+    let solid: Path2D | null = null, fade: { p: Path2D; alpha: number }[] = [];
+    const moving = motionReady();
+    if (moving) {
+      const rot = centreAt(t);
+      let m = this._mot;
+      if (!m || Math.abs(m.t - t) > 1e-4 || Math.abs(m.rot - rot) > 1e-4) {
+        const fr = motionAt(Math.min(t, 1000))!;
+        m = this._mot = { t, rot, solid: paleoPath(fr.solid, rot, 1), fade: fr.fade.map(f => ({ p: paleoPath(f.rings, rot, 1), alpha: f.alpha })) };
+      }
+      solid = m.solid; fade = m.fade;
+    } else {
+      this.prefetch();
+      const have = _paleoPath.get(ma);
+      // a failed age draws NO land: the last age's continents under "could not
+      // be loaded" would be a map of the wrong time
+      solid = have || (_paleoFail.has(ma) ? null : this._lastDeep);
+      if (have) this._lastDeep = have;
+    }
+    const drawn = moving || _paleoPath.has(ma);
+    // OLDER THAN THE RECONSTRUCTION (1000 Ma): the sketch of the early Earth
+    // comes up underneath while the last continents soften, blur and fade into
+    // it — nobody knows their shapes that far back
+    const gone = t > 1000 ? sstep(1000, ANCIENT_GONE, t) : 0;
+    if (t > 1000) {
+      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, this.MW, this.MH); ctx.clip();
+      this.paintAncient(ctx, t, T, lightGround, scale);
+      ctx.restore();
+    }
+    if (solid && gone < 1) {
+      const ice = stateAt(Math.min(t, 1000), []).ice; // Snowball Earth, 720–635 Ma
       ctx.save();
       ctx.beginPath(); ctx.rect(0, 0, this.MW, this.MH); ctx.clip();
       if (ice) iceWash(ctx, this.MW, this.MH, lightGround, ice);
-      ctx.lineJoin = 'round';
-      // iced over, the shelf halo would vanish into the ice: it is drawn in ink instead
-      ctx.lineWidth = 5 / (this.k * s0); ctx.strokeStyle = ice ? mix(T.sea, T.ink, 0.12 * ice) : mix(T.sea, land, 0.4); ctx.stroke(path);
-      ctx.fillStyle = land; ctx.fill(path);
-      // THE SEAMS. Neighbouring plate polygons leave hairline slivers of sea
-      // between them — the globe's blur closes them; here a land-coloured
-      // stroke of ~0.4° does (in world units, so it holds at every zoom),
-      // narrow enough that every real seaway stays open.
-      // Wider since the review: at 1000–750 Ma the narrower stroke left Rodinia
-      // reading as an archipelago. ~0.7°, still short of any real seaway.
-      ctx.lineWidth = Math.max(2, 1.6 / (this.k * s0)); ctx.strokeStyle = land; ctx.stroke(path);
+      if (gone > 0) { ctx.globalAlpha = 1 - gone; ctx.filter = `blur(${(gone * 6).toFixed(1)}px)`; }
+      paintPlain(ctx, [{ p: solid, alpha: 1 }, ...fade], scale, T, lightGround, ice);
+      ctx.filter = 'none'; ctx.globalAlpha = 1;
       ctx.restore();
-      if (have) this.deepLabels(ctx, ma, s0, T);
+      if (drawn && gone < 0.5) this.deepLabels(ctx, ma, s0, T, false, moving ? Math.min(t, 1000) : ma);
     }
     ctx.restore(); ctx.textAlign = 'left';
     geoClock(ctx, T, this.cv.clientWidth, at, ageWords(at));
@@ -859,28 +1021,22 @@ export const WorldMap = {
     // the same number to the year, and "Nearest snapshot to 250 million years
     // ago — 250 million years ago" says nothing
     const near = !here ? `Nearest snapshot to <b>${fmtMapYear(TimeStore.year)}</b> — ` : '';
-    const tail = have ? '' : _paleoFail.has(ma) ? ' <b>This reconstruction could not be loaded.</b>' : ' Drawing the continents…';
-    $('#capsule')!.innerHTML = `${near}${momentLine(at)}<b>${fmtMapYear(y)}.</b> ${PALEO_NOTE[ma] || ''}${tail}`;
+    const tail = drawn ? '' : (motionFailed() && _paleoFail.has(ma)) ? ' <b>This reconstruction could not be loaded.</b>' : ' Drawing the continents…';
+    const note = t > 1000
+      ? 'No plate reconstruction reaches past a billion years ago: the continents fade into a sketch, because their shapes are unknown.'
+      : PALEO_NOTE[ma] || '';
+    $('#capsule')!.innerHTML = `${near}${momentLine(at)}<b>${t > 1000 ? ageWords(t) : fmtMapYear(y)}.</b> ${note}${tail}`;
   },
   /**
    * BEFORE THE OLDEST RECONSTRUCTION: a drawn state (earlyearth.ts) laid over
    * the same pole-to-pole frame, so the scroll from molten Earth to Rodinia
    * never changes the map's shape. Called with the world transform up.
    */
-  renderEarly(ctx: CanvasRenderingContext2D, s0: number, T: any, lightGround: boolean, ma: number, at: number, here: boolean) {
+  renderEarly(ctx: CanvasRenderingContext2D, s0: number, T: any, lightGround: boolean, ma: number, at: number, here: boolean, t = ma) {
     const scale = this.k * s0, molten = ma >= 4500;
     ctx.save();
     ctx.beginPath(); ctx.rect(0, 0, this.MW, this.MH); ctx.clip();
-    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(earlyTexture(ma, lightGround, T.sea, paleoLand(lightGround)), 0, 0, this.MW, this.MH);
-    if (!molten) {                                   // an ocean world is still a map: keep its graticule
-      ctx.lineWidth = 0.6 / scale; ctx.strokeStyle = T.line; ctx.globalAlpha = .3;
-      ctx.beginPath();
-      for (let lon = -180; lon <= 180; lon += 30) { ctx.moveTo(this.px(lon), 0); ctx.lineTo(this.px(lon), this.MH); }
-      for (let lat = -60; lat <= 85; lat += 30) { ctx.moveTo(0, this.py(lat)); ctx.lineTo(this.MW, this.py(lat)); }
-      ctx.stroke(); ctx.globalAlpha = 1;
-    }
-    if (ma < 4520 && molten) paintImpact(ctx, this.px(THEIA_AT[0]), this.py(THEIA_AT[1]), 150, scale);
+    this.paintAncient(ctx, t, T, lightGround, scale);
     ctx.restore();
     this.deepLabels(ctx, ma, s0, T, molten);
     ctx.restore(); ctx.textAlign = 'left';
@@ -890,14 +1046,59 @@ export const WorldMap = {
       : !here ? `Nearest snapshot to <b>${fmtMapYear(TimeStore.year)}</b> — ` : '';
     $('#capsule')!.innerHTML = `${pre}${momentLine(Math.min(at, 4540))}<b>${ageWords(ma)}.</b> ${EARLY_NOTE[ma] || ''}`;
   },
+  /**
+   * THE EARLY EARTH AS ONE STORY (Michal, 12. 12. 2026: "the split between the
+   * magma appearing out of nowhere is weird - it shoul dbe a smooth
+   * transition"). The drawn ages (earlyearth.ts) are keyframes; any age between
+   * two of them is the older one laid over the younger at the fraction of the
+   * way between them, so land breaks up, the oceans go and the magma glow grows
+   * in across the whole gap — never at one year. Below the youngest sketch
+   * (1800 Ma) it comes up from bare sea between 1000 and 1400 Ma, under the
+   * fading continents. The graticule fades out as the surface melts, and the
+   * Theia strike flares and dies around 4510 Ma. World transform up.
+   */
+  paintAncient(ctx: CanvasRenderingContext2D, t: number, T: any, light: boolean, scale: number) {
+    const K = [...EARLY_MA].sort((a, b) => a - b);     // 1800 … 4540
+    const land = plainLand(T, light);
+    const tex = (ma: number) => earlyTexture(ma, light, T.sea, land);
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    const a0 = ctx.globalAlpha;
+    if (t <= K[0]) {
+      ctx.globalAlpha = a0 * sstep(1000, 1400, t);
+      if (ctx.globalAlpha > 0) ctx.drawImage(tex(K[0]), 0, 0, this.MW, this.MH);
+    } else if (t >= K[K.length - 1]) {
+      ctx.drawImage(tex(K[K.length - 1]), 0, 0, this.MW, this.MH);
+    } else {
+      let i = 0; while (K[i + 1] < t) i++;
+      const w = sstep(K[i], K[i + 1], t);
+      ctx.drawImage(tex(K[i]), 0, 0, this.MW, this.MH);
+      if (w > 0.002) { ctx.globalAlpha = a0 * w; ctx.drawImage(tex(K[i + 1]), 0, 0, this.MW, this.MH); }
+    }
+    ctx.globalAlpha = a0;
+    // an ocean world is still a map: its graticule stays until the surface melts
+    const melt = sstep(4400, 4510, t), grid = 0.3 * (1 - melt) * (t <= K[0] ? sstep(1000, 1400, t) : 1);
+    if (grid > 0.01) {
+      ctx.lineWidth = 0.6 / scale; ctx.strokeStyle = T.line; ctx.globalAlpha = a0 * grid;
+      ctx.beginPath();
+      for (let lon = -180; lon <= 180; lon += 30) { ctx.moveTo(this.px(lon), 0); ctx.lineTo(this.px(lon), this.MH); }
+      for (let lat = -60; lat <= 85; lat += 30) { ctx.moveTo(0, this.py(lat)); ctx.lineTo(this.MW, this.py(lat)); }
+      ctx.stroke(); ctx.globalAlpha = a0;
+    }
+    const flare = sstep(4470, 4505, t) * (1 - sstep(4515, 4535, t));
+    if (flare > 0.01) {
+      ctx.globalAlpha = a0 * flare;
+      paintImpact(ctx, this.px(THEIA_AT[0]), this.py(THEIA_AT[1]), 150, scale);
+      ctx.globalAlpha = a0;
+    }
+  },
   /** The deep names on the last paint, with their boxes in world units. */
   _deepLbl: [] as { n: DeepName; b: number[] }[],
-  deepLabels(ctx: CanvasRenderingContext2D, ma: number, s0: number, T: any, glow = false) {
-    const scale = this.k * s0, rot = centreOf(ma);
+  deepLabels(ctx: CanvasRenderingContext2D, ma: number, s0: number, T: any, glow = false, t = ma) {
+    const scale = this.k * s0, rot = t === ma ? centreOf(ma) : centreAt(t);
     const hits: { n: DeepName; b: number[] }[] = [];
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (const n of DEEP_NAMES) {
-      const at = n.at[ma]; if (!at) continue;
+      const at = t === ma ? n.at[ma] : nameAt(n, ma, t); if (!at) continue;
       const font = n.sea ? fontUI(11 / scale, 500) : fontUI(12.5 / scale, 650);
       ctx.font = font;
       const w = textW(ctx, n.name, font), hh = 8 / scale, m = w / 2 + 6 / scale;
@@ -1131,7 +1332,7 @@ export const WorldMap = {
     const cv = this.cv;
     const q = this._tipQuiet;
     if (q) { if (Math.hypot(e.clientX - q.x, e.clientY - q.y) < TIP_QUIET) return; this._tipQuiet = null; }
-    if (this.deep()) {                               // before history: only the deep names
+    if (this.deep() || this.atlasAlpha() < 0.5) {   // before history: only the deep names
       if (this._eraPinned) return;
       const r0 = cv.getBoundingClientRect();
       const dn = this.deepNameAt(e.clientX - r0.left, e.clientY - r0.top);
@@ -1160,7 +1361,7 @@ export const WorldMap = {
     {
       // BEFORE HISTORY THERE IS NOTHING TO SELECT, so a click is open ocean:
       // it clears, by the same rule.
-      if (this.deep()) {
+      if (this.deep() || this.atlasAlpha() < 0.5) {
         const r0 = cv.getBoundingClientRect();
         const dn = this.deepNameAt(e.clientX - r0.left, e.clientY - r0.top);
         this.closeEraCard();

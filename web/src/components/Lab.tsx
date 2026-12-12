@@ -2064,7 +2064,7 @@ export default function Lab() {
         // same number to the year there, and "million years ago · map of 250
         // million years ago" repeats itself
         const same = dp ? WorldMap.nearest(year) === WorldMap.ix : shot === year;
-        era = same ? eraWord : [eraWord, `map of ${fmtMapYear(shot)}`].filter(Boolean).join(' · ');
+        era = WorldMap.eraNote(year) ?? (same ? eraWord : [eraWord, `map of ${fmtMapYear(shot)}`].filter(Boolean).join(' · '));
       } else if (v === 'pop') {
         year = Pop.year();
         era = '';                      // #popYear reads "500 CE" itself (fmtYear)
