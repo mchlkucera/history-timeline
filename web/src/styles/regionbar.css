@@ -1,0 +1,62 @@
+/* ── THE REGION BAR — render/regionbar.ts ──────────────────────────────────────
+   One row of chips in the canvas box's top-left, under the menu. One chip style:
+   a dot and a label. On is a filled pill in full ink; off is the bare label in the
+   quiet ink with its dot faded. On a phone it is one line that scrolls sideways. */
+.tl-regionbar {
+  position: absolute;
+  top: var(--tl-space-4, 8px);
+  left: 22px;
+  right: 22px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  pointer-events: none;            /* the empty end of the row is still the canvas */
+}
+.tl-regionbar::-webkit-scrollbar { display: none; }
+.tl-regionbar > * { pointer-events: auto; }
+.tl-regionbar__chip {
+  appearance: none;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 13px;
+  background: transparent;
+  color: var(--tl-ink-3);
+  font: 500 var(--tl-text-xs, 12px)/1 var(--tl-font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--tl-dur-fast, .12s) var(--tl-ease, ease), color var(--tl-dur-fast, .12s) var(--tl-ease, ease);
+}
+.tl-regionbar__chip[hidden] { display: none; }
+.tl-regionbar__dot {
+  flex: none;
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  opacity: .35;
+  transition: opacity var(--tl-dur-fast, .12s) var(--tl-ease, ease);
+}
+/* hover lifts the ink only: a background would make an off chip look on */
+.tl-regionbar__chip:hover { color: var(--tl-ink-2); }
+.tl-regionbar__chip:hover .tl-regionbar__dot { opacity: .6; }
+.tl-regionbar__chip:focus-visible { outline: 2px solid var(--tl-focus, var(--tl-ink)); outline-offset: -2px; }
+.tl-regionbar__chip[aria-pressed="true"] {
+  background: var(--tl-surface-2);
+  color: var(--tl-ink);
+}
+.tl-regionbar__chip[aria-pressed="true"] .tl-regionbar__dot,
+.tl-regionbar__chip[aria-pressed="true"]:hover .tl-regionbar__dot { opacity: 1; }
+.tl-regionbar__chip[aria-pressed="true"]:hover { color: var(--tl-ink); }
+/* All is a verb, not a filter: no pressed state, underlined so it reads as an action */
+.tl-regionbar__all { color: var(--tl-ink-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--tl-rule); }
+.tl-regionbar__div { flex: none; width: 1px; height: 14px; margin: 0 6px; background: var(--tl-rule); }
+@media (max-width: 759px) {
+  .tl-regionbar { top: 4px; left: 4px; right: 4px; gap: 0; }
+  .tl-regionbar__chip { height: 24px; padding: 0 8px; gap: 5px; font-size: 11px; }
+}

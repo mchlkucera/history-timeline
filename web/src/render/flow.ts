@@ -12,6 +12,8 @@ import {
   bindPinch, slopFor, armSafariGestureGuard, refuseSafariGestures,
 } from './gesture';
 import { onThumbsReady, thumbImage, thumbInfo } from './thumbs';
+import { regionOfPolity, regionOn, subscribeRegions, type RegionKey } from './regions';
+import { mountRegionBar } from './regionbar';
 
 /** A polity's weight at one year: linear between the curve's control points, 0 outside
  *  its span, 1 for anything that carries no curve at all. Module-level because the
@@ -104,7 +106,7 @@ const itemsSig = (items: any[]) => {
    (POLITIES only ever grows by push), so a caller that hands the same list again (Flow
    keeps its filtered list while the region chips stand) skips the sorts, and one that
    builds a fresh list each time (Connections) simply computes it as before. */
-const ORDER_CACHE = new WeakMap<any[], { n: number; sig: string; set: Map<string, any>; kids: Map<string, string[]>; pars: Map<string, string[]>; order: Map<string, number>; ord: any[] }>();
+const ORDER_CACHE = new WeakMap<any[], { n: number; sig: string; hi: number; by?: any; byOrd?: any[]; set: Map<string, any>; kids: Map<string, string[]>; pars: Map<string, string[]>; order: Map<string, number>; ord: any[] }>();
 function lineageOrder(items: any[]) {
   const hit = ORDER_CACHE.get(items);
   if (hit && hit.n === items.length) return hit;
@@ -173,37 +175,64 @@ function lineageOrder(items: any[]) {
   // would drop a European polity underneath Asia and undo the reading above.
   items.slice().sort((a, b) => rank(a) - rank(b) || a.start - b.start).forEach(i => visit(i.id));
   const ord = [...items].sort((a, b) => order.get(a.id)! - order.get(b.id)!);
-  const r = { n: items.length, sig: '', set, kids, pars, order, ord };
+  let hi = -Infinity; for (const it of items) if (it.end > hi) hi = it.end;
+  const r = { n: items.length, sig: '', hi, by: undefined as any, byOrd: undefined as any[] | undefined, set, kids, pars, order, ord };
   ORDER_CACHE.set(items, r);
   return r;
 }
 
 // Lineage-ordered stacked ribbons: children sit next to their parent, so a split
 // renders as a fork. Thickness = weight. This is the Histomap mechanic.
-export function flowLayout(items: any[], W: number, H: number, d0: number, d1: number, mode: string) {
-  const lo = lineageOrder(items), { set, kids, pars, order, ord } = lo;
-  if (mode !== 'norm' && !lo.sig) lo.sig = itemsSig(items);
-  const REF = mode === 'norm' ? 0 : refMaxTotal(items, lo.sig);
-  const KNEE = mode === 'norm' ? 0 : Math.min(REF, refKnee(items, lo.sig));
+/** What a region change eases through: a weight factor per ribbon id, and the scale's
+ *  reference and knee held between the two sets' so the plate does not jump at the end.
+ *  `orderOf` stacks the items in that larger set's order, so a filter never reshuffles them. */
+export interface FlowLayoutOpt { fade?: Map<string, number>; ref?: number; knee?: number; orderOf?: any[] }
+
+/** The scale's reference and knee for an item set, as flowLayout would read them. */
+export function flowRef(items: any[]): { ref: number; knee: number } {
+  const lo = lineageOrder(items);
+  if (!lo.sig) lo.sig = itemsSig(items);
+  const ref = refMaxTotal(items, lo.sig);
+  return { ref, knee: Math.min(ref, refKnee(items, lo.sig)) };
+}
+
+export function flowLayout(items: any[], W: number, H: number, d0: number, d1: number, mode: string, opt: FlowLayoutOpt = {}) {
+  const lo = lineageOrder(items), { set, kids, pars, order } = lo;
+  let ord = lo.ord;
+  if (opt.orderOf && opt.orderOf !== items) {
+    const full = lineageOrder(opt.orderOf);
+    if (lo.by !== full) { lo.by = full; lo.byOrd = items.slice().sort((a, b) => (full.order.get(a.id) ?? 1e9) - (full.order.get(b.id) ?? 1e9)); }
+    ord = lo.byOrd!;
+  }
+  if (mode !== 'norm' && !lo.sig && opt.ref === undefined) lo.sig = itemsSig(items);
+  const REF = mode === 'norm' ? 0 : (opt.ref !== undefined ? opt.ref : refMaxTotal(items, lo.sig));
+  const KNEE = mode === 'norm' ? 0 : Math.min(REF, opt.knee !== undefined ? opt.knee : refKnee(items, lo.sig));
   const TOPD = KNEE > 0 ? Math.min(REF, KNEE * 1.15) : REF;      // the displayed peak
   /** a column's total as drawn: itself up to the knee, compressed above it */
   const shown = (t: number) => (t <= KNEE || REF <= KNEE ? t : KNEE + (t - KNEE) * (TOPD - KNEE) / (REF - KNEE));
   /* THE COLUMNS END ON THE WINDOW'S EDGE (audit N19). `y += STEP` stopped wherever the
      step ran out, up to a step short of d1, so the plate's right edge was whatever the
      last whole step happened to reach. N equal steps with the last one pinned to d1. */
+  // The columns stop at the corpus's last year: past it every weight is 0, and the
+  // zero-thickness end points pulled every living ribbon into one point at the stack's middle.
+  const e1 = Math.max(d0 + 1e-6, Math.min(d1, lo.hi));
   const STEP = Math.max(2, (d1 - d0) / Math.max(W, 1) * 2);
-  const N = Math.max(1, Math.ceil((d1 - d0) / STEP));
+  const N = Math.max(1, Math.ceil((e1 - d0) / STEP));
   // Only the ribbons whose span meets the window can weigh anything in it: wAt is exactly
   // 0 outside a span, so the rest add nothing to any column and draw no path. Walking just
   // these, in stack order, gives the same columns and paths as walking all of them.
   const live: number[] = [];
-  for (let k = 0; k < ord.length; k++) if (!(ord[k].end < d0 || ord[k].start > d1)) live.push(k);
+  for (let k = 0; k < ord.length; k++) if (!(ord[k].end < d0 || ord[k].start > e1)) live.push(k);
+  const ys: number[] = [];
+  for (let i = 0; i <= N; i++) ys.push(i === N ? e1 : d0 + (e1 - d0) * i / N);
+  const fade = opt.fade;
   const cols: any[] = []; let maxTotal = 0;
-  for (let i = 0; i <= N; i++) {
-    const y = i === N ? d1 : d0 + (d1 - d0) * i / N;
+  for (let i = 0; i < ys.length; i++) {
+    const y = ys[i];
     const act: any[] = []; const ws = new Float64Array(ord.length); let tot = 0;
     for (const k of live) {
-      const w = wAt(ord[k], y);
+      let w = wAt(ord[k], y);
+      if (fade && w > 0) { const f = fade.get(ord[k].id); if (f !== undefined) w *= f; }
       if (w > 0.001) { act.push([ord[k], w]); ws[k] = w; tot += w; }
     }
     if (tot > maxTotal) maxTotal = tot;
@@ -217,11 +246,13 @@ export function flowLayout(items: any[], W: number, H: number, d0: number, d1: n
      birth is a wedge opening from its neighbours' shared edge and the stack stays a
      partition: every pixel between its top and its bottom belongs to some ribbon. */
   const paths = new Map<string, any>();
+  let ext0 = Infinity, ext1 = -Infinity;           // the stack's top and bottom over the window
   for (let i = 0; i < cols.length; i++) {
     const c = cols[i], prev = cols[i - 1], next = cols[i + 1];
     const scale = mode === 'norm' ? (c.tot > 0 ? H / c.tot : 0)
       : (TOPD > 0 && c.tot > 0 ? H * 0.94 / TOPD * shown(c.tot) / c.tot : 0);
     let acc = mode === 'norm' ? 0 : (H - c.tot * scale) / 2;
+    if (c.tot > 0) { if (acc < ext0) ext0 = acc; if (acc + c.tot * scale > ext1) ext1 = acc + c.tot * scale; }
     for (const k of live) {
       const w = c.ws[k], h = w * scale;
       if (w > 0 || (prev && prev.ws[k] > 0) || (next && next.ws[k] > 0)) {
@@ -232,7 +263,8 @@ export function flowLayout(items: any[], W: number, H: number, d0: number, d1: n
       acc += h;
     }
   }
-  return { paths, cols, order, kids, pars, set, maxTotal, ref: REF };
+  if (!(ext1 > ext0)) { ext0 = H / 2; ext1 = H / 2; }
+  return { paths, cols, order, kids, pars, set, maxTotal, ref: REF, ext: [ext0, ext1] as [number, number] };
 }
 
 // great traditions / ideological trunks → a stable hue each, matched against stream ids
@@ -332,10 +364,63 @@ export function Ribbons(cfg: RibbonCfg) {
     /** The visible list, kept while the items and the region chips stand, so the stack's
      *  order (flowLayout's lineageOrder) is worked out once and not on every frame. */
     _vis: { items: null as any[] | null, n: -1, off: '', list: [] as any[] },
+    /** A region change in progress: the union drawn meanwhile, who leaves, who comes,
+     *  and the two sets' scale references, eased between over a quarter second. */
+    _ease: null as null | { t0: number; union: any[]; gone: string[]; come: string[]; a: { ref: number; knee: number }; b: { ref: number; knee: number } },
+    /* VERTICAL ZOOM AND PAN. The stack is laid out vz times the plate's height, vz rising
+       with the horizontal zoom but damped (vzFor), and `vc` is the layout fraction at the
+       plate's middle. OY is where the layout's 0 landed on the last paint, after the clamp. */
+    vc: 0.5, OY: 26, _PH: 1, _LH: 1, _Wp: 1, homeSpan: cfg.d1 - cfg.d0,
+    /** The region bar's bottom edge in canvas px (0: no bar); the plate starts under it. */
+    barB: 0,
     _raf: 0,
     schedule() {
       if (this._raf) return;
       this._raf = requestAnimationFrame(() => { this._raf = 0; this.render(); });
+    },
+    vzFor(span: number) { return clamp(Math.pow(this.homeSpan / Math.max(span, 1), 0.35), 1, 5); },
+    /** Zooming to span `s` keeps the layout point under canvas y `my` where it is, then
+     *  carries it by `dy` (a pinch's midpoint). Read off the last paint, so off a clamped view. */
+    zoomV(my: number, s: number, dy: number) {
+      const LH = this._LH, L2 = this._PH * this.vzFor(s);
+      const f = (my - this.OY) / LH;
+      this.vc = (this.TOP + this._PH / 2 - (my + dy - f * L2)) / L2;
+    },
+    /** Move the stack by `px` on screen (positive: down), from where the last paint put it. */
+    panV(px: number) {
+      this.vc = (this.TOP + this._PH / 2 - (this.OY + px)) / this._LH;
+    },
+    /** The items drawn: all of them but the switched-off regions, kept while neither changes. */
+    visList(): any[] {
+      const offK = this.off.size ? [...this.off].sort().join(',') : '';
+      const V = this._vis;
+      if (V.items !== this.items || V.n !== this.items.length || V.off !== offK) {
+        V.items = this.items; V.n = this.items.length; V.off = offK;
+        V.list = this.items.filter(i => !this.off.has(i.region));
+      }
+      return V.list;
+    },
+    /** Switch regions off (item region codes), the stack re-flowing with a quick ease. */
+    setOff(next: Set<string>) {
+      const prev = this.visList();
+      this.off = next;
+      const now = this.visList();
+      if (prev !== now && this.cv && this.cv.clientWidth && !reduceMotion() && (prev.length || now.length)) {
+        const was = new Set(prev.map(i => i.id)), is = new Set(now.map(i => i.id));
+        const union = this.items.filter(i => was.has(i.id) || is.has(i.id));
+        const a = prev.length ? flowRef(prev) : flowRef(now), b = now.length ? flowRef(now) : a;
+        this._ease = { t0: performance.now(), union, a, b,
+          gone: prev.filter(i => !is.has(i.id)).map(i => i.id), come: now.filter(i => !was.has(i.id)).map(i => i.id) };
+      } else this._ease = null;
+      this.render();
+    },
+    /** Where a ribbon's columns reach a year: the nearest index (the columns are not evenly spaced). */
+    idxAt(a: any, y: number): number {
+      const t = a.top; let lo = 0, hi = t.length - 1;
+      if (y <= t[0][0]) return 0;
+      if (y >= t[hi][0]) return hi;
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (t[m][0] <= y) lo = m; else hi = m; }
+      return y - t[lo][0] <= t[hi][0] - y ? lo : hi;
     },
     // Side inset, in px. This used to be a bare 10 and the canvas used to sit inside a
     // padded card that supplied the rest; full-bleed, 10px put centred axis labels and
@@ -422,12 +507,10 @@ export function Ribbons(cfg: RibbonCfg) {
      *  that asked for it. */
     rectOf(b: any, mx?: number): DOMRect {
       const r = this.cv.getBoundingClientRect();
-      const G = this.PAD, Wp = this.cv.clientWidth - G * 2, TOP = this.TOP, a = b.a, n = a.top.length;
+      const G = this.PAD, Wp = this.cv.clientWidth - G * 2, TOP = this.OY, a = b.a, n = a.top.length;
       let bi = 0;
       if (mx !== undefined) {
-        const x0 = G + (a.top[0][0] - this.d0) / (this.d1 - this.d0) * Wp;
-        const x1 = G + (a.top[n - 1][0] - this.d0) / (this.d1 - this.d0) * Wp;
-        bi = clamp(Math.round((mx - x0) / Math.max(x1 - x0, 1) * (n - 1)), 0, n - 1);
+        bi = this.idxAt(a, this.d0 + (mx - G) / Wp * (this.d1 - this.d0));
       } else {
         let bt = -1;
         for (let i = 0; i < n; i++) { const t = a.bot[i][1] - a.top[i][1]; if (t > bt) { bt = t; bi = i; } }
@@ -464,16 +547,24 @@ export function Ribbons(cfg: RibbonCfg) {
       // A PHONE'S PLATE IS THE SCREEN: no side inset (the ribbons run edge to edge), a thin
       // top, a short axis, and a bottom that stops above the card sheet and its tree.
       const phone = innerWidth < 760;
-      this.PAD = phone ? 0 : 22; this.TOP = phone ? 8 : 26;
-      const G = this.PAD, Wp = cw - G * 2, TOP = this.TOP;
+      this.PAD = phone ? 0 : 22; this.TOP = (phone ? 8 : 26) + this.barB;
+      const G = this.PAD, Wp = cw - G * 2, PT = this.TOP;
       let BOT = H - 30;
-      const offK = this.off.size ? [...this.off].sort().join(',') : '';
-      const V = this._vis;
-      if (V.items !== this.items || V.n !== this.items.length || V.off !== offK) {
-        V.items = this.items; V.n = this.items.length; V.off = offK;
-        V.list = this.items.filter(i => !this.off.has(i.region));
+      let vis = this.visList();
+      const opt: FlowLayoutOpt = { orderOf: this.items };
+      const E = this._ease;
+      if (E) {
+        const p = clamp((performance.now() - E.t0) / 280, 0, 1), e = 1 - Math.pow(1 - p, 3);
+        if (p >= 1) this._ease = null;
+        else {
+          vis = E.union;
+          opt.fade = new Map();
+          for (const id of E.gone) opt.fade.set(id, 1 - e);
+          for (const id of E.come) opt.fade.set(id, e);
+          opt.ref = E.a.ref + (E.b.ref - E.a.ref) * e; opt.knee = E.a.knee + (E.b.knee - E.a.knee) * e;
+          this.schedule();
+        }
       }
-      const vis = V.list;
       if (!vis.length) {
         // "None" is now a button, so an empty canvas is usually the reader's own doing —
         // saying "no data loaded" there would be a lie and a dead end.
@@ -481,12 +572,19 @@ export function Ribbons(cfg: RibbonCfg) {
         ctx.fillText(this.items.length
           ? 'Every region is hidden. Press All, or pick one, to bring the ribbons back.'
           : 'No data loaded for this view.', G + 10, H / 2);
+        this.lay = null; this.bands = [];
         this.paintStrip(null, null);
         return;
       }
       if (phone) BOT = this.phoneBottom(vis, H) - 20;
-      const PH = BOT - TOP;
-      this.lay = flowLayout(vis, Wp, PH, this.d0, this.d1, this.mode);
+      const PH = BOT - PT, LH = PH * this.vzFor(this.d1 - this.d0);
+      this.lay = flowLayout(vis, Wp, LH, this.d0, this.d1, this.mode, opt);
+      // the layout's 0 on the canvas: the stack centred while it fits, else `vc` held inside it
+      const [e0, e1] = this.lay.ext;
+      const TOP = e1 - e0 <= PH ? PT + PH / 2 - (e0 + e1) / 2
+        : clamp(PT + PH / 2 - this.vc * LH, PT + PH - e1 - 6, PT - e0 + 6);
+      const tall = e1 - e0 > PH;
+      this.OY = TOP; this._PH = PH; this._LH = LH; this._Wp = Wp;
       this.plateNames = [...this.lay.paths.values()].map((a: any) => String(a.p.name));
       const X = (y: number) => G + (y - this.d0) / (this.d1 - this.d0) * Wp;
       const q = this.q.toLowerCase();
@@ -606,12 +704,20 @@ export function Ribbons(cfg: RibbonCfg) {
         if (ts.length < 60 && st / span * Wp >= Math.max(0, ...ts.map(t => t.w)) + 16) break;
       }
       ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.beginPath();
-      for (const t of ticks) { const x = X(t.y); ctx.moveTo(x, TOP - 6); ctx.lineTo(x, BOT + 4); }
+      for (const t of ticks) { const x = X(t.y); ctx.moveTo(x, PT - 6); ctx.lineTo(x, BOT + 4); }
       ctx.globalAlpha = .3; ctx.stroke(); ctx.globalAlpha = 1;
       const outlines: (() => void)[] = [];
       ctx.lineJoin = 'round';
+      // a stack taller than the plate is cut at the plate's edges, and a ribbon wholly
+      // above or below them is not drawn, hit-tested or named
+      if (tall) { ctx.save(); ctx.beginPath(); ctx.rect(0, PT - 4, cw, PH + 8); ctx.clip(); }
       for (const [id, a] of this.lay.paths) {
         if (a.top.length < 2) continue;
+        if (tall) {
+          let y0 = Infinity, y1 = -Infinity;
+          for (let i = 0; i < a.top.length; i++) { if (a.top[i][1] < y0) y0 = a.top[i][1]; if (a.bot[i][1] > y1) y1 = a.bot[i][1]; }
+          if (TOP + y1 < PT - 4 || TOP + y0 > BOT + 4) continue;
+        }
         const p = a.p, col = this.colorOf(p, T);
         const offKin = !!(kin && !kin.has(id));
         const offQuery = !!(q && !p.name.toLowerCase().includes(q));
@@ -679,6 +785,7 @@ export function Ribbons(cfg: RibbonCfg) {
         }
       }
       ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.lineWidth = 1;
+      if (tall) ctx.restore();
       // axis years, under the plate (the grid lines were drawn before the ribbons)
       ctx.font = fAxis; ctx.fillStyle = T.ink2; ctx.textAlign = 'center';
       for (const t of ticks) ctx.fillText(t.text, clamp(X(t.y), t.w / 2 + 8, cw - t.w / 2 - 8), BOT + (phone ? 14 : 20));
@@ -695,6 +802,8 @@ export function Ribbons(cfg: RibbonCfg) {
       // its neighbour.
       ctx.textAlign = 'center';
       const placed: number[][] = [];
+      // names stay on the plate: what lies above and below it counts as taken
+      if (tall) placed.push([-1e5, -1e5, 1e5, PT - 2], [-1e5, BOT + 2, 1e5, 1e5]);
       // The strip is a DOM element that may lie over the plate (under a card that stands
       // over it, or in its fallback spot). It is painted and placed first so that it has
       // its final box, and then it is an obstacle like any placed name: nothing is
@@ -705,7 +814,7 @@ export function Ribbons(cfg: RibbonCfg) {
         const r = this.strip.getBoundingClientRect(), c = this.cv.getBoundingClientRect();
         if (r.width) placed.push([r.left - c.left - 4, r.top - c.top - 4, r.right - c.left + 4, r.bottom - c.top + 4]);
       }
-      this.placeForced(ctx, T, forced, placed, X, cw, G, TOP, BOT);
+      this.placeForced(ctx, T, forced, placed, X, cw, G, PT, BOT, TOP);
       ctx.textAlign = 'center';
       const named: string[] = [];
       for (const L of labels.slice().sort((a, b) => b.bt - a.bt)) {
@@ -723,20 +832,22 @@ export function Ribbons(cfg: RibbonCfg) {
       if (this.hoverX !== null && this.hoverX > G && this.hoverX < cw) {
         const yr = this.d0 + (this.hoverX - G) / Wp * span;
         ctx.strokeStyle = T.accent; ctx.globalAlpha = .5; ctx.beginPath();
-        ctx.moveTo(this.hoverX, TOP - 6); ctx.lineTo(this.hoverX, BOT + 2); ctx.stroke(); ctx.globalAlpha = 1;
-        yearPill(ctx, T, this.hoverX, 2, fmtYear(yr));
+        ctx.moveTo(this.hoverX, PT - 6); ctx.lineTo(this.hoverX, BOT + 2); ctx.stroke(); ctx.globalAlpha = 1;
+        yearPill(ctx, T, this.hoverX, this.barB + 2, fmtYear(yr));
       }
       if (cfg.onRender) cfg.onRender(this);
     },
     at(mx: number, my: number) {
-      const G = this.PAD, Wp = this.cv.clientWidth - G * 2, TOP = this.TOP;
+      const G = this.PAD, Wp = this.cv.clientWidth - G * 2, TOP = this.OY;
       if (!this.bands) return null;
+      if (my < this.TOP - 4 || my > this.TOP + this._PH + 4) return null;
+      const yr = this.d0 + (mx - G) / Wp * (this.d1 - this.d0);
       for (const b of this.bands) {
         const a = b.a; const n = a.top.length;
         const x0 = G + (a.top[0][0] - this.d0) / (this.d1 - this.d0) * Wp;
         const x1 = G + (a.top[n - 1][0] - this.d0) / (this.d1 - this.d0) * Wp;
         if (mx < x0 - 2 || mx > x1 + 2) continue;
-        const t = clamp(Math.round((mx - x0) / Math.max(x1 - x0, 1) * (n - 1)), 0, n - 1);
+        const t = this.idxAt(a, yr);
         if (my >= TOP + a.top[t][1] - 1 && my <= TOP + a.bot[t][1] + 1) return b;
       }
       return null;
@@ -772,7 +883,13 @@ export function Ribbons(cfg: RibbonCfg) {
       const x0 = X(a.top[0][0]), x1 = X(a.top[n - 1][0]);
       const lo = Math.max(x0 + 4, 8) + half, hi = Math.min(x1 - 4, cw - 8) - half;
       if (hi < lo) return null;
-      const idx = (x: number) => clamp(Math.round((x - x0) / Math.max(x1 - x0, 1) * (n - 1)), 0, n - 1);
+      const idx = (x: number) => {
+        let lo = 0, hi = n - 1;
+        if (x <= x0) return 0;
+        if (x >= x1) return hi;
+        while (hi - lo > 1) { const m = (lo + hi) >> 1; if (X(a.top[m][0]) <= x) lo = m; else hi = m; }
+        return x - X(a.top[lo][0]) <= X(a.top[hi][0]) - x ? lo : hi;
+      };
       const up = size * 0.5, dn = size * 0.55, need = up + dn - 4;
       const mid = (k: number) => (a.top[k][1] + a.bot[k][1]) / 2;
       const steps = Math.min(64, Math.floor((hi - lo) / 6));
@@ -860,7 +977,7 @@ export function Ribbons(cfg: RibbonCfg) {
      *  dot; when every row is taken it is drawn anyway, because these are the names the
      *  reader asked for and absence is the one wrong answer. */
     placeForced(ctx: CanvasRenderingContext2D, T: Tokens, forced: ForcedName[], placed: number[][],
-      X: (y: number) => number, cw: number, G: number, TOP: number, BOT: number) {
+      X: (y: number) => number, cw: number, G: number, TOP: number, BOT: number, OY = TOP) {
       if (!forced.length) return;
       const hit = (b: number[]) => placed.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
       const rank = { look: 0, sel: 1, before: 2, after: 3 };
@@ -870,7 +987,7 @@ export function Ribbons(cfg: RibbonCfg) {
           const size = F.bt >= 24 ? 13 : 12;
           const f = fontUI(size, F.role === 'sel' || F.role === 'look' ? 700 : 600);
           ctx.font = f;
-          const at = this.fitName(ctx, F.text, size, X, TOP, cw, placed, F.a, f);
+          const at = this.fitName(ctx, F.text, size, X, OY, cw, placed, F.a, f);
           if (at) { placed.push(at.box); this.nameIn(ctx, at.text, at.x, at.y, F.fill, at.tilt); continue; }
         }
         // 2. a tag at the end that touches the selection
@@ -882,7 +999,7 @@ export function Ribbons(cfg: RibbonCfg) {
         const n = F.a.top.length;
         const si = F.role === 'before' ? n - 1 : (F.role === 'after' ? 0 : F.bi);
         const ax = clamp(X(F.a.top[si][0]), G, cw - G);
-        const ay = TOP + (F.a.top[si][1] + F.a.bot[si][1]) / 2;
+        const ay = OY + (F.a.top[si][1] + F.a.bot[si][1]) / 2;
         let left = F.role === 'before' ? ax - 9 - w : (F.role === 'after' ? ax + 9 : ax - w / 2);
         left = clamp(left, 8, cw - w - 8);
         let top = ay - TH / 2;
@@ -1352,7 +1469,7 @@ export function Ribbons(cfg: RibbonCfg) {
       // own pointerdown runs, a second finger has already set `multi`.
       let drag: any = null;
       const startDrag = (p: { clientX: number; clientY: number }) => {
-        drag = { x: p.clientX, y: p.clientY, d0: this.d0, d1: this.d1, moved: false };
+        drag = { x: p.clientX, y: p.clientY, d0: this.d0, d1: this.d1, oy: this.OY, moved: false };
       };
       /** Is this move a PAN rather than a look? Asked of the event itself rather than read
        *  off `drag.moved`, because the hover listener runs BEFORE the pan listener on the
@@ -1371,6 +1488,7 @@ export function Ribbons(cfg: RibbonCfg) {
           const yc = this.d0 + (prev.cx - r.left - G) / Wp * (this.d1 - this.d0);
           const s = clamp((this.d1 - this.d0) * (prev.d / now.d), 60, 16000);
           const frac = (yc - this.d0) / (this.d1 - this.d0);
+          this.zoomV(prev.cy - r.top, s, now.cy - prev.cy);
           this.d0 = yc - frac * s; this.d1 = this.d0 + s;
           const dy = (now.cx - prev.cx) / Wp * s;         // then carry it with the midpoint
           this.d0 -= dy; this.d1 -= dy;
@@ -1424,9 +1542,18 @@ export function Ribbons(cfg: RibbonCfg) {
       cv.addEventListener('wheel', e => {
         e.preventDefault(); this._anim++;
         const r = cv.getBoundingClientRect(); const G = this.PAD, Wp = cv.clientWidth - G * 2;
+        const u = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? cv.clientHeight : 1);
+        // the Timeline's wheel grammar: shift is the second axis, alt or a sideways swipe
+        // pans time, anything else zooms both axes about the pointer
+        if (e.shiftKey) { this.panV(-(e.deltaY || e.deltaX) * u); this.schedule(); return; }
+        if (e.altKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+          const d = (Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX) * u / Wp * (this.d1 - this.d0);
+          this.d0 += d; this.d1 += d; this.schedule(); return;
+        }
         const yc = this.d0 + (e.clientX - r.left - G) / Wp * (this.d1 - this.d0);
-        const f = Math.pow(1.0018, e.deltaY); const s = clamp((this.d1 - this.d0) * f, 60, 16000);
+        const f = Math.pow(1.0018, e.deltaY * u); const s = clamp((this.d1 - this.d0) * f, 60, 16000);
         const frac = (yc - this.d0) / (this.d1 - this.d0);
+        this.zoomV(e.clientY - r.top, s, 0);
         this.d0 = yc - frac * s; this.d1 = this.d0 + s; this.schedule();   // a trackpad sends several a frame
       }, { passive: false });
       cv.addEventListener('pointerdown', e => {
@@ -1474,7 +1601,9 @@ export function Ribbons(cfg: RibbonCfg) {
         const dx = e.clientX - drag.x;
         if (Math.abs(dx) > slopFor(e) || Math.abs(e.clientY - drag.y) > slopFor(e)) drag.moved = true;
         const dy = dx / Wp * (drag.d1 - drag.d0);
-        this.d0 = drag.d0 - dy; this.d1 = drag.d1 - dy; this.render();
+        this.d0 = drag.d0 - dy; this.d1 = drag.d1 - dy;
+        if (drag.moved) this.vc = (this.TOP + this._PH / 2 - (drag.oy + e.clientY - drag.y)) / this._LH;
+        this.schedule();
       });
       // A selection made ANYWHERE — the timeline, the map, the cube, search — lights
       // up its ribbon here, and one made here survives leaving the view, because
@@ -1524,15 +1653,29 @@ export function Ribbons(cfg: RibbonCfg) {
       this.render();
       return true;
     },
+    /** The vertical framing for window a–b: the selection's ribbon at the plate's middle,
+     *  where it is thickest in that window; with nothing selected here, the stack's middle. */
+    vcFor(a: number, b: number): number {
+      const id = this.localSel(), vis = this.visList();
+      if (!id || !this.cv || !vis.some(i => i.id === id)) return 0.5;
+      const LH = this._PH * this.vzFor(b - a);
+      const L = flowLayout(vis, this._Wp, LH, a, b, this.mode);
+      const p = L.paths.get(id); if (!p) return 0.5;
+      let bi = 0, bt = -1;
+      for (let i = 0; i < p.top.length; i++) { const t = p.bot[i][1] - p.top[i][1]; if (t > bt) { bt = t; bi = i; } }
+      return (p.top[bi][1] + p.bot[bi][1]) / 2 / LH;
+    },
     animTo(a: number, b: number) {
       // one tween at a time: a newer one (or the reader's own drag, wheel or pinch) wins
       const run = ++this._anim;
-      if (reduceMotion()) { this.d0 = a; this.d1 = b; this.render(); return; }
+      const V0 = this._LH ? (this.TOP + this._PH / 2 - this.OY) / this._LH : this.vc, V1 = this.vcFor(a, b);
+      if (reduceMotion()) { this.d0 = a; this.d1 = b; this.vc = V1; this.render(); return; }
       const A = this.d0, B = this.d1, t0 = performance.now();
       const step = (t: number) => {
         if (run !== this._anim) return;
         const p = clamp((t - t0) / 620, 0, 1), e = p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
-        this.d0 = A + (a - A) * e; this.d1 = B + (b - B) * e; this.render(); if (p < 1) requestAnimationFrame(step);
+        this.d0 = A + (a - A) * e; this.d1 = B + (b - B) * e; this.vc = V0 + (V1 - V0) * e;
+        this.render(); if (p < 1) requestAnimationFrame(step);
       };
       requestAnimationFrame(step);
     },
@@ -1607,122 +1750,36 @@ export const REGIONNAMES: Record<string, string> = {
   ...REGION_NAME, ME: 'Middle East', AM: 'Americas & Oceania', AF: 'Africa',
 };
 
-// ================= region filter — All / None / only =================
-// "Disable/enable all categories so I can choose just specific ones" shipped for the
-// timeline's #catRow and stopped there; these chips are the same need, so they get the
-// same three verbs, the same words and the same restore-what-I-had behaviour. Flow.off is
-// the single source of truth — everything below is only a different way of writing it.
-let REGIONS: string[] = [];
-// what the reader was looking at before they isolated one region, so "back" can restore it
-let regionPrevOff: Set<string> | null = null;
-const regionIsSolo = (rg?: string) =>
-  REGIONS.length > 1 && Flow.off.size === REGIONS.length - 1 && (rg === undefined || !Flow.off.has(rg));
-
-function regionAll() { Flow.off.clear(); regionPrevOff = null; syncRegionChips(); Flow.render(); }
-function regionNone() {
-  if (Flow.off.size !== REGIONS.length) regionPrevOff = new Set(Flow.off);
-  Flow.off = new Set(REGIONS);
-  syncRegionChips(); Flow.render();
-}
-function regionToggle(rg: string) {
-  if (Flow.off.has(rg)) Flow.off.delete(rg); else Flow.off.add(rg);
-  syncRegionChips(); Flow.render();
-}
-function regionSolo(rg: string) {
-  if (regionIsSolo(rg)) {
-    Flow.off = regionPrevOff ? new Set(regionPrevOff) : new Set<string>();
-    regionPrevOff = null;
-  } else {
-    if (!regionIsSolo()) regionPrevOff = new Set(Flow.off);   // don't clobber it while hopping solo→solo
-    Flow.off = new Set(REGIONS.filter(r => r !== rg));
-  }
-  syncRegionChips(); Flow.render();
-}
-function syncRegionChips() {
-  document.querySelectorAll<HTMLElement>('#flowRegionRow .chip[data-region]').forEach(ch => {
-    const rg = ch.dataset.region!, name = REGIONNAMES[rg] || rg;
-    const shown = !Flow.off.has(rg), solo = regionIsSolo(rg);
-    ch.classList.toggle('on', shown);
-    ch.setAttribute('aria-pressed', String(shown));
-    const only = ch.querySelector<HTMLElement>('.only');
-    if (only) only.textContent = solo ? 'back' : 'only';
-    ch.title = solo
-      ? `${name} is the only region showing. BACK (or ⌥/Alt-click, or Alt+Enter) restores the set you had before.`
-      : `${name} — click to show or hide. ONLY (or ⌥/Alt-click, or Alt+Enter) isolates this region.`;
-  });
-  const cnt = $('#flowRegionCount');
-  if (cnt) cnt.textContent = `${REGIONS.length - Flow.off.size} of ${REGIONS.length}`;
-}
-// Appends into the EXISTING #flowRegionRow (Lab.tsx owns that element) — append only,
-// never restructure.
-function buildRegionRow() {
-  const row = $('#flowRegionRow'); if (!row) return;
-  REGIONS = [...new Set(POLITIES.map(p => p.region))].filter(Boolean) as string[];
-  if (row.querySelector('[data-region]')) { syncRegionChips(); return; }   // already built (HMR / re-init)
-  const OFF = '.45';                                             // resting opacity of the "only" affordance
-
-  // All / None are VERBS, not filters — .chip.catall in globals.css deliberately gives
-  // them no swatch and no pressed state, so nothing is set inline. The live state they act
-  // on is carried by the "n of 5" readout instead.
-  const master = (kind: 'all' | 'none', label: string, hint: string) => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'chip catall'; b.dataset.regionall = kind;
-    b.textContent = label; b.title = hint;
-    b.addEventListener('click', () => (kind === 'all' ? regionAll() : regionNone()));
-    row.appendChild(b);
-  };
-  master('all', 'All', 'Show every region');
-  master('none', 'None', 'Hide every region — then click the one or two you want');
-
-  const cnt = document.createElement('span');
-  cnt.className = 'note'; cnt.id = 'flowRegionCount';
-  cnt.style.cssText = 'font-variant-numeric:tabular-nums';
-  row.appendChild(cnt);
-
-  const sep = document.createElement('span');
-  sep.setAttribute('aria-hidden', 'true');
-  sep.style.cssText = 'flex:none;align-self:center;width:1px;height:15px;background:var(--line)';
-  row.appendChild(sep);
-
-  for (const rg of REGIONS) {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'chip on'; b.dataset.region = rg;
-    b.setAttribute('aria-pressed', 'true');
-    // the "only" tag is a mouse target INSIDE the button, so it must not be focusable
-    // itself (interactive content may not nest). aria-keyshortcuts is the keyboard route
-    // and, unlike a title tooltip, screen readers announce it.
-    b.setAttribute('aria-keyshortcuts', 'Alt+Enter');
-    const hue = Flow.hues[rg] !== undefined ? Flow.hues[rg] : 280;
-    b.innerHTML = `<span class="dot" style="background:hsl(${hue} 45% 52%)"></span>${REGIONNAMES[rg] || rg}` +
-      `<span class="only" aria-hidden="true" style="padding-left:7px;` +
-      `border-left:1px solid var(--line);font-size:var(--tl-text-2xs,10px);` +
-      `color:var(--tl-ink-3);` +                                    // sentence case, as everywhere else
-      `opacity:${OFF}">only</span>`;
-    b.addEventListener('click', e => {
-      const t = e.target as HTMLElement | null;
-      if ((t && t.closest && t.closest('.only')) || e.altKey || e.metaKey) regionSolo(rg);
-      else regionToggle(rg);
-    });
-    // a keyboard-activated click carries no modifier state in Chromium, so Alt+Enter /
-    // Alt+Space must be caught here or the isolate has no keyboard route at all
-    b.addEventListener('keydown', e => {
-      if (e.altKey && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); regionSolo(rg); }
-    });
-    const only = b.querySelector<HTMLElement>('.only')!;
-    const fade = (v: string) => { only.style.opacity = v; };
-    b.addEventListener('pointerenter', () => fade('1'));
-    b.addEventListener('pointerleave', () => fade(OFF));
-    b.addEventListener('focus', () => fade('1'));
-    b.addEventListener('blur', () => fade(OFF));
-    row.appendChild(b);
-  }
-  syncRegionChips();
+// ================= region filter — the shared one (regions.ts) =================
+// Flow.off holds the polities' own region codes; it is derived from the shared set, so
+// "Middle East & Africa" off hides the ME and AF polities alike.
+const FLOW_REGIONS: RegionKey[] = ['EU', 'ME', 'AS', 'AM'];
+function offFromStore(): Set<string> {
+  const out = new Set<string>();
+  for (const p of POLITIES) if (p.region && !regionOn(regionOfPolity(p))) out.add(p.region);
+  return out;
 }
 
 export function initFlow() {
   Flow.items = POLITIES;
+  Flow.off = offFromStore();
   Flow.init();
-  buildRegionRow();
+  const box = Flow.cv && Flow.cv.parentElement;
+  if (box && !box.querySelector(':scope > .tl-regionbar')) {
+    const bar = mountRegionBar(box, {
+      regions: FLOW_REGIONS, label: 'Regions shown in Flow',
+      dot: k => `hsl(${Flow.hues[k] ?? 280} 45% 52%)`,
+    }).el;
+    // the plate starts under the bar, so no ribbon or name hides behind it
+    const measure = () => {
+      const b = bar.offsetHeight ? bar.offsetTop + bar.offsetHeight : 0;
+      if (b !== Flow.barB) { Flow.barB = b; if (Flow.cv.clientWidth) Flow.render(); }
+    };
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(measure).observe(bar);
+    addEventListener('resize', measure);
+    measure();
+  }
+  subscribeRegions(() => Flow.setOff(offFromStore()));
   /* #flowRome AND #flowSplit ARE GONE, HANDLERS AND MARKUP TOGETHER.
      "Follow rome and great split - remove." They were two hardcoded flights —
      to 300 BCE–900 and to 180–820 — kept from the prototype, when this view had
