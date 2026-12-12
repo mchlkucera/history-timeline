@@ -21,7 +21,7 @@
    ============================================================================= */
 import '../styles/timerail.css';
 import { A0, OVER, YMIN, YREF, axisTick, fmtBig, fmtY, fontUI, textW, timeTicks, tv, ty } from './shared';
-import { EONS, ERAS, ERA_RGB, MARKS, PERIODS } from './globe/eras';
+import { COSMIC, EONS, ERAS, ERA_RGB, MARKS, PERIODS } from './globe/eras';
 
 /** Which caption belongs to which view. Ids the renderers write into. */
 const READING_ID: Record<string, string> = {
@@ -387,8 +387,8 @@ export function railPaint(scale: HTMLElement) {
    keeps its tick and drops the name. A click on one goes to its year (Lab.tsx,
    the scale's pointerdown).
 
-   Before the Earth formed there is nothing here: that stretch of the rail
-   stays as it was. */
+   Before the Earth formed the strip wears the cosmic phases (eras.ts COSMIC)
+   the same way, back to the Big Bang, where the Map turns 3D (cosmos.ts). */
 type Seg = { name: string; from: number; to: number };
 const LEVELS: Seg[][] = [EONS, ERAS, PERIODS];
 const BAND_FONT = () => fontUI(10, 500);
@@ -411,8 +411,8 @@ function kidsOf(s: Seg, L: number): { c: Seg[]; n: number } | null {
 }
 const SLIVER = 24, PAD = 14;
 function deepLayer(a: number, span: number, W: number): string {
-  const seam = tv(YREF - A0), earth = tv(YREF - ERAS[0].from * 1e6);
-  if (!(a < seam) || a + span < earth) return '';
+  const seam = tv(YREF - A0), first = tv(YREF - COSMIC[0].from * 1e6);
+  if (!(a < seam) || a + span < first) return '';
   const x = (ma: number) => (tv(YREF - ma * 1e6) - a) / span * W;   // px from the left
   const vis = (s: Seg): [number, number] => [Math.max(0, x(s.from)), Math.min(W, x(s.to))];
   const fits = (s: Seg) => { const [l, r] = vis(s); return r - l >= measure(s.name, BAND_FONT()) + PAD; };
@@ -424,6 +424,14 @@ function deepLayer(a: number, span: number, W: number): string {
     if (r - l <= 0) continue;
     const [cr, cg, cb] = ERA_RGB[e.tone];
     html += `<i class="tl-scale__eon" style="left:${p(l)}%;width:${p(r - l)}%;--tl-eon:${cr},${cg},${cb}"></i>`;
+  }
+  // before the Earth: the cosmic phases, a tone and a name where it fits
+  for (const c of COSMIC) {
+    const [l, r] = vis(c);
+    if (r - l <= 0) continue;
+    html += `<i class="tl-scale__eon" style="left:${p(l)}%;width:${p(r - l)}%;--tl-eon:${c.rgb.join(',')}"></i>`;
+    const edge = x(c.from) > 0.5 ? ' data-edge' : '';
+    html += `<span class="tl-scale__eonname"${edge} style="left:${p(l)}%;width:${p(r - l)}%">${fits(c) ? c.name : ''}</span>`;
   }
   // the names, coarsest rung that fits
   const name = (s: Seg, L: number) => {
