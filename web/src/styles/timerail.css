@@ -13,17 +13,21 @@
      on every view, so the readout does not move when the chip is not there */
   --tl-rail-lead: 0px;
   --tl-rail-readout: 188px;
-  grid-template-columns: var(--tl-rail-lead) auto var(--tl-rail-readout) auto minmax(0, 1fr);
+  /* the controls' column is empty (0) on desktop, where ‹ ▶ › float above the
+     year; a phone puts them in it, between the year and the ruler */
+  --tl-rail-ctl: 0px;
+  position: relative;
+  grid-template-columns: var(--tl-rail-lead) var(--tl-rail-readout) var(--tl-rail-ctl) minmax(0, 1fr);
 }
 #timerail > .tl-timerail__tools,
 #timerail > .tl-timerail__read { display: none !important; }
-#timerail > .tl-scale { grid-column: 5; grid-row: 1; }
+#timerail > .tl-scale { grid-column: 4; grid-row: 1; }
 
 /* THE READOUT: one cell, one type size, left-aligned at the same x everywhere.
    A year ("1064") and a window ("29 BCE – 2157") are both measurements, so
    they take the same 18px mono; the quiet subline is the span or the snapshot. */
 #timerail > .tl-timerail__year {
-  grid-column: 3;
+  grid-column: 2;
   grid-row: 1;
   width: var(--tl-rail-readout);
   max-width: none;
@@ -69,60 +73,104 @@
 #timerail .tl-scale__tick[data-minor] { height: 6px; background: var(--tl-tick); }
 #timerail .tl-scale__marks .tl-scale__label { transform: translateX(-50%); }
 
-/* ── STEPS AND PLAY, either side of the year (Lab.tsx railRungs) ─────────────
-   Back on the left, forward and Play on the right, the way the scale runs.
-   Quiet text buttons: the year stays the loudest thing in the cell. */
-#timerail > .tl-railsteps {
-  grid-row: 1;
+/* ── THE TIME CONTROLS: ‹ ▶ › in a pill just above the year (Lab.tsx) ────────
+   "the play button and the year jumps could be on the left, right above the
+   year." The bar keeps only the year and the ruler, so it is the same on every
+   view; the pill floats over the stage's bottom-left corner, left-aligned with
+   the readout, and never over the ruler. In the material of the other floating
+   controls (the layers chip): film, hairline, the panel shadow. */
+#timerail > .tl-timectl {
+  position: absolute;
+  left: calc(var(--tl-rail-lead) + var(--tl-space-4));
+  bottom: calc(100% + var(--tl-space-4));
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 1px;
-  padding: 0 var(--tl-space-2);
+  padding: 2px;
+  border: var(--tl-border) solid var(--tl-rule);
+  border-radius: var(--tl-radius-panel);
+  background: var(--tl-surface-over);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--tl-shadow-panel);
 }
-#timerail > .tl-railsteps[data-side="back"] { grid-column: 2; padding-left: var(--tl-space-4); }
-#timerail > .tl-railsteps[data-side="fwd"] {
-  grid-column: 4;
-  padding-right: var(--tl-space-4);
-  border-right: var(--tl-border) solid var(--tl-rule-soft);
-}
-/* between its two step groups the readout centres, the way a date sits
-   between runningreality's buttons */
-#timerail > .tl-timerail__year {
-  border-right: 0;
-  position: relative;
-  align-items: center;
-  text-align: center;
-  padding: 0 var(--tl-space-3);
-}
-#timerail > .tl-timerail__year .tl-year { text-align: center; }
-.tl-railstep {
-  display: inline-flex;
-  align-items: center;
-  gap: 1px;
-  height: var(--tl-tap);
-  min-width: var(--tl-tap);
-  padding: 0 5px;
-  justify-content: center;
+#timerail[data-mode="legend"] > .tl-timectl { display: none; }
+/* the typed-year hint stands where the pill does: one thing at a time */
+#timerail:has(.tl-yearedit) > .tl-timectl { visibility: hidden; }
+#timerail .tl-timectl :is(.tl-timectl__btn, .tl-play) {
+  display: inline-grid;
+  place-items: center;
+  width: var(--tl-ctl);
+  height: var(--tl-ctl);
+  padding: 0;
   border: 0;
-  border-radius: var(--tl-radius-sm);
+  border-radius: var(--tl-radius-control);
   background: transparent;
   color: var(--tl-ink-2);
-  font: var(--tl-w-medium) var(--tl-text-2xs)/1 var(--tl-font-ui);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
   cursor: pointer;
+  /* a press-and-hold is a gesture, not a selection or a long-press menu */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
   transition: background var(--tl-dur-fast) var(--tl-ease), color var(--tl-dur-fast) var(--tl-ease);
 }
-@media (hover: hover) { .tl-railstep:hover { background: var(--tl-hover); color: var(--tl-ink); } }
-.tl-railstep:active { background: var(--tl-selected); }
-.tl-railstep svg { width: 11px; height: 11px; flex: none; }
-.tl-railplay { display: inline-grid; margin-left: var(--tl-space-2); }
+#timerail .tl-timectl :is(.tl-timectl__btn, .tl-play) svg { width: 14px; height: 14px; }
+#timerail .tl-timectl__btn svg { display: block; }
+@media (hover: hover) {
+  #timerail .tl-timectl :is(.tl-timectl__btn, .tl-play):hover { background: var(--tl-hover); color: var(--tl-ink); }
+}
+#timerail .tl-timectl__btn:active { background: var(--tl-surface-3); color: var(--tl-ink); }
+#timerail .tl-timectl :is(.tl-timectl__btn, .tl-play):focus-visible { outline: 1.5px solid var(--tl-focus-ring); outline-offset: -1.5px; }
+.tl-railplay { display: inline-grid; }
 .tl-railplay > .tl-play[hidden] { display: none; }
-/* views without a clock keep the slot, so the scale is the same width everywhere */
-.tl-railplay:not(:has(> .tl-play:not([hidden]))) { visibility: hidden; }
+/* a view without a clock (Horizon) has no play: the pill is ‹ › */
+.tl-railplay:not(:has(> .tl-play:not([hidden]))) { display: none; }
 .tl-railplay > .tl-play { grid-area: 1 / 1; }
-.tl-railplay > .tl-play[aria-pressed="true"] { color: var(--tl-accent); }
-#timerail[data-mode="legend"] > .tl-railsteps { visibility: hidden; }
+#timerail .tl-timectl .tl-play[aria-pressed="true"] { color: var(--tl-accent); background: var(--tl-selected); }
+
+/* THE STEP LABEL — "+100 y" beside the pill while ‹ › step, fading out after */
+.tl-timectl__step {
+  position: absolute;
+  left: calc(100% + var(--tl-space-3));
+  top: 50%;
+  padding: 3px var(--tl-space-3);
+  border-radius: var(--tl-radius-control);
+  background: var(--tl-ink);
+  color: var(--tl-surface);
+  font: var(--tl-w-medium) var(--tl-text-2xs)/1.2 var(--tl-font-ui);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-4px, -50%);
+  transition: opacity 240ms var(--tl-ease), transform 240ms var(--tl-ease);
+}
+.tl-timectl__step[data-show="true"] { opacity: 1; transform: translate(0, -50%); transition-duration: 80ms; }
+@media (prefers-reduced-motion: reduce) {
+  .tl-timectl__step, .tl-timectl__step[data-show="true"] { transition: opacity 120ms linear; transform: translate(0, -50%); }
+}
+
+/* THE PILL HAS ROOM OF ITS OWN on the Timeline. The lanes column's signpost
+   ("Culture, Ideas ↓", app.css .tl-lthemes) used to sit on the bar, exactly
+   where the pill now floats; it steps up above the pill, and the strip under it
+   stays solid, so no lane name runs under ‹ ▶ ›. */
+@media (min-width: 601px) {
+  .tl-app { --tl-timectl-room: calc(var(--tl-ctl) + 6px + 2 * var(--tl-space-4)); }
+  .tl-lthemes { bottom: var(--tl-timectl-room); }
+  .tl-lthemes::after {
+    content: ""; position: absolute; left: 0; right: 0; top: 100%;
+    height: var(--tl-timectl-room);
+    background: var(--tl-surface);
+    pointer-events: none;
+  }
+  .tl-layers__bar[data-open="false"] + .tl-lthemes { bottom: calc(var(--tl-timectl-room) + var(--tl-space-2)); }
+  .tl-layers__bar[data-open="false"] + .tl-lthemes::after { display: none; }
+}
+
+/* the readout: one cell, left of the ruler, ruled off from it */
+#timerail > .tl-timerail__year { border-right: var(--tl-border) solid var(--tl-rule-soft); position: relative; }
 
 /* ── THE YEAR TAKES A TYPED YEAR on the one-year views ──────────────────────── */
 #timerail > .tl-timerail__year[data-edit] { cursor: text; border-radius: var(--tl-radius-control); outline: none; }
@@ -240,18 +288,42 @@
 #timerail .tl-scale__span::before { left: -5px; }
 #timerail .tl-scale__span::after { right: -5px; }
 
-@media (max-width: 1023px) {
-  .tl-railstep[data-rung="0"] { display: none; }
-}
-@media (max-width: 759px) {
-  /* a phone keeps one step each side, chevron only, and Play: narrow but the
-     rail's full height to hit, so the scale keeps most of the width */
-  #timerail { --tl-rail-readout: 100px; }
-  .tl-railstep:not([data-rung="1"]) { display: none; }
-  .tl-railstep .tl-railstep__n { display: none; }
-  #timerail > .tl-railsteps { padding: 0; align-items: stretch; }
-  #timerail > .tl-railsteps .tl-railstep { height: auto; min-width: 24px; padding: 0; }
-  #timerail > .tl-railsteps .tl-railplay { align-self: center; }
-  #timerail > .tl-railsteps[data-side="fwd"] { padding-right: var(--tl-space-1); }
-  .tl-railplay { margin-left: 0; }
+/* ── PHONE: the controls sit IN the bar, between the year and the ruler ─────
+   "on mobile, it actually makes sense to put it in the middle of the
+   navigation because there's not much space there." Not floating over the
+   plot (nothing but the card may lie on it): a column of the bar, 36px
+   targets, the year still readable and the ruler keeping the rest. */
+@media (max-width: 600px) {
+  #timerail { --tl-rail-readout: 92px; --tl-rail-ctl: auto; }
+  #timerail > .tl-timerail__year { padding: 0 var(--tl-space-2); }
+  #timerail > .tl-timectl {
+    position: relative;
+    inset: auto;
+    grid-column: 3;
+    grid-row: 1;
+    align-self: center;
+    padding: 0 var(--tl-space-1);
+    gap: 0;
+    border: 0;
+    border-right: var(--tl-border) solid var(--tl-rule-soft);
+    border-radius: 0;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+    height: 100%;
+  }
+  #timerail .tl-timectl :is(.tl-timectl__btn, .tl-play) { width: 36px; height: 36px; }
+  #timerail:has(.tl-yearedit) > .tl-timectl { visibility: visible; }
+  /* the label stands above the bar, over the controls it names */
+  .tl-timectl__step {
+    left: 50%;
+    top: auto;
+    bottom: calc(100% + var(--tl-space-3));
+    transform: translate(-50%, 4px);
+  }
+  .tl-timectl__step[data-show="true"] { transform: translate(-50%, 0); }
+  @media (prefers-reduced-motion: reduce) {
+    .tl-timectl__step, .tl-timectl__step[data-show="true"] { transform: translate(-50%, 0); }
+  }
 }
