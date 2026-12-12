@@ -440,7 +440,9 @@ export function resetCatalogue() { _defs = null; _byId = null; }
 // ── the tree: a FLAT list, with groups as optional nodes in the same list ────
 // `show` — a lane KEPT open inside a folded group (Keep on its temporary row):
 // the group stays folded for the rest of its lanes, this one stays drawn.
-export type LNode = { t: 'L'; id: string; show?: true };
+// `shut` — a lane folded to one thin row that still names it. Optional, so a
+// v2 board saved before it existed loads unchanged.
+export type LNode = { t: 'L'; id: string; show?: true; shut?: true };
 export type GNode = { t: 'G'; id: string; name: string; collapsed: boolean; kids: LNode[] };
 export type TNode = LNode | GNode;
 
@@ -550,7 +552,10 @@ export const Layers = {
       for (const k of a) {
         if (!k || k.t !== 'L' || typeof k.id !== 'string') continue;
         if (!known.has(k.id) || seen.has(k.id)) continue;
-        seen.add(k.id); out.push(k.show === true ? { t: 'L', id: k.id, show: true } : { t: 'L', id: k.id });
+        seen.add(k.id);
+        const n: LNode = k.show === true ? { t: 'L', id: k.id, show: true } : { t: 'L', id: k.id };
+        if (k.shut === true) n.shut = true;
+        out.push(n);
       }
       return out;
     };
@@ -656,6 +661,23 @@ export const Layers = {
       if (k) return !nd.collapsed || !!k.show || this.temp.has(id);
     }
     return false;
+  },
+  /** Is this lane folded to its one thin row? */
+  isShut(id: string): boolean {
+    const w = this.walk().find(x => x.n.t === 'L' && x.n.id === id);
+    return !!w && !!(w.n as LNode).shut;
+  },
+  /** Fold one lane to a thin row, or open it. Folding a lane that is here for
+   *  now keeps it first: it stays on the board, folded, until opened. */
+  setShut(id: string, v: boolean, quiet = false) {
+    const w = this.walk().find(x => x.n.t === 'L' && x.n.id === id);
+    if (!w) return;
+    const n = w.n as LNode;
+    if (v) {
+      if (this.temp.has(id)) { this.temp.delete(id); if (w.g?.collapsed) n.show = true; }
+      n.shut = true;
+    } else delete n.shut;
+    if (!quiet) this.emit();
   },
   /** Is this lane on the board only for now? */
   tempOf(id: string): TempKind | null { return this.temp.get(id) ?? null; },

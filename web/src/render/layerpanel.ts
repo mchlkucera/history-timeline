@@ -87,7 +87,7 @@ import {
   type Detail, type GNode, type LayerDef,
 } from './layers';
 import { SelCard } from './selcard';
-import { AXIS_TOP, TL, laneParts } from './timeline';
+import { AXIS_TOP, FOLD_MS, TL, laneParts } from './timeline';
 
 const el2 = (t: string, c?: string, h?: string) => el(t, c, h);
 const el = (t: string, c?: string, h?: string) => {
@@ -242,7 +242,7 @@ export const LayerPanel = {
     this.apply();
 
     // Any change to the model rebuilds the rows and re-eases the workspace.
-    Layers.subscribe(() => { this.build(); TL.ease(); TL.paint(); });
+    Layers.subscribe(() => { this.build(); TL.fold(); TL.paint(); });
     TL.openGroup = openGroup;                         // the canvas's folded rows open through here
     TL.onLayout(lay => this.place(lay));
     this.build();
@@ -323,8 +323,8 @@ export const LayerPanel = {
     SelCard.reanchor();
   },
 
-  /** AUDIT D20 · BRING A LANE INTO VIEW AND SAY WHICH. Once the slew limiter
-   *  has opened it (~650ms), the sheet moves the least it can to show the
+  /** AUDIT D20 · BRING A LANE INTO VIEW AND SAY WHICH. Once the fold clock
+   *  has opened it (FOLD_MS), the sheet moves the least it can to show the
    *  lane whole, under the axis and over the bar — never past the top, so
    *  nothing above it is clipped by the move — and its row takes the found
    *  flash. Read off the canvas's lane geometry, so it works with the column
@@ -344,7 +344,7 @@ export const LayerPanel = {
         row.classList.remove('is-found'); void row.offsetWidth; row.classList.add('is-found');
         setTimeout(() => row.classList.remove('is-found'), 1600);
       }
-    }, 650);
+    }, FOLD_MS + 120);
   },
 
   /** Rebuild the rows. Structure only — never geometry; place() owns that. */
@@ -440,12 +440,12 @@ export const LayerPanel = {
     this.host?.querySelectorAll('.tl-lgrp').forEach(n => n.remove());
     this._groups = [];
     rows.forEach((r, i) => {
-      const d = layerDef(r.key); if (!d) return;
+      const d = layerDef(r.el.dataset.lid || r.key); if (!d) return;
       // a lane for now stands alone, so it keeps its whole name ("Europe · Science")
       const p = r.el.classList.contains('tl-lrow--temp') ? { group: null, lane: d.name } : laneParts(d.name);
       const nm = r.el.querySelector('.tl-lname') as HTMLElement | null;
       const first = p.group === null || p.group !== prev;
-      const nx = rows[i + 1] && !rows[i + 1].el.classList.contains('tl-lrow--temp') ? layerDef(rows[i + 1].key) : null;
+      const nx = rows[i + 1] && !rows[i + 1].el.classList.contains('tl-lrow--temp') ? layerDef(rows[i + 1].el.dataset.lid || rows[i + 1].key) : null;
       const cont = p.group !== null && !!nx && laneParts(nx.name).group === p.group;
       r.el.classList.toggle('tl-lrow--b', p.group !== null);
       r.el.classList.toggle('is-first', p.group !== null && first);
@@ -494,15 +494,13 @@ export const LayerPanel = {
       setText(G.el.querySelector('.tl-lgrp__c'), folded ? String(n) : '');
       setText(G.el.querySelector('.tl-lgrp__chev'), folded ? '›' : '⌄');
       let y: number | null = null, stuck = false;
-      if (folded && head) y = head.top + Math.max(0, (head.h - 20) / 2);
-      else if (!folded) {
-        const Ls = G.keys.map(k => byKey.get(k)).filter(Boolean);
-        if (Ls.length) {
-          const L0 = Ls[0], Ln = Ls[Ls.length - 1];
-          const y0 = L0.top + clamp(L0.headH - 3, 0, Math.max(0, L0.h - 20));
-          y = Math.max(y0, Math.min(winTop, Ln.top + Ln.h - 22));
-          stuck = y > y0 + 0.5;
-        }
+      if (head) {
+        // on its own header row; open, it sticks while its lanes run on
+        const y0 = head.top + Math.max(0, (head.h - 20) / 2);
+        const Ls = folded ? [] : G.keys.map(k => byKey.get(k)).filter(Boolean);
+        const Ln = Ls[Ls.length - 1];
+        const yy = Ln ? Math.max(y0, Math.min(winTop, Ln.top + Ln.h - 22)) : y0;
+        y = yy; stuck = yy > y0 + 0.5;
       }
       setHidden(G.el, y === null);
       if (y !== null) G.el.style.top = y + 'px';
@@ -513,9 +511,16 @@ export const LayerPanel = {
   pushLayer(id: string, indent: boolean) {
     const host = this.host!;
     const d = layerDef(id); if (!d) return;
-    const r = el('div', 'tl-lrow tl-lrow--layer' + (indent ? ' tl-lrow--in' : ''));
+    const shut = Layers.isShut(id);
+    const r = el('div', 'tl-lrow tl-lrow--layer' + (indent ? ' tl-lrow--in' : '') + (shut ? ' tl-lrow--shut' : ''));
     r.dataset.lid = id;
     if (id === this._on) r.classList.add('is-on');
+    // THE SAME CHEVRON A GROUP HAS: every lane folds to one row that keeps its name
+    const chev = el('button', 'tl-lchev', shut ? '›' : '⌄') as HTMLButtonElement;
+    chev.type = 'button'; chev.dataset.a = 'lfold';
+    chev.title = shut ? `Open ${d.name}` : `Fold ${d.name} to one row`;
+    chev.setAttribute('aria-label', chev.title);
+    chev.setAttribute('aria-expanded', String(!shut));
     const dot = el('span', 'tl-ldot');
     dot.style.background = d.si === null ? 'var(--tl-ink-3)' : `var(--s${d.si + 1})`;
     const nm = el('div', 'tl-lname'); nm.textContent = d.name; nm.dataset.a = 'drag';
@@ -550,10 +555,10 @@ export const LayerPanel = {
       no.setAttribute('aria-label', 'Dismiss ' + d.name);
       // the three travel together: when the name is long they wrap as one line
       const bar = el('span', 'tl-ltempbar'); bar.append(keep, no);
-      r.append(dot, nm, bar);
-    } else r.append(dot, nm, lv, x);
+      r.append(chev, dot, nm, bar);
+    } else r.append(chev, dot, nm, lv, x);
     host.append(r);
-    this.rows.push({ el: r, key: id, type: 'layer' });
+    this.rows.push({ el: r, key: shut ? 'c:' + id : id, type: 'layer' });
   },
 
   /* ── THE LOCK ─────────────────────────────────────────────────────────────
@@ -576,10 +581,10 @@ export const LayerPanel = {
       r.el.style.height = Math.max(0, h) + 'px';
       // the label line sits where the lane's FIRST row of marks sits, so the row
       // reads as that band's name rather than as a floating caption
-      const pad = r.type !== 'layer' ? 0 : clamp(L.headH - 3, 0, Math.max(0, h - 20));
-      // a group's first lane: the GROUP's name sits at the first row of marks,
-      // the lane's own name on the line under it (SPEC-2 E)
-      const padTop = r.el.dataset.grp ? pad + 18 : pad;
+      const shut = r.key.startsWith('c:');
+      const pad = r.type !== 'layer' ? 0 : shut ? Math.max(0, (h - 20) / 2) : clamp(L.headH - 3, 0, Math.max(0, h - 20));
+      // the group's name has its own header row now, so every lane is alike
+      const padTop = pad;
       r.el.style.paddingTop = padTop + 'px';
       r.el.classList.toggle('is-thin', h < 26);
       /* AUDIT D7 · A SUB-LANE WITH NOTHING IN IT SAYS NOTHING. Zoomed to a
@@ -589,7 +594,7 @@ export const LayerPanel = {
          room for its line under the group's name, hides its label (by
          visibility, so nothing reflows). Solo and temporary lanes keep theirs:
          they are their own heading. */
-      if (r.type === 'layer') {
+      if (r.type === 'layer' && !shut) {
         const empty = !(L.spreads?.length || L.events?.length || L.pockets?.length);
         const grouped = r.el.classList.contains('tl-lrow--b') && !r.el.classList.contains('tl-lrow--temp');
         r.el.classList.toggle('is-mute', grouped && (empty || h < padTop + 16));
@@ -761,9 +766,14 @@ export const LayerPanel = {
     if (gid && row!.classList.contains('tl-lrow--fold') && t?.dataset.a !== 'ungroup') {
       openGroup(gid); return;
     }
+    // …and so does a folded lane's, everywhere but its own controls
+    if (lid && row!.classList.contains('tl-lrow--shut') && !['remove', 'detail', 'dismiss', 'keep'].includes(t?.dataset.a || '')) {
+      Layers.setShut(lid, false); return;
+    }
     if (!t) return;
     switch (t.dataset.a) {
       case 'collapse': if (gid) foldOrOpen(gid); break;
+      case 'lfold': if (lid) Layers.setShut(lid, true); break;
       case 'open': if (gid) {
         openGroup(gid);
         // the row that had focus was rebuilt away; from the keyboard (a click
@@ -858,7 +868,7 @@ export const LayerPanel = {
       if (r.el.style.display === 'none') continue;
       const b = r.el.getBoundingClientRect();
       if (r.type === 'layer') {
-        const w = Layers.walk().find(x => x.n.t === 'L' && x.n.id === r.key);
+        const w = Layers.walk().find(x => x.n.t === 'L' && x.n.id === (r.el.dataset.lid || r.key));
         if (!w) continue;
         push(w.list, w.i, b.top); push(w.list, w.i + 1, b.bottom);
       } else if (r.g) {
@@ -905,7 +915,7 @@ export function foldOrOpen(gid: string) {
  * Open a group whole, and BRING IT INTO VIEW. The themes live at the foot of
  * the board, so opening one used to grow five bands below the fold and leave
  * the reader looking at the row they had just clicked. Once the bands have
- * grown in (the slew limiter takes ~half a second), the sheet moves just far
+ * grown in (one FOLD_MS), the sheet moves just far
  * enough to show them — the group's own header stays on screen.
  */
 export function openGroup(gid: string) {
@@ -923,7 +933,7 @@ export function openGroup(gid: string) {
     const over = bottom - (port.bottom - 40);
     if (over <= 0) return;
     TL.scrollBy(Math.min(over, top - port.top - 40));
-  }, 650);
+  }, FOLD_MS + 120);
 }
 
 // ── the two popovers ─────────────────────────────────────────────────────────
