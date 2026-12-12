@@ -17,6 +17,7 @@ import { EARLY_MA, EARLY_NAMES, EARLY_NOTE, THEIA_AT, earlyTexture, geoClock, ic
 import { momentAt, stateAt } from './globe/eras';
 import { loadMotion, motionAt, motionFailed, motionMax, motionReady } from './paleomotion';
 import { Life, type LifeFrame } from './life';
+import { BIG_BANG_MA, COSMIC_STEP_MA, EARTH_MA, YBB, cosmicW, cosmosLoaded, loadCosmos } from './cosmos';
 
 /* =============================================================================
    THE ATLAS TINT — why 1492 was a soup, and what it is now.
@@ -137,12 +138,13 @@ export const maYear = (ma: number) => YREF - ma * 1e6;
 interface MapStep { year: number; ma: number | null }
 /** The map's whole time axis: the plate reconstructions, then the atlas. */
 export const MAP_STEPS: readonly MapStep[] = Object.freeze([
+  ...COSMIC_STEP_MA.map(ma => ({ year: maYear(ma), ma })),  // before the Earth: the 3D scene (cosmos.ts)
   ...EARLY_MA.map(ma => ({ year: maYear(ma), ma })),   // drawn states, no data (earlyearth.ts)
   ...PALEO_MA.map(ma => ({ year: maYear(ma), ma })),
   ...YEARS.map(y => ({ year: y, ma: null })),
 ]);
 /** Index of the first historical snapshot (3000 BCE) on MAP_STEPS. */
-export const MAP_H0 = EARLY_MA.length + PALEO_MA.length;
+export const MAP_H0 = COSMIC_STEP_MA.length + EARLY_MA.length + PALEO_MA.length;
 
 /** ["300", "million years ago"] for a deep moment, null inside the last million
  *  years — where an ordinary year (fmtY) still reads better than a fraction. */
@@ -189,6 +191,8 @@ function isCulture(f: any, y: number): boolean {
 }
 /** "4.54 billion years ago" — the deep readout's words for an age in Ma. */
 const ageWords = (ma: number) => { const p = deepParts(YREF - ma * 1e6); return p ? `${p[0]} ${p[1]}` : fmtYear(YREF - ma * 1e6); };
+/** The flat map's own 4.54 Ga picture, which the 3D scene wraps on its sphere. */
+const earthTexture = (T: any, light: boolean) => earlyTexture(4540, light, T.sea, plainLand(T, light));
 /** The named moment at an age (eras.ts), as the caption's first line. */
 const momentLine = (ma: number) => { const m = momentAt(ma); return m ? `<b>${m.label}</b> — ${m.note}<br>` : ''; };
 /** px the pointer must travel from a press before the hover tip returns. */
@@ -678,7 +682,7 @@ export const WorldMap = {
    * cross-fade when a different snapshot becomes nearest. Painted once a frame.
    */
   goYear(year: number): boolean {
-    year = clamp(year, YMIN, YNOW);                 // never past today
+    year = clamp(year, YBB, YNOW);                  // never past today, never before the Big Bang
     const ix = this.nearest(year);
     if (ix === this.ix && TimeStore.year === Math.round(year)) { this._at = year; return false; }
     if (ix !== this.ix && !this.glides(this.ix, ix)) this.snapFade();
@@ -802,6 +806,7 @@ export const WorldMap = {
     ctx.stroke(); ctx.globalAlpha = 1;
     this._dim = dim;
     if (this.deep()) { this.renderDeep(ctx, s0, T, lightGround); return; }
+    cosmosLoaded()?.Cosmos.hide();
     const paths = this.buildPaths(y);
     const solo = this.soloFeature();
     const hi = solo ? null : this.highlight();
@@ -962,7 +967,7 @@ export const WorldMap = {
     const ma = this.ma()!;
     if (this.nearest(TimeStore.year) !== this.ix) return ma;
     const t = (YREF - this.exactYear()) / 1e6;
-    return Number.isFinite(t) ? clamp(t, 0, 4600) : ma;
+    return Number.isFinite(t) ? clamp(t, 0, BIG_BANG_MA) : ma;
   },
   /**
    * BEFORE HISTORY: land and sea, nothing else. No polities, no names, no
@@ -1076,19 +1081,38 @@ export const WorldMap = {
    */
   renderEarly(ctx: CanvasRenderingContext2D, s0: number, T: any, lightGround: boolean, ma: number, at: number, here: boolean, t = ma) {
     const scale = this.k * s0, molten = ma >= 4500;
-    ctx.save();
-    ctx.beginPath(); ctx.rect(0, 0, this.MW, this.MH); ctx.clip();
-    this.paintAncient(ctx, t, T, lightGround, scale);
-    ctx.restore();
-    this.paintLife(ctx, scale, T, lightGround, t, 0, null);
-    this.deepLabels(ctx, ma, s0, T, molten);
+    // OLDER THAN THE EARTH the 3D scene takes the frame (cosmos.ts): fetched the
+    // first time, drawn under this canvas, which clears itself by the hand-over
+    // weight. Until it is in hand (or if WebGL is missing) the magma ocean stays.
+    const w = cosmicW(t);
+    const sc = t > EARTH_MA ? loadCosmos(() => { if (this.deep()) this.render(); }) : cosmosLoaded();
+    const live = w > 0 && !!sc && sc.Cosmos.ready();
+    if (!live || w < 1) {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0, 0, this.MW, this.MH); ctx.clip();
+      this.paintAncient(ctx, t, T, lightGround, scale);
+      ctx.restore();
+      this.paintLife(ctx, scale, T, lightGround, t, 0, null);
+      this.deepLabels(ctx, ma, s0, T, molten);
+    }
     ctx.restore(); ctx.textAlign = 'left';
+    if (live) {
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = 'destination-out'; ctx.globalAlpha = w;
+      ctx.fillRect(0, 0, this.cv.width, this.cv.height);
+      ctx.restore();
+      sc!.Cosmos.show(t, this._dim?.ch ?? this.cv.clientHeight, earthTexture(T, lightGround));
+    } else sc?.Cosmos.hide();
     this.deepKeys(ctx);
-    geoClock(ctx, T, this.cv.clientWidth, at, ageWords(at));
+    const st = sc && t > EARTH_MA ? sc.cosmicStage(t) : null;
+    if (st) sc!.cosmicCard(ctx, T, this.cv.clientWidth, st, t);
+    else geoClock(ctx, T, this.cv.clientWidth, at, ageWords(at));
     this.readout();
-    const pre = at > 4570 ? '<b>Before the Earth.</b> The map begins when it forms.<br>'
+    const pre = at > 4570 ? '<b>Before the Earth.</b><br>'
       : !here ? `Nearest snapshot to <b>${fmtMapYear(TimeStore.year)}</b> — ` : '';
-    $('#capsule')!.innerHTML = `${pre}${momentLine(Math.min(at, 4540))}<b>${ageWords(ma)}.</b> ${EARLY_NOTE[ma] || ''}`;
+    $('#capsule')!.innerHTML = st
+      ? `<b>${st.name}</b> — ${st.line}<br><b>${sc!.cosmicAge(t)}.</b>`
+      : `${pre}${momentLine(Math.min(at, 4540))}<b>${ageWords(ma)}.</b> ${EARLY_NOTE[ma] || ''}`;
   },
   /**
    * THE EARLY EARTH AS ONE STORY (Michal, 12. 12. 2026: "the split between the

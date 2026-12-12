@@ -62,6 +62,16 @@ export const EONS: { name: string; from: number; to: number; tone: number }[] = 
   { name: 'Phanerozoic', from: ERAS[3].from, to: 0, tone: 3 },
 ];
 export const eraAt = (ma: number) => ERAS.find(e => ma <= e.from && ma >= e.to) ?? ERAS[ERAS.length - 1];
+/** BEFORE THE EARTH: the cosmic phases, oldest first, in Ma. The rail wears
+ *  them the way it wears the eons (timerail.ts deepLayer); the Map draws them
+ *  in 3D (cosmos.ts). Big Bang 13.787 Ga (Planck 2018); the first 380,000
+ *  years — the first nuclei and the first atoms — are inside the first band. */
+export const COSMIC: { name: string; from: number; to: number; rgb: [number, number, number] }[] = [
+  { name: 'Early universe', from: 13787, to: 13600, rgb: [118, 98, 150] },
+  { name: 'Cosmic dawn', from: 13600, to: 13000, rgb: [92, 106, 160] },
+  { name: 'Age of galaxies', from: 13000, to: 4600, rgb: [76, 112, 150] },
+  { name: 'Solar System forms', from: 4600, to: 4540, rgb: [176, 134, 74] },
+];
 /** The tones as canvas colours (globe.css paints the same six as rgba). */
 export const ERA_RGB: [number, number, number][] = [
   [196, 72, 40], [214, 128, 60], [120, 140, 110], [70, 130, 140], [90, 140, 80], [200, 170, 70],
@@ -117,6 +127,13 @@ export const MOMENTS: Moment[] = [
  */
 const momentMa = (label: string, fallback: number) => MOMENTS.find(m => m.label === label)?.ma ?? fallback;
 export const MARKS: { ma: number; name: string; rank: number }[] = [
+  // before the Earth (cosmos.ts): the Big Bang (Planck 2018), the first atoms
+  // and the cosmic microwave background 380,000 years after it
+  { ma: 13787, name: 'Big Bang', rank: -1 },
+  { ma: 13787 - 0.38, name: 'First atoms (CMB)', rank: 14 },
+  { ma: 13600, name: 'First stars', rank: 2.5 },
+  { ma: 13000, name: 'Milky Way forms', rank: 4.5 },
+  { ma: 4600, name: 'Sun forms', rank: 3.5 },
   { ma: momentMa('Earth forms', 4540), name: 'Earth forms', rank: 0 },
   { ma: momentMa('Theia', 4510), name: 'Moon-forming impact', rank: 5 },
   { ma: 3800, name: 'First life', rank: 2 },
