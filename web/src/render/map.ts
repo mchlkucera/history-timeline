@@ -11,7 +11,8 @@ import { bindMapNav, BTN_STEP, PlateView, type MapNav } from './mapnav';
 import { SelCard } from './selcard';
 import { plateScale, stageHeight } from './frame';
 import { derivedCount, derivedPolity, describe, featureLabel, interiorPoint, polityForFeature, registerSubject, territoryAt } from './subject';
-import { MapLayers, geoOn, plainLand } from './maplayers';
+import { MAP_REGIONS, MapLayers, featureOn, plainLand } from './maplayers';
+import { anyRegionOff } from './regions';
 import { EARLY_MA, EARLY_NAMES, EARLY_NOTE, THEIA_AT, earlyTexture, geoClock, iceLand, iceWash, isEarly, paintImpact } from './earlyearth';
 import { momentAt, stateAt } from './globe/eras';
 
@@ -710,7 +711,14 @@ export const WorldMap = {
       ctx.lineWidth = 0.7 / scale;
       ctx.strokeStyle = T.stroke;
       const ground = plainLand(T, lightGround);
+      // a region the reader switched off: its states go grey, each in its own shape
+      const anyOff = anyRegionOff(MAP_REGIONS), offFill = MapLayers.offFill(T, lightGround);
       for (const { f, p } of paths) {
+        if (anyOff && !featureOn(f, y)) {
+          ctx.globalAlpha = 1; ctx.fillStyle = offFill; ctx.fill(p, 'evenodd');
+          ctx.globalAlpha = 0.3; ctx.stroke(p);
+          continue;
+        }
         const on = !dimming || onSel(f);
         const ink = peopleInk(f);
         const [fill, dimmed] = territoryFill(ink || f.sov, lightGround, T.sea);
@@ -746,7 +754,7 @@ export const WorldMap = {
       for (const { f, p } of paths) if (onSel(f)) ctx.stroke(p);
       ctx.lineWidth = 0.7 / scale;
     }
-    if (land) MapLayers.veil(ctx, this, land, states ? paths : null, scale, T, lightGround);
+    if (!states || wash) MapLayers.veil(ctx, paths, y, scale, T, lightGround, states);
     if (states) this.labels(ctx, paths, dim, T); else this._lbl = [];
     ctx.restore(); ctx.textAlign = 'left';
     MapLayers.paint(ctx, this, dim);                 // people and the fields' names (maplayers.ts)
@@ -1015,7 +1023,7 @@ export const WorldMap = {
       for (const o of boxes) if (b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]) { clash = true; break; }
       if (clash) continue;
       boxes.push(b); seen.add(c.nm); hits.push({ f: c.f, b });
-      const lit = geoOn(this.ilon(c.cx), this.ilat(c.cy)) ? 1 : 0.4;   // a greyed region keeps its names, quieter
+      const lit = featureOn(c.f, this.year()) ? 1 : 0.4;   // a greyed region keeps its names, quieter
       const cul = isCulture(c.f, this.year());
       ctx.font = cul ? 'italic ' + fontUI(11 / scale, 500) : font;
       ctx.lineWidth = 3 / scale; ctx.strokeStyle = T.bg; ctx.globalAlpha = .55 * lit;

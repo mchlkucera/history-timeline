@@ -31,10 +31,11 @@
 // hover tip, the region veil — lives in this file.
 import '../styles/maplayers.css';
 import {
-  EVENTS, SelStore, TimeStore, catColor, clamp, evId, fmtRange, fontUI, hexOklch, hideTip,
+  EVENTS, POLITIES, SelStore, TimeStore, catColor, clamp, evId, fmtRange, fontUI, hexOklch, hideTip,
   maxChroma, mix, oklchHex, showTip, textW, tokens, type Tokens,
 } from './shared';
-import { anyRegionOff, regionOn, subscribeRegions, type RegionKey } from './regions';
+import { anyRegionOff, regionOfPolity, regionOn, regionsOff, subscribeRegions, type RegionKey } from './regions';
+import { derivedCount, derivedPolity, interiorPoint, polityForFeature } from './subject';
 import { mountRegionBar, type RegionBar } from './regionbar';
 import { Pop } from './population';
 import { Horizon } from './horizon';
@@ -57,16 +58,12 @@ export interface MapHost {
   render(): void;
 }
 
-/* WHERE A POINT IS, FOR THE REGION FILTER. The map greys ground, not polities: with
-   Europe off, British India stays lit. Coarse lon/lat boxes in the Timeline's lane
-   groups; Oceania rides with the Americas, as the polity data files it. */
+/* WHERE A POINT IS, FOR THE REGION FILTER. A point (a person, a field's heart) is
+   filed by a coarse lon/lat cut in the Timeline's lane groups; Oceania rides with the
+   Americas, as the polity data files it. LAND IS NEVER CUT THIS WAY: a territory goes
+   grey as a whole, by its own polity's region (featureRegion below), so switching
+   Europe off greys Europe's states and leaves the rest of the ground untouched. */
 export const MAP_REGIONS: readonly RegionKey[] = ['EU', 'ME', 'AS', 'AM'];
-const REGION_BOX: Record<string, [number, number, number, number][]> = {
-  AM: [[-180, -90, -25, 90], [110, -90, 180, -8]],
-  EU: [[-25, 35, 26, 90], [26, 42.5, 60, 90]],
-  ME: [[-25, -90, 26, 35], [26, -90, 63, 42.5]],
-  AS: [[60, 42.5, 180, 90], [63, -90, 110, 42.5], [110, -8, 180, 42.5]],
-};
 export function geoRegion(lon: number, lat: number): RegionKey {
   if (lon < -25 || (lon >= 110 && lat < -8)) return 'AM';
   if (lon < 26) return lat >= 35 ? 'EU' : 'ME';
@@ -76,6 +73,72 @@ export function geoRegion(lon: number, lat: number): RegionKey {
 }
 /** Is the ground at this point in a region the reader has on? */
 export const geoOn = (lon: number, lat: number) => regionOn(geoRegion(lon, lat));
+
+/**
+ * A TERRITORY'S REGION IS ITS POLITY'S. The feature resolves to its polity through the
+ * same time-gated table a click uses (polityForFeature); the curated record's region
+ * wins, then the derived one (the atlas's own names, filed by centroid). A dependency
+ * drawn under a far sovereign (British India under the United Kingdom) is filed by
+ * its own ground, so Europe off does not grey India. Memoised on the feature, keyed by
+ * how much of the derived table has landed.
+ */
+const _polityRg = new Map<string, RegionKey | null>();
+let _polityRgN = -1;
+export function featureRegion(f: any, y: number): RegionKey {
+  const n = derivedCount() * 100000 + POLITIES.length;
+  if (f._rgN === n) return f._rg;
+  if (_polityRgN !== n) { _polityRg.clear(); _polityRgN = n; }
+  let rg: RegionKey | null = null;
+  const own = !f.sov || !f.name || f.sov === f.name;
+  if (own) {
+    const pid = polityForFeature(f.sov, f.name, y);
+    if (pid) {
+      if (!_polityRg.has(pid)) {
+        const cur = POLITIES.find((p: any) => p && p.id === pid);
+        _polityRg.set(pid, regionOfPolity(cur || derivedPolity(pid)));
+      }
+      rg = _polityRg.get(pid) || null;
+    }
+  }
+  if (!rg || !MAP_REGIONS.includes(rg)) {
+    const c = interiorPoint(f) || (f.bb ? [(f.bb[0] + f.bb[2]) / 2, (f.bb[1] + f.bb[3]) / 2] : [0, 0]);
+    rg = geoRegion(c[0], c[1]);
+  }
+  f._rgN = n; f._rg = rg;
+  return rg;
+}
+/** Is this territory in a region the reader has on? */
+export const featureOn = (f: any, y: number) => regionOn(featureRegion(f, y));
+
+/* THE PICTURES ON THE FILTER'S CHIPS (regionbar.ts): what each layer draws, at 28×16,
+   in the app's own inks (tokens.css), so they turn with the theme. */
+const G = '<rect class="tl-pic__ground" width="28" height="16"/>';
+const PIC: Record<LayerId, string> = {
+  borders: '<rect class="tl-pic__bg" width="28" height="16"/>'
+    + '<g stroke="var(--tl-surface)" stroke-width=".9" stroke-linejoin="round">'
+    + '<path d="M0 3.5L9 1.5L12 7.5L7 12.5L0 10.5Z" fill="var(--tl-cat-power)" fill-opacity=".8"/>'
+    + '<path d="M9 1.5L19.5 0L21 6.5L12 7.5Z" fill="var(--tl-cat-belief)" fill-opacity=".8"/>'
+    + '<path d="M12 7.5L21 6.5L28 9.5V16H14L7 12.5Z" fill="var(--tl-cat-society)" fill-opacity=".8"/>'
+    + '<path d="M19.5 0H28V9.5L21 6.5Z" fill="var(--tl-cat-sci)" fill-opacity=".8"/></g>',
+  pop: G + '<g fill="var(--tl-cat-society)">'
+    + '<circle cx="9" cy="8" r="4.5" fill-opacity=".22"/><circle cx="9" cy="8" r="2.6" fill-opacity=".45"/><circle cx="9" cy="8" r="1.2"/>'
+    + '<circle cx="20" cy="6" r="3.4" fill-opacity=".25"/><circle cx="20" cy="6" r="1.5" fill-opacity=".6"/>'
+    + '<circle cx="18" cy="12.5" r="1.1" fill-opacity=".5"/><circle cx="4" cy="13" r=".9" fill-opacity=".45"/><circle cx="24.5" cy="12" r=".9" fill-opacity=".4"/><circle cx="14" cy="3" r=".8" fill-opacity=".45"/></g>',
+  horizon: G + '<g fill="none" stroke="var(--tl-cat-reach)" stroke-width=".9">'
+    + '<path d="M1 14.5h26"/><path d="M10.5 14.5a3.5 3.5 0 0 1 7 0" />'
+    + '<path d="M6.5 14.5a7.5 7.5 0 0 1 15 0" stroke-dasharray="1.6 1.2"/><path d="M2.5 14.5a11.5 11.5 0 0 1 23 0" stroke-dasharray="1.6 1.2" stroke-opacity=".6"/></g>'
+    + '<circle cx="14" cy="14.5" r="1.3" fill="var(--tl-ink)"/>',
+  people: G + '<g stroke="var(--tl-surface)" stroke-width="1">'
+    + '<circle cx="7" cy="9" r="3" fill="var(--tl-cat-art)"/><circle cx="16" cy="5.5" r="3" fill="var(--tl-cat-power)"/><circle cx="21.5" cy="11" r="3" fill="var(--tl-cat-sci)"/></g>'
+    + '<g fill="var(--tl-surface)" fill-opacity=".85"><circle cx="7" cy="8.2" r="1"/><circle cx="16" cy="4.7" r="1"/><circle cx="21.5" cy="10.2" r="1"/></g>',
+  ideas: G + '<g>'
+    + '<ellipse cx="9" cy="8" rx="7" ry="5.5" fill="var(--tl-cat-belief)" fill-opacity=".35"/>'
+    + '<ellipse cx="18" cy="6" rx="6" ry="4.5" fill="var(--tl-cat-art)" fill-opacity=".35"/>'
+    + '<ellipse cx="19" cy="11.5" rx="7" ry="4" fill="var(--tl-cat-society)" fill-opacity=".3"/></g>',
+  tech: G + '<g fill="none" stroke="var(--tl-cat-sci)" stroke-width="1" stroke-linecap="round">'
+    + '<path d="M3 12C8 4 15 13 25 4"/><path d="M5 4.5C10 7 16 8 23 13" stroke-dasharray="1.8 1.2" stroke-opacity=".7"/></g>'
+    + '<g fill="var(--tl-cat-sci)"><circle cx="3" cy="12" r="1.4"/><circle cx="25" cy="4" r="1.4"/><circle cx="5" cy="4.5" r="1.1"/><circle cx="23" cy="13" r="1.1"/></g>',
+};
 interface Dim { cw: number; ch: number; s0: number }
 
 const LAYERS: { id: LayerId; label: string; title: string; sw: string }[] = [
@@ -263,13 +326,12 @@ export const MapLayers = {
     if (box && !this._bar) {
       // ONE ROW WITH THE REGIONS: the shared bar (regionbar.ts), the layers after its divider
       this._bar = mountRegionBar(box, {
-        regions: MAP_REGIONS, label: 'What the map shows',
+        regions: MAP_REGIONS, label: 'What the map shows', title: 'Map',
         extra: LAYERS.map(L => ({
-          key: L.id, label: L.label, title: L.title, dot: L.sw,
+          key: L.id, label: L.label, title: L.title, pic: PIC[L.id],
           pressed: () => this.on[L.id], toggle: () => this.set(L.id, !this.on[L.id]),
         })),
       });
-      this._bar.el.classList.add('tl-maplayers-bar');
       subscribeRegions(() => { if (host.cv.clientWidth) host.render(); });
     }
     host.cv.addEventListener('pointermove', e => this.onMove(e));
@@ -280,7 +342,11 @@ export const MapLayers = {
   syncChips() { this._bar?.sync(); },
   /** Before history there is nothing to layer and no region to filter: the bar steps aside. */
   syncDeep() {
-    if (this._bar && this.host) this._bar.el.style.display = this.host.deep() ? 'none' : '';
+    if (this._bar && this.host) {
+      const deep = this.host.deep();
+      if (deep) this._bar.fold(false);
+      this._bar.el.style.display = deep ? 'none' : '';
+    }
   },
 
   /**
@@ -471,24 +537,21 @@ export const MapLayers = {
     ctx.fillStyle = fill; ctx.fill(land);
   },
 
-  /** THE REGIONS SWITCHED OFF GO GREY, NOT AWAY: a neutral veil over their land, with
-   *  the borders faintly kept so the shapes still read. World transform up. */
-  veil(ctx: CanvasRenderingContext2D, host: MapHost, land: Path2D, paths: { p: Path2D }[] | null, s: number, T: Tokens, light: boolean) {
-    if (!anyRegionOff(MAP_REGIONS)) return;
-    const clip = new Path2D();
-    for (const k of MAP_REGIONS) {
-      if (regionOn(k)) continue;
-      for (const [x0, y0, x1, y1] of REGION_BOX[k]) {
-        const X0 = host.px(x0), X1 = host.px(x1), Y0 = host.py(y1), Y1 = host.py(y0);
-        clip.rect(X0, Y0, X1 - X0, Y1 - Y0);
-      }
-    }
+  /** THE GREY OF A SWITCHED-OFF REGION's land: the plain ground, a step toward the sea. */
+  offFill(T: Tokens, light: boolean): string { return mix(plainLand(T, light), T.sea, 0.25); },
+
+  /** THE REGIONS SWITCHED OFF GO GREY, NOT AWAY — state by state, never by a box. With
+   *  States drawn, map.ts greys them in its own fill pass; this is the veil for the
+   *  other grounds (States off, or under a wash): each off territory's own shape, with
+   *  its edge faintly kept so the shapes still read. World transform up. */
+  veil(ctx: CanvasRenderingContext2D, paths: { f: any; p: Path2D }[], y: number, s: number, T: Tokens, light: boolean, edges: boolean) {
+    if (!anyRegionOff(MAP_REGIONS) || !paths.length) return;
+    const fill = this.offFill(T, light);
     ctx.save();
-    ctx.clip(clip);
-    ctx.globalAlpha = 0.84; ctx.fillStyle = mix(plainLand(T, light), T.sea, 0.25); ctx.fill(land);
-    if (paths) {
-      ctx.globalAlpha = 0.28; ctx.lineWidth = 0.7 / s; ctx.strokeStyle = T.stroke;
-      for (const { p } of paths) ctx.stroke(p);
+    for (const { f, p } of paths) {
+      if (featureOn(f, y)) continue;
+      ctx.globalAlpha = 0.9; ctx.fillStyle = fill; ctx.fill(p, 'evenodd');
+      if (edges) { ctx.globalAlpha = 0.3; ctx.lineWidth = 0.7 / s; ctx.strokeStyle = T.stroke; ctx.stroke(p); }
     }
     ctx.restore();
   },
@@ -628,10 +691,13 @@ export const MapLayers = {
       }
       // faded by age: what is new burns bright, writing five thousand years on is a faint ground tint
       a *= clamp(1 - (year - it0.start) / 1400, 0.12, 1) * crowd * (it0.id === sel ? 1.5 : 1);
+      // A FIELD FROM A REGION THAT IS OFF DIMS, WHOLE: never cut along a line on the ground
+      const dim = !geoOn(lon, lat) && it0.id !== sel;
+      if (dim) a *= 0.3;
       const it = { ...it0, lat, lon, r: km };
       out.push({
         it, x: host.px(lon), y: host.py(lat), r: km * wpk, sx: 1 / Math.max(0.35, Math.cos(lat * Math.PI / 180)),
-        col: fieldColor(it.id, light), a: Math.min(a, 0.6), trail,
+        col: dim ? mix(fieldColor(it.id, light), plainLand(tokens(), light), 0.6) : fieldColor(it.id, light), a: Math.min(a, 0.6), trail,
       });
     }
     return out;
@@ -640,7 +706,7 @@ export const MapLayers = {
   paintFields(ctx: CanvasRenderingContext2D, host: MapHost, dim: Dim, T: Tokens) {
     const light = (hexOklch(T.bg)[0] || 1) > 0.5;
     const year = host.exactYear();
-    const key = `${year.toFixed(1)}|${this.on.ideas}|${this.on.tech}|${SelStore.id}|${light}|${host.MW}x${host.MH}|${EVENTS.length}|${REL.spreads.length}`;
+    const key = `${year.toFixed(1)}|${[...regionsOff()].join('')}|${this.on.ideas}|${this.on.tech}|${SelStore.id}|${light}|${host.MW}x${host.MH}|${EVENTS.length}|${REL.spreads.length}`;
     // a pan keeps the year: the fields, and their picture, are the last ones
     this._fields = _fcv && _fcv.key === key ? _fcv.fields : this.fieldsAt(host, year, light);
     if (!this._fields.length) return;

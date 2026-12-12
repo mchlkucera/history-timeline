@@ -35,10 +35,15 @@ import { SelCard } from './selcard';
 import { registerInside, syncInside } from './inside';
 import { drawThumb, onThumbsReady, thumbImage, thumbInfo } from './thumbs';
 import {
-  Layers, guestEntries, guestVer, layerDef, layerDefs, layerIdFor, layerIdOfEvent, lanesOf, passesDetail, pickedLane, polityLvl, regionName, shortName,
+  Layers, REGION_NAME, guestEntries, guestVer, layerDef, layerDefs, layerIdFor, layerIdOfEvent, lanesOf, passesDetail, pickedLane, polityLvl, regionName, shortName,
   type Detail, type GNode,
 } from './layers';
 import { beliefLifeEnd } from './subject';
+import { regionOn, subscribeRegions } from './regions';
+import { mountRegionBar } from './regionbar';
+/** A region group's name in the gutter (layers.ts REGION_NAME) → its filter key. */
+const REGION_KEY_OF: Record<string, string> = Object.fromEntries(
+  Object.entries(REGION_NAME).filter(([k]) => k !== 'CO').map(([k, n]) => [n, k]));
 import {
   kidsOf, isKidOf, ensureKidSubject, layoutPocket, paintPocket, paintPocketShell, paintGlyph, loadChildren, pocketYears, clearPocketPlans,
   type PocketGeom, type Kid,
@@ -1339,6 +1344,13 @@ export const TL = {
         if (!g) { res.push(d); i++; continue; }
         const run: any[] = [];
         while (i < out.length && lone(out[i]) && laneParts(out[i].label).group === g) run.push(out[i++]);
+        // A REGION SWITCHED OFF IN THE FILTER (regions.ts) is not folded but gone: no
+        // header row, and its lanes close in place through the same dying walk
+        const rk = REGION_KEY_OF[g];
+        if (rk && !regionOn(rk)) {
+          for (const r of run) if (this._dh.has(r.key)) res.push({ ...r, dying: true, hidden: true });
+          continue;
+        }
         const folded = this._rFold.has(g);
         let vg = this._rFoldG.get(g);
         if (!vg) { vg = { t: 'G', id: 'rg:' + g, name: g, collapsed: true, kids: [] }; this._rFoldG.set(g, vg); }
@@ -4727,6 +4739,13 @@ export const TL = {
       // centre year every 90 ms, and a synchronous paint here was a SECOND full
       // render inside a frame that was already painting the drag
       TimeStore.subscribe(() => this.schedule());
+      // the shared region filter: an off region's lanes close, an on one's open
+      subscribeRegions(() => { this.fold(); this.paint(); });
+      // its folded button sits in the stage's row under the menu (Lab.tsx #zoomUnder)
+      const ur = document.getElementById('zoomUnder');
+      if (ur && !ur.querySelector('.tl-filter')) {
+        mountRegionBar(ur, { regions: ['EU', 'ME', 'AS', 'AM'], label: 'Regions shown on the Timeline', title: 'Regions' });
+      }
       SelStore.subscribe(() => {
         // A CLOSED CARD TAKES THE CURSOR WITH IT (audit D2): the line came back
         // from a pointer that had not moved; the next move draws it again

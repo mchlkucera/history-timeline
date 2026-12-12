@@ -142,5 +142,16 @@ export function initBraid() {
     b.items = sys ? sys.streams : [];
     $(v.note)!.textContent = sys ? `${sys.label} · ${sys.streams.length} streams` : 'no data';
     b.render();
+    // the plate starts under the row under the menu (Flow's segment, Lab.tsx flowSeg)
+    const row = b.cv && b.cv.parentElement ? b.cv.parentElement.querySelector<HTMLElement>(':scope > .tl-under') : null;
+    if (row) {
+      const measure = () => {
+        const h = row.offsetHeight ? row.offsetTop + row.offsetHeight : 0;
+        if (h !== b.barB) { b.barB = h; if (b.cv.clientWidth) b.render(); }
+      };
+      if (typeof ResizeObserver !== 'undefined') new ResizeObserver(measure).observe(row);
+      addEventListener('resize', measure);
+      measure();
+    }
   }
 }

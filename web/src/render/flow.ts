@@ -1765,12 +1765,13 @@ export function initFlow() {
   Flow.off = offFromStore();
   Flow.init();
   const box = Flow.cv && Flow.cv.parentElement;
-  if (box && !box.querySelector(':scope > .tl-regionbar')) {
+  if (box && !box.querySelector('.tl-filter')) {
+    // the folded filter, after the States · Beliefs · Ideologies segment in the row under the menu
     const bar = mountRegionBar(box, {
-      regions: FLOW_REGIONS, label: 'Regions shown in Flow',
+      regions: FLOW_REGIONS, label: 'Regions shown in Flow', title: 'Regions',
       dot: k => `hsl(${Flow.hues[k] ?? 280} 45% 52%)`,
-    }).el;
-    // the plate starts under the bar, so no ribbon or name hides behind it
+    }).row;
+    // the plate starts under the row, so no ribbon or name hides behind it
     const measure = () => {
       const b = bar.offsetHeight ? bar.offsetTop + bar.offsetHeight : 0;
       if (b !== Flow.barB) { Flow.barB = b; if (Flow.cv.clientWidth) Flow.render(); }
