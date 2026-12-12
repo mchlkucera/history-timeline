@@ -11,6 +11,7 @@ import { REGION_NAME } from './layers';
 import {
   bindPinch, slopFor, armSafariGestureGuard, refuseSafariGestures,
 } from './gesture';
+import { onThumbsReady, thumbImage, thumbInfo } from './thumbs';
 
 /** A polity's weight at one year: linear between the curve's control points, 0 outside
  *  its span, 1 for anything that carries no curve at all. Module-level because the
@@ -299,7 +300,7 @@ function fixedOrigin(el: HTMLElement): { x: number; y: number } {
 }
 
 interface ForcedName {
-  role: 'sel' | 'before' | 'after'; text: string; a: any; col: string; fill: string;
+  role: 'look' | 'sel' | 'before' | 'after'; text: string; a: any; col: string; fill: string;
   bi: number; bt: number; x0: number; x1: number; bx: number; by: number;
 }
 
@@ -341,6 +342,12 @@ export function Ribbons(cfg: RibbonCfg) {
     // edge-most ribbon names half off the plate. Paint, hit-test, wheel and drag all read
     // it from here so they cannot drift apart again.
     PAD: 22,
+    /** The plate's top inset, kept beside PAD for the same reason: rectOf() and at() read
+     *  what the last paint used. A phone gets less of both (render()). */
+    TOP: 26,
+    /** A hovered tree chip whose ribbon was off the window panned it into view: the
+     *  window to go back to when the pointer leaves, and the hover-intent timer. */
+    peekFrom: null as [number, number] | null, peekT: 0 as any, _anim: 0,
     hues: { EU: 210, ME: 35, AS: 52, AM: 150, AF: 0 } as Record<string, number>,
     colorOf(p: any, T: Tokens) {
       void T;
@@ -396,6 +403,18 @@ export function Ribbons(cfg: RibbonCfg) {
       const s = this.localSel();
       return !!(s && SelCard.open && this.lay && this.lay.paths.has(s));
     },
+    /** Where the plate must end on a phone, in canvas px: above the card sheet and the
+     *  tree riding on it, so nothing drawn is hidden under them. The canvas's own height
+     *  when the card is shut, or so tall (FULL) that a plate above it would be a sliver. */
+    phoneBottom(vis: any[], H: number): number {
+      const card = document.getElementById('selCard');
+      if (!card || card.hidden || !SelCard.open || !this.cv) return H;
+      const s = this.localSel(), it = s ? vis.find(i => i.id === s) : null;
+      const tree = !!(cfg.lineage && it && it.end >= this.d0 && it.start <= this.d1);
+      const b = card.getBoundingClientRect().top - this.cv.getBoundingClientRect().top
+        - (tree ? STRIP_GAP + (this.stripH || 44) : 0) - 6;
+      return b >= 220 && b < H ? b : H;
+    },
     /** Where a ribbon is on screen — the rect the card is placed beside. A ribbon can be
      *  a metre wide, so the anchor is the slice UNDER THE POINTER when there was one, and
      *  the thickest slice otherwise (a selection arriving from another view). Anchoring a
@@ -403,7 +422,7 @@ export function Ribbons(cfg: RibbonCfg) {
      *  that asked for it. */
     rectOf(b: any, mx?: number): DOMRect {
       const r = this.cv.getBoundingClientRect();
-      const G = this.PAD, Wp = this.cv.clientWidth - G * 2, TOP = 26, a = b.a, n = a.top.length;
+      const G = this.PAD, Wp = this.cv.clientWidth - G * 2, TOP = this.TOP, a = b.a, n = a.top.length;
       let bi = 0;
       if (mx !== undefined) {
         const x0 = G + (a.top[0][0] - this.d0) / (this.d1 - this.d0) * Wp;
@@ -442,7 +461,12 @@ export function Ribbons(cfg: RibbonCfg) {
       const d = fitCanvas(this.cv, this.H); if (!d) return;
       const { cw, ctx } = d; const T = tokens(); const H = this.H;
       ctx.fillStyle = T.panel; ctx.fillRect(0, 0, cw, H);
-      const G = this.PAD, Wp = cw - G * 2, TOP = 26, BOT = H - 30, PH = BOT - TOP;
+      // A PHONE'S PLATE IS THE SCREEN: no side inset (the ribbons run edge to edge), a thin
+      // top, a short axis, and a bottom that stops above the card sheet and its tree.
+      const phone = innerWidth < 760;
+      this.PAD = phone ? 0 : 22; this.TOP = phone ? 8 : 26;
+      const G = this.PAD, Wp = cw - G * 2, TOP = this.TOP;
+      let BOT = H - 30;
       const offK = this.off.size ? [...this.off].sort().join(',') : '';
       const V = this._vis;
       if (V.items !== this.items || V.n !== this.items.length || V.off !== offK) {
@@ -460,6 +484,8 @@ export function Ribbons(cfg: RibbonCfg) {
         this.paintStrip(null, null);
         return;
       }
+      if (phone) BOT = this.phoneBottom(vis, H) - 20;
+      const PH = BOT - TOP;
       this.lay = flowLayout(vis, Wp, PH, this.d0, this.d1, this.mode);
       this.plateNames = [...this.lay.paths.values()].map((a: any) => String(a.p.name));
       const X = (y: number) => G + (y - this.d0) / (this.d1 - this.d0) * Wp;
@@ -532,6 +558,11 @@ export function Ribbons(cfg: RibbonCfg) {
       const lin = cfg.lineage && hold && selId ? this.gen1(selId) : null;
       const near = new Set<string>(lin ? [...lin.before, ...lin.after] : []);
       const before = new Set<string>(lin ? lin.before : []);
+      // A TREE CHIP UNDER THE POINTER (or a finger, or the keyboard's focus) PREVIEWS ITS
+      // RIBBON: lit and named like a selection, everything else dimmed, the selection kept
+      // at DEEP_KIN so the two read together. Transient: the store and the tree are untouched.
+      const look = lin && this.stripHover && this.stripHover !== selId && this.lay.paths.has(this.stripHover) ? this.stripHover : null;
+      if (look) { near.clear(); before.clear(); }
       const DEEP_KIN = 0.6;
       this.bands = [];
       const labels: { text: string; a: any; fill: string; bt: number; size: number }[] = [];
@@ -557,7 +588,7 @@ export function Ribbons(cfg: RibbonCfg) {
          one year format (fmtYear's axis form), 8px clear of the plate's edges. The grid
          lines go down BEFORE the ribbons: drawn over them they read as seams. */
       const span = this.d1 - this.d0;
-      const fAxis = fontUI(12);
+      const fAxis = fontUI(phone ? 11 : 12);
       ctx.font = fAxis;
       let ticks: { y: number; text: string; w: number }[] = [];
       const STEPS = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2000, 5000];
@@ -586,9 +617,10 @@ export function Ribbons(cfg: RibbonCfg) {
         const offQuery = !!(q && !p.name.toLowerCase().includes(q));
         // …and a name survives a hover. It is only dropped by the two acts the reader
         // asked for: a selection being read, and a query filtering the plate.
-        const mute = offQuery || (offKin && from === 'sel');
+        const mute = offQuery || (offKin && from === 'sel') || (!!look && id !== look);
         let alpha = offQuery ? FOCUS_DIM : (offKin ? kinDim : (kin && kin.has(id) ? 0.98 : 0.86));
         if (lin && !offQuery && !offKin && id !== selId && !near.has(id)) alpha = DEEP_KIN;
+        if (look) alpha = id === look ? 1 : (id === selId ? DEEP_KIN : FOCUS_DIM);
         const fill = solid(col, alpha);
         const path = new Path2D();
         path.moveTo(X(a.top[0][0]), TOP + a.top[0][1]);
@@ -602,31 +634,25 @@ export function Ribbons(cfg: RibbonCfg) {
         // one: with the dim this gentle, the outline is what says WHICH, so it has to be
         // legible on a 6px ribbon at the full span.
         outlines.push(() => {
-          if (lin && id === selId) {
+          if (lin && id === (look || selId)) {
             ctx.strokeStyle = T.panel; ctx.lineWidth = 4.5; ctx.globalAlpha = .9; ctx.stroke(path);
             ctx.strokeStyle = T.ink; ctx.lineWidth = 2.2; ctx.globalAlpha = 1; ctx.stroke(path);
           }
+          else if (look && id === selId) { ctx.strokeStyle = T.ink; ctx.lineWidth = 1.2; ctx.globalAlpha = .6; ctx.stroke(path); }
           else if (id === selId) { ctx.strokeStyle = T.ink; ctx.lineWidth = 2; ctx.globalAlpha = .95; ctx.stroke(path); }
           else if (lin && near.has(id)) { ctx.strokeStyle = T.ink; ctx.lineWidth = 1.4; ctx.globalAlpha = .8; ctx.stroke(path); }
           else if (id === this.hover && from === 'hover') { ctx.strokeStyle = T.ink; ctx.lineWidth = 1.6; ctx.globalAlpha = .8; ctx.stroke(path); }
-          else if (kin && kin.has(id)) { ctx.strokeStyle = T.ink; ctx.lineWidth = 1.1; ctx.globalAlpha = lin ? .3 : .5; ctx.stroke(path); }
-          // A CHIP UNDER THE POINTER POINTS AT ITS RIBBON. The strip sits over the plate,
-          // so hovering "Golden Horde" there outlines the Golden Horde here — a hover that
-          // lands on top of the selection without arguing with it, because it can only
-          // ever name a ribbon the selection has already lit.
-          if (lin && this.stripHover === id) {
-            ctx.setLineDash([5, 3]); ctx.strokeStyle = T.ink; ctx.lineWidth = 2; ctx.globalAlpha = 1; ctx.stroke(path); ctx.setLineDash([]);
-          }
+          else if (!look && kin && kin.has(id)) { ctx.strokeStyle = T.ink; ctx.lineWidth = 1.1; ctx.globalAlpha = lin ? .3 : .5; ctx.stroke(path); }
         });
         // label inside the ribbon at its thickest point
         let bi = 0, bt = 0;
         for (let i = 0; i < a.top.length; i++) { const t = a.bot[i][1] - a.top[i][1]; if (t > bt) { bt = t; bi = i; } }
         const bx = X(a.top[bi][0]), by = TOP + (a.top[bi][1] + a.bot[bi][1]) / 2;
         const x0 = X(a.top[0][0]), x1 = X(a.top[a.top.length - 1][0]);
-        const role = !lin ? null : (id === selId ? 'sel' : (before.has(id) ? 'before' : (near.has(id) ? 'after' : null)));
+        const role = !lin ? null : (id === look ? 'look' : (id === selId ? 'sel' : (before.has(id) ? 'before' : (near.has(id) ? 'after' : null))));
         if (role) forced.push({ role, text: p.name, a, col, fill, bi, bt, x0, x1, bx, by });
         else if (bt >= 13 && x1 - x0 > 30 && !mute)
-          labels.push({ text: p.name, a, fill, bt, size: bt >= 24 ? 13 : 12 });
+          labels.push({ text: p.name, a, fill, bt, size: (bt >= 24 ? 13 : 12) - (phone ? 1 : 0) });
         this.bands.push({ id, a, p, col, fill });
         ctx.globalAlpha = 1;
       }
@@ -645,16 +671,17 @@ export function Ribbons(cfg: RibbonCfg) {
           // links step back with the rest of the family
           const handover = !!lin && ((b.id === selId && near.has(k)) || (k === selId && near.has(b.id)));
           const inKin = !!(kin && kin.has(b.id) && kin.has(k));
-          ctx.globalAlpha = handover ? .95 : (inKin ? (lin ? .4 : .75) : (lin ? .1 : .16));
-          ctx.lineWidth = handover ? 2 : 1.2;
-          ctx.strokeStyle = handover ? T.ink : T.ink2; ctx.beginPath(); ctx.moveTo(ax, ay);
+          const peek = !!look && (b.id === look || k === look);
+          ctx.globalAlpha = handover || peek ? .95 : (look ? .1 : (inKin ? (lin ? .4 : .75) : (lin ? .1 : .16)));
+          ctx.lineWidth = handover || peek ? 2 : 1.2;
+          ctx.strokeStyle = handover || peek ? T.ink : T.ink2; ctx.beginPath(); ctx.moveTo(ax, ay);
           ctx.bezierCurveTo((ax + bx) / 2, ay, (ax + bx) / 2, by, bx, by); ctx.stroke();
         }
       }
       ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.lineWidth = 1;
       // axis years, under the plate (the grid lines were drawn before the ribbons)
-      ctx.font = fontUI(12); ctx.fillStyle = T.ink2; ctx.textAlign = 'center';
-      for (const t of ticks) ctx.fillText(t.text, clamp(X(t.y), t.w / 2 + 8, cw - t.w / 2 - 8), BOT + 20);
+      ctx.font = fAxis; ctx.fillStyle = T.ink2; ctx.textAlign = 'center';
+      for (const t of ticks) ctx.fillText(t.text, clamp(X(t.y), t.w / 2 + 8, cw - t.w / 2 - 8), BOT + (phone ? 14 : 20));
       ctx.textAlign = 'left';
 
       // ---- ribbon names, in one pass, on top of everything they name ----
@@ -702,7 +729,7 @@ export function Ribbons(cfg: RibbonCfg) {
       if (cfg.onRender) cfg.onRender(this);
     },
     at(mx: number, my: number) {
-      const G = this.PAD, Wp = this.cv.clientWidth - G * 2, TOP = 26;
+      const G = this.PAD, Wp = this.cv.clientWidth - G * 2, TOP = this.TOP;
       if (!this.bands) return null;
       for (const b of this.bands) {
         const a = b.a; const n = a.top.length;
@@ -836,18 +863,19 @@ export function Ribbons(cfg: RibbonCfg) {
       X: (y: number) => number, cw: number, G: number, TOP: number, BOT: number) {
       if (!forced.length) return;
       const hit = (b: number[]) => placed.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
-      const rank = { sel: 0, before: 1, after: 2 };
+      const rank = { look: 0, sel: 1, before: 2, after: 3 };
       for (const F of forced.slice().sort((a, b) => rank[a.role] - rank[b.role])) {
         // 1. inside the ribbon, when it fits — the labeller's own grammar
         if (F.bt >= 13) {
           const size = F.bt >= 24 ? 13 : 12;
-          const f = fontUI(size, F.role === 'sel' ? 700 : 600);
+          const f = fontUI(size, F.role === 'sel' || F.role === 'look' ? 700 : 600);
           ctx.font = f;
           const at = this.fitName(ctx, F.text, size, X, TOP, cw, placed, F.a, f);
           if (at) { placed.push(at.box); this.nameIn(ctx, at.text, at.x, at.y, F.fill, at.tilt); continue; }
         }
         // 2. a tag at the end that touches the selection
-        const ft = fontUI(12, F.role === 'sel' ? 700 : 600);
+        const strong = F.role === 'sel' || F.role === 'look';
+        const ft = fontUI(12, strong ? 700 : 600);
         ctx.font = ft;
         const TH = 18, PX = 6, SW = 8;
         const w = textW(ctx, F.text, ft) + PX * 2 + SW + 5;
@@ -874,7 +902,7 @@ export function Ribbons(cfg: RibbonCfg) {
         ctx.fillStyle = T.ink; ctx.beginPath(); ctx.arc(ax, ay, 2.6, 0, Math.PI * 2); ctx.fill();
         ctx.beginPath(); ctx.roundRect(left, top, w, TH, 3);
         ctx.fillStyle = T.panel; ctx.globalAlpha = .95; ctx.fill();
-        ctx.globalAlpha = 1; ctx.strokeStyle = F.role === 'sel' ? T.ink : T.line; ctx.lineWidth = F.role === 'sel' ? 1.4 : 1; ctx.stroke();
+        ctx.globalAlpha = 1; ctx.strokeStyle = strong ? T.ink : T.line; ctx.lineWidth = strong ? 1.4 : 1; ctx.stroke();
         ctx.fillStyle = F.col; ctx.beginPath(); ctx.roundRect(left + PX, top + (TH - SW) / 2, SW, SW, 1.5); ctx.fill();
         ctx.fillStyle = T.ink; ctx.textAlign = 'left';
         ctx.fillText(F.text, left + PX + SW + 5, top + TH / 2 + 4);
@@ -898,6 +926,7 @@ export function Ribbons(cfg: RibbonCfg) {
       const s = this.strip; if (!s) return;
       if (!lin || !selId || !T) {
         if (s.style.display !== 'none') { s.style.display = 'none'; s.replaceChildren(); }
+        this.peekFrom = null;
         this.stripKey = ''; this.stripHover = null; this.stripSel = ''; this.stripLay = ''; this.stripFlip = null;
         return;
       }
@@ -931,6 +960,7 @@ export function Ribbons(cfg: RibbonCfg) {
         nm.className = 'flow-lineage__nm';
         nm.textContent = p.name;
         b.append(sw, nm);
+        this.chipFlag(b, id);
         return b;
       };
       const word = (t: string, title?: string) => {
@@ -972,6 +1002,31 @@ export function Ribbons(cfg: RibbonCfg) {
       // selection's chip so a keyboard walk can keep going
       if (hadFocus) mid.focus({ preventScroll: true });
     },
+    /** THE STATE'S OWN MARK BESIDE ITS COLOUR: the Timeline bars' flag or coat of arms
+     *  (thumbs.ts, same manifest, loads and cache), drawn into a small canvas after the
+     *  swatch. Nothing is added until the picture is ready, so a chip without one keeps no
+     *  gap; one still loading is marked and filled in when it lands (mountStrip). */
+    chipFlag(b: HTMLElement, id: string) {
+      const tid = 'polity:' + id, inf = thumbInfo(tid);
+      if (inf === null || (inf && inf.kind !== 'flag' && inf.kind !== 'coa')) { delete b.dataset.flag; return false; }
+      const img = thumbImage(tid) as (ImageBitmap | HTMLImageElement | null);
+      if (!img || !inf) { b.dataset.flag = 'wait'; return false; }
+      const w = (img as ImageBitmap).width || (img as HTMLImageElement).naturalWidth;
+      const h = (img as ImageBitmap).height || (img as HTMLImageElement).naturalHeight;
+      if (!w || !h) { delete b.dataset.flag; return false; }
+      const c = document.createElement('canvas');
+      c.className = 'flow-lineage__flag'; c.setAttribute('aria-hidden', 'true');
+      const CW = 42, CH = 28; c.width = CW; c.height = CH;
+      const x = c.getContext('2d');
+      if (!x) { delete b.dataset.flag; return false; }
+      // a flag fills its 3:2 tile; arms are a shape, so they are fitted whole
+      const k = inf.kind === 'flag' ? Math.max(CW / w, CH / h) : Math.min(CW / w, CH / h);
+      x.drawImage(img, (CW - w * k) / 2, (CH - h * k) / 2, w * k, h * k);
+      if (inf.kind === 'coa') c.dataset.kind = 'coa';
+      b.querySelector('.flow-lineage__sw')?.after(c);
+      delete b.dataset.flag;
+      return true;
+    },
     /** Where every chip of the standing tree is on screen, and the box — the FIRST of a
      *  FLIP. Read off the screen, transforms included, so a walk that interrupts a walk
      *  starts from where the chips visibly are. */
@@ -1003,7 +1058,7 @@ export function Ribbons(cfg: RibbonCfg) {
       const bB = Math.min(innerHeight - STRIP_GAP, (sr && sr.height >= 160 ? sr.bottom : innerHeight) - 8);
       const phone = innerWidth < 760;
       // WHAT IT SHOWS AND HOW WIDE: the layout, measured only when one of them changes
-      const layout = (where: string, mode: 'row' | 'stack', width: string, maxW: string) => {
+      const layout = (where: string, mode: 'row' | 'stack' | 'line', width: string, maxW: string) => {
         const k = `${this.stripKey}|${where}|${width}|${maxW}`;
         if (k === this.stripLay) return false;
         this.stripLay = k;
@@ -1021,7 +1076,7 @@ export function Ribbons(cfg: RibbonCfg) {
       };
       let x = NaN, y = NaN, maxH = 0, where = '';
       if (cr && cr.width && phone) {
-        layout('sheet', 'row', Math.round(cr.width - 16) + 'px', '');
+        layout('sheet', 'line', Math.round(cr.width - 16) + 'px', '');
         x = cr.left + 8; y = cr.top - 8 - this.stripH; where = 'sheet';
       } else if (cr && cr.width) {
         const width = Math.round(cr.width) + 'px', fk = `${this.stripKey}|${width}`;
@@ -1095,6 +1150,13 @@ export function Ribbons(cfg: RibbonCfg) {
       };
       const m = bx(mid);
       const side = (k: 'before' | 'after') => [...s.querySelectorAll<HTMLElement>(`:scope > [data-side="${k}"] > .flow-lineage__chip`)].map(bx);
+      if (s.dataset.mode === 'line') {
+        // one row: what came before, joined to the selection, joined to what came after
+        const b = side('before'), a = side('after');
+        if (b.length) add(`M${f(b[b.length - 1].r)} ${f(m.m)}H${f(m.l)}`);
+        if (a.length) add(`M${f(m.r)} ${f(m.m)}H${f(a[0].l)}`);
+        return;
+      }
       if (s.dataset.mode === 'stack') {
         // a bracket on the left joins what came before to the selection; a branch under
         // the selection fans out to what came after
@@ -1160,6 +1222,9 @@ export function Ribbons(cfg: RibbonCfg) {
         g.removeAttribute('data-id'); g.removeAttribute('aria-current');
         g.setAttribute('aria-hidden', 'true'); g.setAttribute('inert', '');
         g.classList.add('flow-lineage__ghost');
+        // a cloned canvas comes back blank: the fading chip keeps its flag
+        const sc = src.querySelectorAll('canvas'), gc = g.querySelectorAll('canvas');
+        sc.forEach((c, i) => gc[i]?.getContext('2d')?.drawImage(c, 0, 0));
         g.style.left = px(r.left - f.box.left - s.clientLeft + s.scrollLeft);
         g.style.top = px(r.top - f.box.top - s.clientTop + s.scrollTop);
         g.style.width = px(r.width); g.style.height = px(r.height);
@@ -1173,6 +1238,28 @@ export function Ribbons(cfg: RibbonCfg) {
       paths.forEach(p => p.animate(
         [{ strokeDashoffset: '1' }, { strokeDashoffset: '0' }],
         { duration: dur * .55, delay: dur * .45, easing, fill: 'backwards' }));
+    },
+    /** A previewed chip whose ribbon is off the window brings it into view, and leaving
+     *  the tree takes the window back. Held 220ms, so a pointer crossing the tree on its
+     *  way somewhere does not swing the plate. The window grows to hold both the old view
+     *  and the ribbon, so the selection stays on screen beside it. */
+    peek(id: string | null) {
+      clearTimeout(this.peekT);
+      this.peekT = setTimeout(() => {
+        if (this.stripHover !== id) return;
+        const L = this.lay;
+        if (!id) {
+          const back = this.peekFrom; this.peekFrom = null;
+          if (back && this.localSel()) this.animTo(back[0], back[1]);
+          return;
+        }
+        const p = L && L.set.get(id);
+        if (!p || L.paths.has(id)) return;
+        if (!this.peekFrom) this.peekFrom = [this.d0, this.d1];
+        const a = Math.min(this.peekFrom[0], p.start), b = Math.max(this.peekFrom[1], p.end);
+        const s = clamp((b - a) * 1.08, 60, 16000), c = (a + b) / 2;
+        this.animTo(c - s / 2, c + s / 2);
+      }, 220);
     },
     /** Select a ribbon from the strip — the same SelCard.select() a click on the ribbon
      *  makes. A predecessor that ended before this window opened is still a predecessor,
@@ -1211,6 +1298,7 @@ export function Ribbons(cfg: RibbonCfg) {
       const idOf = (e: Event) => ((e.target as HTMLElement | null)?.closest?.('[data-id]') as HTMLElement | null)?.dataset.id || null;
       s.addEventListener('click', e => {
         const id = idOf(e); if (!id || id === this.localSel()) return;
+        clearTimeout(this.peekT); this.peekFrom = null;     // a click keeps the window it is in
         this.walkTo(id);
       });
       // deferred: a chip rebuild inside render() can fire focusout synchronously, and a
@@ -1218,6 +1306,7 @@ export function Ribbons(cfg: RibbonCfg) {
       const hov = (id: string | null) => {
         if (id === this.stripHover) return;
         this.stripHover = id; queueMicrotask(() => this.render());
+        this.peek(id);
       };
       s.addEventListener('pointerover', e => hov(idOf(e)));
       s.addEventListener('pointerleave', () => hov(null));
@@ -1243,6 +1332,15 @@ export function Ribbons(cfg: RibbonCfg) {
         card.addEventListener('animationend', follow);
       }
       addEventListener('resize', follow);
+      // flags that were still loading when the tree was built: in, then measure again
+      onThumbsReady(() => {
+        if (s.style.display === 'none') return;
+        let added = false;
+        s.querySelectorAll<HTMLElement>('.flow-lineage__chip[data-flag="wait"]').forEach(b => {
+          if (this.chipFlag(b, b.dataset.id!)) added = true;
+        });
+        if (added) { this.stripLay = ''; this.stripFitK = ''; follow(); }
+      });
     },
     init() {
       const cv = this.cv = $<HTMLCanvasElement>(cfg.canvas)!;
@@ -1265,7 +1363,7 @@ export function Ribbons(cfg: RibbonCfg) {
         && (drag.moved || Math.abs(e.clientX - drag.x) > slopFor(e) || Math.abs(e.clientY - drag.y) > slopFor(e));
       refuseSafariGestures(cv);
       const P = bindPinch(cv, {
-        onStart: () => { drag = null; hideTip(); },
+        onStart: () => { drag = null; hideTip(); this._anim++; },
         onPinch: (now, prev) => {
           const r = cv.getBoundingClientRect(); const G = this.PAD, Wp = cv.clientWidth - G * 2;
           // the wheel's arithmetic, with `pow(1.0018, deltaY)` swapped for the
@@ -1324,7 +1422,7 @@ export function Ribbons(cfg: RibbonCfg) {
       });
       cv.addEventListener('pointerleave', () => { hideTip(); this.hover = null; this.hoverX = null; this.render(); });
       cv.addEventListener('wheel', e => {
-        e.preventDefault();
+        e.preventDefault(); this._anim++;
         const r = cv.getBoundingClientRect(); const G = this.PAD, Wp = cv.clientWidth - G * 2;
         const yc = this.d0 + (e.clientX - r.left - G) / Wp * (this.d1 - this.d0);
         const f = Math.pow(1.0018, e.deltaY); const s = clamp((this.d1 - this.d0) * f, 60, 16000);
@@ -1333,6 +1431,7 @@ export function Ribbons(cfg: RibbonCfg) {
       }, { passive: false });
       cv.addEventListener('pointerdown', e => {
         if (P.multi) { drag = null; hideTip(); return; }
+        this._anim++; this.peekFrom = null;
         startDrag(e);
         try { cv.setPointerCapture(e.pointerId); } catch { /* synthetic or already-lifted pointer */ }
       });
@@ -1426,9 +1525,12 @@ export function Ribbons(cfg: RibbonCfg) {
       return true;
     },
     animTo(a: number, b: number) {
+      // one tween at a time: a newer one (or the reader's own drag, wheel or pinch) wins
+      const run = ++this._anim;
       if (reduceMotion()) { this.d0 = a; this.d1 = b; this.render(); return; }
       const A = this.d0, B = this.d1, t0 = performance.now();
       const step = (t: number) => {
+        if (run !== this._anim) return;
         const p = clamp((t - t0) / 620, 0, 1), e = p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
         this.d0 = A + (a - A) * e; this.d1 = B + (b - B) * e; this.render(); if (p < 1) requestAnimationFrame(step);
       };
