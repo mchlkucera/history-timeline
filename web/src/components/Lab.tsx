@@ -34,6 +34,7 @@ import { TL } from '@/render/timeline';
 import { LayerPanel } from '@/render/layerpanel';
 import { VT } from '@/render/vertical';
 import { Flow, initFlow } from '@/render/flow';
+import { regionOfPolity, regionOn, setRegion } from '@/render/regions';
 import { Cube } from '@/render/cube';
 import { Globe } from '@/render/globe';
 import { beliefSystemOf, braidHome, BRAID_IDS, Braids, initBraid } from '@/render/braid';
@@ -238,7 +239,7 @@ const VIEWS: Record<ViewId, ViewMeta> = {
     meta: 'spreads & events · colour = domain',
   },
   flow: {
-    seg: 'Empires', name: 'Flow of empires', rail: 'span',
+    seg: 'States', name: 'Flow of empires', rail: 'span',
     gist: 'Ribbons whose thickness is weight in the world, forking along real lineage.',
     meta: 'lineage · 1200 BCE – 2026',
   },
@@ -912,19 +913,13 @@ function arriveAtMoment(v: ViewId, home?: [number, number]) {
  * AND A HIDDEN REGION COMES BACK ON. The region chips are a browsing filter,
  * not a verdict — but a hidden region is CULLED from flow's layout before
  * anything is drawn, so without this the destination lands on a canvas with
- * nothing on it. Done by pressing flow's own chip rather than by writing
- * Flow.off: the set, the chips' pressed state and the "n of 5" readout are one
- * thing kept in step by flow.ts's private regionToggle(), and reaching past it
- * would light the ribbon while the panel still claimed the region was hidden.
- * A synthetic click carries no modifier, so it toggles rather than isolating,
- * and it is only ever sent when the region is genuinely off.
+ * nothing on it. Done through the shared region set (regions.ts), which the
+ * chip bar and Flow.off both follow.
  */
 function showInFlow(pid: string) {
   const item = (Flow.items as any[]).find(p => p && p.id === pid);
-  if (item && item.region && Flow.off.has(item.region)) {
-    document.querySelector<HTMLElement>(
-      `#flowRegionRow .chip[data-region="${CSS.escape(item.region)}"]`)?.click();
-  }
+  const rg = regionOfPolity(item);
+  if (rg && !regionOn(rg)) setRegion(rg, true);
   SelStore.set('polity:' + pid);
   const sub = describe('polity:' + pid);
   if (sub) {
@@ -4598,14 +4593,7 @@ export default function Lab() {
                  are standing here now frames the ribbon and lights it (takeRow →
                  landingFor). flow.ts kept the behaviour as Flow.setQuery() for
                  the callers that still want a filter rather than a selection. */
-              what: field('Regions', (
-                /* MUST ship EMPTY — flow.ts appendChild()s into it. The chips
-                   are derived from the corpus (five regions, discovered from
-                   POLITIES at boot), which is the one honest reason left in this
-                   app for a control to be built at runtime rather than declared:
-                   the shell cannot enumerate a list it does not own. */
-                <div className="tl-cluster" id="flowRegionRow" />
-              )),
+              // the regions are the shared chip bar under the menu (regionbar.ts)
             })}
             {/* braid + ideology */}
             {/* BELIEFS WEARS EMPIRES' PANEL, ROW FOR ROW, AND SO DOES ITS NEW
