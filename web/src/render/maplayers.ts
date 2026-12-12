@@ -32,7 +32,7 @@
 import '../styles/maplayers.css';
 import {
   EVENTS, POLITIES, SelStore, TimeStore, catColor, clamp, evId, fmtRange, fontUI, hexOklch, hideTip,
-  maxChroma, mix, oklchHex, showTip, textW, tokens, type Tokens,
+  maxChroma, mix, oklchHex, reduceMotion, showTip, textW, tokens, type Tokens,
 } from './shared';
 import { anyRegionOff, regionOfPolity, regionOn, regionsOff, subscribeRegions, type RegionKey } from './regions';
 import { derivedCount, derivedPolity, interiorPoint, polityForFeature } from './subject';
@@ -237,6 +237,44 @@ function itemsAt(year: number): Item[] {
   return out;
 }
 
+/* ---------------------------------------------------------------------------
+   WHO GETS A FACE AT THIS ZOOM. "If I'm zoomed out just showing the few core
+   ones that shaped the world, as I zoom in more are shown" (owner, 12. 12. 2026).
+
+   THE SCORE — lower is more important; the corpus's `lvl` (1..5) is coarse (of
+   121 lives, 81 are 3 or 4), so it is refined, never overruled:
+     · lvl                      the importance the Timeline already ranks by
+     · −0.6 on the spine        a life from the hand-curated corpus (LIVES /
+                                events.ts) outranks one from a specialist lane
+                                (Design, Film…) at the same level
+     · +0…1 before their prime  a person under 25 in the shown year has not
+                                shaped anything yet: +1 at birth, 0 from 25 on —
+                                Hitchcock aged one does not take Tolstoy's place
+     · id                       a fixed tiebreak, so equal scores never trade places
+   No picture or note term: every lane member has a note, and the portrait
+   manifest lands after the first paint, which would reshuffle the names once.
+
+   THE GATE — two thresholds that both drop as the reader zooms in (k = the
+   map's zoom, 1 = the whole world):
+     · score ≤ 3 + 1.6·log2 k   at the world view only lvl-2 lives and the
+                                spine's lvl 3 pass; at ×2 lvl 4, at ×4 everyone
+     · rank < base · k^1.5      base 4..8 by the canvas's area, so a phone shows
+                                ~4 and a desktop ~7 world-shapers; the budget
+                                grows with the zoom, roughly as the area seen shrinks
+   Both depend on the year and the zoom only, never on the pan: panning at one
+   zoom shows the same people. A person already shown keeps their place until
+   they fall 25% past the gate (hysteresis), so a pinch hovering on a boundary
+   does not flicker. Label collision decides the rest, in score order: the more
+   important wins.
+--------------------------------------------------------------------------- */
+/** A person's chip as last placed, relative to their place, so it can fade out where it stood. */
+interface PFade { a: number; it: Item; dx: number; dy: number; lxo: number; side: 1 | -1 | 0; w: number; D: number }
+function personScore(it: Item, year: number): number {
+  const spine = it.id.startsWith('lane:') ? 0 : 0.6;
+  const age = year - it.start;
+  return it.lvl - spine + (age < 25 ? (25 - Math.max(0, age)) / 25 : 0);
+}
+
 /** '#rrggbb' at an alpha, for gradient stops. */
 function rgba(hex: string, a: number): string {
   const m = /^#?([0-9a-f]{6})$/i.exec((hex || '').trim());
@@ -292,6 +330,12 @@ export const MapLayers = {
   _bar: null as RegionBar | null,
   _cursor: false,
   _loaded: false,
+  /** People past the zoom gate on the last paint (personScore): the hysteresis memory */
+  _pIn: new Set<string>(),
+  /** Each person's fade, 0..1, and where their chip last stood relative to its place */
+  _pFade: new Map<string, PFade>(),
+  _pT: 0,
+  _pRaf: 0,
 
   load() {
     if (this._loaded) return;
@@ -360,6 +404,7 @@ export const MapLayers = {
     this._hits = [];
     this.syncDeep();
     if (host.deep()) return;
+    if (!this.on.people) { this._pIn.clear(); this._pFade.clear(); }
     const T = tokens();
     const { cw, ch, s0 } = dim, s = host.k * s0;
     const year = TimeStore.year;
@@ -464,32 +509,76 @@ export const MapLayers = {
       if (free(mark, false)) { placed.push(mark); plans.push({ it, ax, ay, cx: ax, cy: ay, D, lx: ax, side: 0, w: 0 }); cap.n++; }
     };
     const capP = { n: 0, max: capPeople };
-    const people = items.filter(it => it.kind === 'person');
+    // the zoom gate (personScore): who is eligible at this zoom, most important first
+    const kz = Math.max(1, host.k);
+    const maxScore = 3 + 1.6 * Math.log2(kz);
+    const maxRank = clamp(Math.round(area / 170000), 4, 8) * Math.pow(kz, 1.5);
+    const ranked = items.filter(it => it.kind === 'person')
+      .map(it => ({ it, sc: personScore(it, year) }))
+      .sort((p, q) => p.sc - q.sc || (p.it.id < q.it.id ? -1 : p.it.id > q.it.id ? 1 : 0));
+    const pIn = new Set<string>();
+    ranked.forEach(({ it, sc }, i) => {
+      const was = this._pIn.has(it.id);
+      if (it.id === sel || (sc <= maxScore + (was ? 0.4 : 0) && i < maxRank * (was ? 1.25 : 1))) pIn.add(it.id);
+    });
+    this._pIn = pIn;
+    const people = ranked.filter(p => pIn.has(p.it.id)).map(p => p.it);
     const selIt = items.find(it => it.id === sel && it.kind === 'person');
     if (selIt) placeMark(selIt, coarse ? 22 : 20, fontP, capP);
     for (const it of people) if (it !== selIt) placeMark(it, coarse ? 22 : 20, fontP, capP);
 
+    // FADES: a face that enters or leaves the gate (or loses its room) fades over
+    // ~0.2 s instead of popping; one that leaves keeps its last spot while it goes
+    const now = performance.now();
+    const step = reduceMotion() ? 1 : Math.min(now - (this._pT || now - 34), 34) / 220;
+    this._pT = now;
+    const fadeOf = new Map<string, number>();
+    for (const p of plans) {
+      if (p.it.kind !== 'person') continue;
+      const id = p.it.id, f = this._pFade.get(id);
+      const a = id === sel ? 1 : Math.min(1, (f ? f.a : 0) + step);
+      this._pFade.set(id, { a, it: p.it, dx: p.cx - p.ax, dy: p.cy - p.ay, lxo: p.lx - p.ax, side: p.side, w: p.w, D: p.D });
+      fadeOf.set(id, a);
+    }
+    let moving = false;
+    const ghosts: Plan[] = [];
+    for (const [id, f] of this._pFade) {
+      if (fadeOf.has(id)) { if (f.a < 1) moving = true; continue; }
+      f.a -= step;
+      if (f.a <= 0) { this._pFade.delete(id); continue; }
+      moving = true;
+      const ax = X(f.it.lon), ay = Y(f.it.lat);
+      ghosts.push({ it: f.it, ax, ay, cx: ax + f.dx, cy: ay + f.dy, D: f.D, lx: ax + f.lxo, side: f.side, w: f.w });
+      fadeOf.set(id, f.a);
+    }
+    if (moving && !this._pRaf && typeof requestAnimationFrame !== 'undefined') {
+      this._pRaf = requestAnimationFrame(() => { this._pRaf = 0; if (host.cv.clientWidth && !host.deep()) host.render(); });
+    }
+    const ghostSet = new Set(ghosts);
+    const drawList = ghosts.length ? [...ghosts, ...plans] : plans;
+
     // ── 3. DRAW, back to front: leaders, marks, names ───────────────────────
-    const halo = (text: string, x: number, y: number, ink: string) => {
+    const halo = (text: string, x: number, y: number, ink: string, fa = 1) => {
       ctx.lineJoin = 'round';
       // an opaque halo: when there was no room but over an atlas name, the
       // mark's name has to read cleanly on top of it, not tangled through it
-      ctx.lineWidth = 3.6; ctx.strokeStyle = T.bg; ctx.globalAlpha = 1;
+      ctx.lineWidth = 3.6; ctx.strokeStyle = T.bg; ctx.globalAlpha = fa;
       ctx.strokeText(text, x, y);
-      ctx.globalAlpha = 1; ctx.fillStyle = ink;
+      ctx.globalAlpha = fa; ctx.fillStyle = ink;
       ctx.fillText(text, x, y);
     };
-    for (const p of plans) {
+    for (const p of drawList) {
       if (p.D && (p.cx !== p.ax || p.cy !== p.ay)) {
-        const hue = catColor(p.it.cat, T);
-        ctx.globalAlpha = 0.7; ctx.strokeStyle = T.ink2; ctx.lineWidth = 1;
+        const hue = catColor(p.it.cat, T), fa = fadeOf.get(p.it.id) ?? 1;
+        ctx.globalAlpha = 0.7 * fa; ctx.strokeStyle = T.ink2; ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(p.ax, p.ay); ctx.lineTo(p.cx, p.cy); ctx.stroke();
-        ctx.globalAlpha = 1; ctx.fillStyle = hue;
+        ctx.globalAlpha = fa; ctx.fillStyle = hue;
         ctx.beginPath(); ctx.arc(p.ax, p.ay, 2.4, 0, Math.PI * 2); ctx.fill();
         ctx.lineWidth = 1; ctx.strokeStyle = T.bg; ctx.stroke();
       }
     }
-    for (const p of plans) {
+    ctx.globalAlpha = 1;
+    for (const p of drawList) {
       const it = p.it, on = it.id === sel, hue = catColor(it.cat, T);
       if (it.kind !== 'person') {
         const fl = fieldOf.get(it.id);
@@ -499,7 +588,8 @@ export const MapLayers = {
         this._hits.push({ id: it.id, b: [p.cx - p.w / 2 - 3, p.cy - 9, p.cx + p.w / 2 + 3, p.cy + 9], it });
         continue;
       }
-      const r = p.D / 2;
+      const r = p.D / 2, fa = fadeOf.get(it.id) ?? 1;
+      ctx.globalAlpha = fa;
       {
         ctx.fillStyle = T.bg;
         ctx.beginPath(); ctx.arc(p.cx, p.cy, r + 2.5, 0, Math.PI * 2); ctx.fill();
@@ -518,11 +608,12 @@ export const MapLayers = {
       let b = [p.cx - r - 3, p.cy - r - 3, p.cx + r + 3, p.cy + r + 3];
       if (p.side) {
         ctx.font = fontP; ctx.textAlign = 'left';
-        halo(it.label, p.lx, p.cy, T.ink);
+        halo(it.label, p.lx, p.cy, T.ink, fa);
         if (on) { ctx.fillStyle = T.ink; ctx.fillRect(p.lx, p.cy + 7.5, p.w, 1.5); }
         b = [Math.min(b[0], p.lx - 2), b[1], Math.max(b[2], p.lx + p.w + 2), b[3]];
       }
-      this._hits.push({ id: it.id, b, it });
+      ctx.globalAlpha = 1;
+      if (!ghostSet.has(p)) this._hits.push({ id: it.id, b, it });
     }
     ctx.restore();
   },
