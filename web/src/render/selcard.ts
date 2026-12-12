@@ -148,7 +148,8 @@ import { FOLD, roleWord } from './fold';
 import { Layers, contextsOf, lanesOf, layerDef, ownLaneId, pickLane, pickedLane, planReveal, reveal, type LaneCtx } from './layers';
 // The card's picture — a glyph per kind of thing, a Wikipedia thumbnail over
 // it when there is one. See selcard-icons.ts.
-import { glyphFor, glyphKey, thumbFailed, thumbFor, thumbKnown } from './selcard-icons';
+import { glyphFor, glyphKey } from './selcard-icons';
+import { wantsWikiText, wikiFor, wikiKnown, wikiThumbFailed, type WikiInfo } from './selcard-wiki';
 // §6 round 2: the "Inside" row — the Timeline registers its verbs there, so
 // this file still imports no renderer.
 import { insideRow } from './inside';
@@ -395,6 +396,14 @@ const theFor = (name: string) =>
  *  that has to know the card stands down while either is up. */
 const modalOpen = () =>
   !!document.querySelector('#fieldNotes:not([hidden]), #markMenu:not([hidden]), .tl-menu--at:not([hidden])');
+
+/** The live article's lines and their credit (CC BY-SA asks for the source). */
+function wikiBlock(w: WikiInfo): string {
+  return `<div class="tl-selcard__wiki"><p class="tl-selcard__note">${esc(w.extract)}</p>` +
+    `<a class="tl-selcard__src" href="${attr(w.url)}" target="_blank" rel="noopener noreferrer"` +
+    ` title="${attr(`From the Wikipedia article “${w.title}”, CC BY-SA 4.0`)}">Wikipedia` +
+    `<svg viewBox="0 0 10 10" width="9" height="9" aria-hidden="true"><path d="M3.5 2h4.5v4.5M8 2 2.5 7.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></div>`;
+}
 
 export const SelCard = {
   el: null as HTMLElement | null,
@@ -1057,14 +1066,18 @@ export const SelCard = {
       `</div>`;                                         // /head
 
     // ── the note: four lines, then "More" — the body, the card's one prose ──
+    // A missing or one-fact note is followed by the lead of the subject's Wikipedia
+    // article once it has arrived (mountThumb asks); our own words still come first.
+    const wiki = wantsWikiText(s) ? wikiKnown(s.id) : null;
+    const wikiHtml = wiki && wiki.extract ? wikiBlock(wiki) : '';
     if (s.note) {
       html += `<div class="tl-selcard__body">`;
       const long = s.note.length > 170;
       html += `<div class="tl-selcard__notebox"${long && !this._noteOpen ? ' data-clamp' : ''}>` +
         `<p class="tl-selcard__note">${esc(s.note.charAt(0).toUpperCase() + s.note.slice(1))}</p>` +
         (long ? `<button type="button" class="tl-selcard__more" data-act="more">${this._noteOpen ? 'Less' : 'More'}</button>` : '') +
-        `</div></div>`;                                 // /notebox /body
-    }
+        `</div>${wikiHtml}</div>`;                      // /notebox /body
+    } else if (wikiHtml) html += `<div class="tl-selcard__body">${wikiHtml}</div>`;
 
     // ── INSIDE: what the block is made of, opened as a pocket on the Timeline —
     //    "Inside · 4 lands · 9 rulers · 9 events". inside.ts builds, wires and syncs it.
@@ -1196,7 +1209,7 @@ export const SelCard = {
       img.decoding = 'async';
       img.referrerPolicy = 'no-referrer';
       img.addEventListener('error', () => {
-        thumbFailed(id); img.remove(); box.removeAttribute('data-img');
+        wikiThumbFailed(id); img.remove(); box.removeAttribute('data-img');
       }, { once: true });
       img.src = url;
       box.appendChild(img);
@@ -1208,11 +1221,13 @@ export const SelCard = {
       if (img.complete && img.naturalWidth) img.dataset.on = '';
       else img.addEventListener('load', () => { img.dataset.on = ''; }, { once: true });
     };
-    const known = thumbKnown(id);
-    if (known !== undefined) put(known);
-    // A record derived from the map polygons ("On our maps …") has no article
-    // of its own, so asking Wikipedia for one only logs a 404 per click.
-    else if (!s.onMaps) void thumbFor(id, s.name).then(put);
+    const known = wikiKnown(id);
+    if (known !== undefined) { put(known?.thumb ?? null); return; }
+    // One answer feeds both the picture and the text; the text arriving repaints.
+    void wikiFor(s).then(info => {
+      put(info?.thumb ?? null);
+      if (info?.extract && wantsWikiText(s) && this.open && SelStore.id === id && !this.el?.querySelector('.tl-selcard__wiki')) { this.paint(); this.placeSoon(); }
+    });
   },
 
   /**
