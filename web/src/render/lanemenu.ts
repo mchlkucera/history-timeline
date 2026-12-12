@@ -102,6 +102,6 @@ export function openMenu(from: HTMLElement, items: MenuItem[], ret: () => HTMLEl
   const w = m.offsetWidth, h = m.offsetHeight;
   m.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + 'px';
   const below = r.bottom + 4;
-  m.style.top = (below + h <= innerHeight - 8 ? below : Math.max(8, r.top - 4 - h)) + 'px';
+  m.style.top = Math.max(8, Math.min(below + h <= innerHeight - 8 ? below : r.top - 4 - h, innerHeight - 8 - h)) + 'px';
   m.querySelector<HTMLButtonElement>('.tl-lmenu__i:not(:disabled)')?.focus({ preventScroll: true });
 }
