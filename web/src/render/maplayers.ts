@@ -29,17 +29,20 @@
 // historical frame (handing over its projection) and asks click() first in its
 // click path; everything else — the chips (on the shared region bar), the
 // hover tip, the region veil — lives in this file.
+import '../styles/maplayers.css';
 import {
   EVENTS, SelStore, TimeStore, catColor, clamp, evId, fmtRange, fontUI, hexOklch, hideTip,
   maxChroma, mix, oklchHex, showTip, textW, tokens, type Tokens,
 } from './shared';
 import { anyRegionOff, regionOn, subscribeRegions, type RegionKey } from './regions';
 import { mountRegionBar, type RegionBar } from './regionbar';
+import { Pop } from './population';
+import { Horizon } from './horizon';
 import { REL, SPREADCAT } from './relations';
 import { drawThumb, onThumbsReady } from './thumbs';
 import { SelCard } from './selcard';
 
-export type LayerId = 'borders' | 'people' | 'ideas' | 'tech';
+export type LayerId = 'borders' | 'pop' | 'horizon' | 'people' | 'ideas' | 'tech';
 
 /** What map.ts hands over: its projection and its paths, nothing more. */
 export interface MapHost {
@@ -48,6 +51,9 @@ export interface MapHost {
   px(lon: number): number; py(lat: number): number;
   year(): number; deep(): boolean;
   buildPaths(y: number): { f: any; p: Path2D }[];
+  landPath(y: number): Path2D | null;
+  exactYear(): number;
+  screenToLonLat(sx: number, sy: number): number[];
   render(): void;
 }
 
@@ -74,12 +80,16 @@ interface Dim { cw: number; ch: number; s0: number }
 
 const LAYERS: { id: LayerId; label: string; title: string; sw: string }[] = [
   { id: 'borders', label: 'States', sw: 'var(--tl-cat-power)', title: 'States — empires, kingdoms and the lands of peoples, from the atlas' },
+  { id: 'pop', label: 'Habitation', sw: 'var(--tl-cat-society)', title: 'Habitation — where people lived, as a modelled density wash' },
+  { id: 'horizon', label: 'Horizon', sw: 'var(--tl-cat-reach)', title: 'Horizon — how far news from one city had got: click a city to stand there' },
   { id: 'people', label: 'People', sw: 'var(--tl-ink-2)', title: 'People — who was alive in this year, where they lived and worked' },
   { id: 'ideas', label: 'Ideas', sw: 'var(--tl-cat-belief)', title: 'Ideas — movements in belief, thought and the arts under way in this year' },
   { id: 'tech', label: 'Tech & trade', sw: 'var(--tl-cat-sci)', title: 'Tech & trade — how far key technologies and trade had spread by this year' },
 ];
 const KEY = 'tl-map-layers';
-const DEFAULT: Record<LayerId, boolean> = { borders: true, people: false, ideas: false, tech: false };
+const DEFAULT: Record<LayerId, boolean> = { borders: true, pop: false, horizon: false, people: false, ideas: false, tech: false };
+/** The two layers that colour the whole land. One at a time: two washes over each other read as mud. */
+const WASHES: LayerId[] = ['pop', 'horizon'];
 
 interface Item {
   id: string; kind: 'person' | 'idea' | 'spread'; layer: LayerId;
@@ -87,7 +97,7 @@ interface Item {
   start: number; end: number; cat: string; lvl: number;
   r?: number; a?: number;                       // spreads: reach in km, intensity 0–1
 }
-interface Hit { id: string; b: number[]; it: Item }
+interface Hit { id: string; b: number[]; it?: Item; tip?: string; act?: (at: DOMRect) => void }
 
 /* ---------------------------------------------------------------------------
    WHAT IS THERE IN A YEAR — one pass over the corpus, cached per year.
@@ -183,6 +193,11 @@ export const MapLayers = {
   on: { ...DEFAULT } as Record<LayerId, boolean>,
   host: null as MapHost | null,
   _hits: [] as Hit[],
+  /** hits from the washes (Horizon's cities and news), drawn under the marks */
+  _under: [] as Hit[],
+  _heat: null as ReturnType<typeof Pop.heatLayer>,
+  /** The wash that is on, if any. Under one, map.ts draws States as outlines. */
+  wash(): LayerId | null { return this.host?.deep() ? null : WASHES.find(w => this.on[w]) || null; },
   _bar: null as RegionBar | null,
   _cursor: false,
   _loaded: false,
@@ -202,7 +217,9 @@ export const MapLayers = {
     try { localStorage.setItem(KEY, JSON.stringify(this.on)); } catch { /* session only */ }
   },
   set(id: LayerId, v: boolean) {
+    this.load();                                     // a redirect may set one before the first paint
     this.on[id] = v;
+    if (v && WASHES.includes(id)) for (const w of WASHES) if (w !== id) this.on[w] = false;
     this.save();
     this.syncChips();
     if (!v && !this.on.borders) hideTip();
@@ -224,6 +241,7 @@ export const MapLayers = {
           pressed: () => this.on[L.id], toggle: () => this.set(L.id, !this.on[L.id]),
         })),
       });
+      this._bar.el.classList.add('tl-maplayers-bar');
       subscribeRegions(() => { if (host.cv.clientWidth) host.render(); });
     }
     host.cv.addEventListener('pointermove', e => this.onMove(e));
@@ -480,10 +498,12 @@ export const MapLayers = {
   },
 
   hitAt(x: number, y: number, slop = 4): Hit | null {
-    // last drawn is on top
-    for (let i = this._hits.length - 1; i >= 0; i--) {
-      const h = this._hits[i];
-      if (x >= h.b[0] - slop && x <= h.b[2] + slop && y >= h.b[1] - slop && y <= h.b[3] + slop) return h;
+    // last drawn is on top; the marks over the washes
+    for (const hs of [this._hits, this._under]) {
+      for (let i = hs.length - 1; i >= 0; i--) {
+        const h = hs[i];
+        if (x >= h.b[0] - slop && x <= h.b[2] + slop && y >= h.b[1] - slop && y <= h.b[3] + slop) return h;
+      }
     }
     return null;
   },
@@ -500,8 +520,9 @@ export const MapLayers = {
     const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
     const h = this.hitAt(e.clientX - r.left, e.clientY - r.top, coarse ? 10 : 4);
     if (h) {
-      const it = h.it;
+      const it = h.it!;
       const rect = new DOMRect(e.clientX - 7, e.clientY - 7, 14, 14);
+      if (h.act) { h.act(rect); return true; }
       SelCard.select(it.id, rect, it.kind === 'spread' ? null : { lon: it.lon, lat: it.lat, label: it.place || it.name });
       return true;
     }
@@ -516,16 +537,159 @@ export const MapLayers = {
     const r = host.cv.getBoundingClientRect();
     const h = this.hitAt(e.clientX - r.left, e.clientY - r.top);
     if (h) {
-      const it = h.it;
-      const when = it.kind === 'spread' ? `${fmtRange(it.start, it.end)} · reach about ${Math.round(it.r! / 100) * 100} km here`
-        : fmtRange(it.start, it.end);
-      const where = it.place ? ` · ${it.place}` : '';
-      showTip(e.clientX, e.clientY, `<div class=t>${it.name}</div><div class=m>${when}${where} · click to open</div>`);
+      if (h.tip) showTip(e.clientX, e.clientY, h.tip);
+      else {
+        const it = h.it!;
+        const when = it.kind === 'spread' ? `${fmtRange(it.start, it.end)} · reach about ${Math.round(it.r! / 100) * 100} km here`
+          : fmtRange(it.start, it.end);
+        const where = it.place ? ` · ${it.place}` : '';
+        showTip(e.clientX, e.clientY, `<div class=t>${it.name}</div><div class=m>${when}${where} · click to open</div>`);
+      }
       host.cv.style.cursor = 'pointer'; this._cursor = true;
       return;
     }
     if (this._cursor) { host.cv.style.cursor = ''; this._cursor = false; }
-    // borders off: the territory under the pointer is not on show, so neither is its name
-    if (!this.on.borders) hideTip();
+    // states off: the territory under the pointer is not on show, so neither is its name —
+    // but under Habitation the ground still has something to say
+    if (!this.on.borders) {
+      const [lon, lat] = host.screenToLonLat(e.clientX - r.left, e.clientY - r.top);
+      const extra = this.hoverExtra(lon, lat);
+      if (extra) showTip(e.clientX, e.clientY, extra); else hideTip();
+    }
+  },
+
+  /** The Habitation line for a hover tip at a point ('' with the layer off or off the land). */
+  hoverExtra(lon: number, lat: number): string {
+    if (this.wash() !== 'pop' || !this._heat) return '';
+    const d = Pop.densityIn(this._heat, lon, lat);
+    if (d == null) return '';
+    const per = d >= 100 ? Math.round(d).toLocaleString() : d >= 1 ? d.toFixed(1) : d.toFixed(2);
+    return `<div class=m>≈ ${per} people per km² · modelled</div>`;
+  },
+
+  /** A sentence for the Reading capsule about the wash that is on ('' for none). */
+  note(): string {
+    const w = this.wash();
+    if (w === 'pop') {
+      return ' <b>Habitation is modelled, not measured:</b> the regional totals are scholarly estimates; where people sit inside a region is an illustration.';
+    }
+    if (w === 'horizon') {
+      const c = Horizon.city || Horizon.CITIES[0], y = Math.round(this.host ? this.host.exactYear() : TimeStore.year);
+      const sp = Horizon.speed(y);
+      return ` <b>Standing in ${c[0]}:</b> news moves ~${sp >= 1e6 ? 'instantly' : Math.round(sp) + ' km a day'} (${Horizon.speedLabel(y)}). `
+        + 'Rings show how far word got in a week, a month, six months; bold spokes are news still on the road. Click a city to stand there.';
+    }
+    return '';
+  },
+
+  /**
+   * UNDER THE NAMES: the wash (Habitation or Horizon) and the Ideas/Tech fields.
+   * map.ts calls this in screen space after the land and before the outlines,
+   * the region veil and the names, so all three sit on top of it.
+   */
+  paintUnder(ctx: CanvasRenderingContext2D, host: MapHost, dim: Dim) {
+    this._under = []; this._heat = null;
+    if (host.deep()) return;
+    try {
+      this.bind(host);
+      const T = tokens(), w = this.wash();
+      if (w === 'pop') this.paintPop(ctx, host, dim);
+      else if (w === 'horizon') this.paintHorizon(ctx, host, dim, T);
+    } catch (e) { console.error(e); }
+  },
+
+  paintPop(ctx: CanvasRenderingContext2D, host: MapHost, dim: Dim) {
+    const h = Pop.heatLayer(host.exactYear());
+    this._heat = h;
+    if (!h) return;
+    const s = host.k * dim.s0, land = host.landPath(host.year());
+    ctx.save();
+    ctx.translate(host.tx, host.ty); ctx.scale(s, s);
+    if (land) ctx.clip(land);                        // nothing reaches the sea
+    ctx.scale(host.MW / 360, host.MH / 145);         // the raster is in degrees from 180°W, 85°N
+    ctx.imageSmoothingEnabled = true; (ctx as any).imageSmoothingQuality = 'high';
+    ctx.globalAlpha = 0.94;
+    ctx.drawImage(h.cv, 0, 0, h.nx * h.deg, h.ny * h.deg);
+    ctx.restore();
+  },
+
+  /**
+   * HORIZON ON THE MAP: one city's reach in the reader's year. Beyond each ring
+   * (a week, a month, six months of travel) the known world is tinted one step
+   * less, so the edge of what could be known reads as a horizon, not as three circles.
+   */
+  paintHorizon(ctx: CanvasRenderingContext2D, host: MapHost, dim: Dim, T: Tokens) {
+    const H = Horizon, c = H.city || H.CITIES[0];
+    const { cw, ch, s0 } = dim, s = host.k * s0;
+    const yr = Math.round(host.exactYear()), sp = H.speed(yr);
+    const X = (lon: number) => host.tx + s * host.px(lon), Y = (lat: number) => host.ty + s * host.py(lat);
+    const kmY = (host.MH / 145) / 111.32 * s;        // px per km, north–south
+    const cx = X(c[2]), cy = Y(c[1]), cosl = Math.max(Math.cos(c[1] * Math.PI / 180), 0.25);
+    const rings: [number, string][] = [[7, '1 week'], [30, '1 month'], [182, '6 months']];
+    const reach = T.s[1];
+    ctx.save();
+    ctx.fillStyle = reach;
+    for (const [days] of rings) {
+      const km = sp * days; if (km / 111 > 210) continue;
+      const ry = km * kmY, rx = Math.min(ry / cosl, host.MW * s / 2);
+      ctx.globalAlpha = 0.09;
+      ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    for (const [days, lab] of rings) {
+      const km = sp * days; if (km / 111 > 210) continue;
+      const ry = km * kmY, rx = Math.min(ry / cosl, host.MW * s / 2);
+      ctx.strokeStyle = reach; ctx.globalAlpha = .6; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = .9; ctx.fillStyle = reach; ctx.font = fontUI(12, 500);
+      ctx.fillText(lab, cx, cy - ry - 4);
+    }
+    ctx.globalAlpha = 1;
+    // news in flight: the last twelve years of located events, each a spoke home
+    for (const ev of EVENTS) {
+      const pl = ev[8]; if (!pl || !Number.isFinite(pl[0])) continue;
+      const y0 = ev[0]; if (y0 > yr || y0 < yr - 12) continue;
+      const km = H.dist(c[1], c[2], pl[0], pl[1]), days = km / sp, known = y0 + days / 365 <= yr;
+      const px = X(pl[1]), py = Y(pl[0]);
+      ctx.strokeStyle = known ? T.ink3 : T.ink; ctx.globalAlpha = known ? .28 : .7; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(px, py); ctx.stroke();
+      ctx.globalAlpha = 1; ctx.fillStyle = catColor(ev[6], T);
+      ctx.beginPath(); ctx.arc(px, py, 3, 0, Math.PI * 2); ctx.fill();
+      const lag = days < 1.5 ? 'the same day' : days < 45 ? `${Math.round(days)} days` : `${(days / 30.4).toFixed(1)} months`;
+      const id = evId(ev);
+      this._under.push({
+        id, b: [px - 4, py - 4, px + 4, py + 4],
+        tip: `<div class=t>${ev[2]}</div><div class=m>${pl[2] || ''} · ${Math.round(km).toLocaleString()} km from ${c[0]}</div>`
+          + `<div class=m>${known ? `News took ${lag}; already known here.` : `Still on the road: ${lag} away.`} · click to open</div>`,
+        act: at => SelCard.select(id, at, { lon: pl[1], lat: pl[0], label: pl[2] || ev[2] }),
+      });
+    }
+    // the cities one can stand in: the chosen one named, the others a click away
+    ctx.font = fontUI(12, 600); ctx.textAlign = 'center';
+    for (const q of H.CITIES) {
+      const x = X(q[2]), y = Y(q[1]), here = q === c;
+      if (x < -20 || x > cw + 20 || y < -20 || y > ch + 20) continue;
+      ctx.fillStyle = here ? T.ink : T.bg; ctx.strokeStyle = T.ink; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(x, y, here ? 5 : 3.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      if (here) {
+        ctx.globalAlpha = .6; ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
+        ctx.lineJoin = 'round'; ctx.lineWidth = 3.6; ctx.strokeStyle = T.bg; ctx.strokeText(q[0], x, y + 22);
+        ctx.fillStyle = T.ink; ctx.fillText(q[0], x, y + 22);
+      }
+      this._under.push({
+        id: 'city:' + q[0], b: [x - 7, y - 7, x + 7, y + 7],
+        tip: here ? `<div class=t>${q[0]}</div><div class=m>You are standing here</div>`
+          : `<div class=t>${q[0]}</div><div class=m>click to stand here</div>`,
+        act: () => { H.city = q; host.render(); },
+      });
+    }
+    ctx.restore();
+    ctx.textAlign = 'left';
+  },
+
+  /** Keys on top of everything: Habitation's ramp. */
+  paintKeys(ctx: CanvasRenderingContext2D, dim: Dim) {
+    if (this.wash() === 'pop' && this._heat) Pop.legendHeat(ctx, dim.cw, dim.ch, tokens(), this._heat.lut);
   },
 };

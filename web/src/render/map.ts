@@ -688,7 +688,9 @@ export const WorldMap = {
      * twice just comes out a shade firmer, which is what a shared edge is.
      */
     const scale = this.k * s0, states = MapLayers.on.borders, land = this.landPath(y);
-    if (states) {
+    // UNDER A WASH THE STATES ARE LINES: Habitation or Horizon colours the land, the borders draw over it
+    const wash = MapLayers.wash();
+    if (states && !wash) {
       ctx.lineWidth = 0.7 / scale;
       ctx.strokeStyle = T.stroke;
       for (const { f, p } of paths) {
@@ -703,6 +705,15 @@ export const WorldMap = {
       }
     } else if (land) MapLayers.paintLand(ctx, land, scale, T, lightGround);
     ctx.globalAlpha = 1;
+    ctx.restore();
+    MapLayers.paintUnder(ctx, this, dim);            // the wash and the Ideas/Tech fields (maplayers.ts)
+    ctx.save();
+    ctx.translate(this.tx, this.ty); ctx.scale(scale, scale);
+    if (states && wash) {
+      ctx.lineWidth = 0.8 / scale; ctx.strokeStyle = T.ink2; ctx.globalAlpha = .55;
+      for (const { p } of paths) ctx.stroke(p);
+      ctx.globalAlpha = 1;
+    }
     // the selection outline, drawn last so it is never cut by a neighbour
     if (states && dimming) {
       ctx.lineWidth = 1.7 / scale;
@@ -713,7 +724,8 @@ export const WorldMap = {
     if (land) MapLayers.veil(ctx, this, land, states ? paths : null, scale, T, lightGround);
     if (states) this.labels(ctx, paths, dim, T); else this._lbl = [];
     ctx.restore(); ctx.textAlign = 'left';
-    MapLayers.paint(ctx, this, dim);                 // people, ideas, tech (maplayers.ts)
+    MapLayers.paint(ctx, this, dim);                 // people and the fields' names (maplayers.ts)
+    MapLayers.paintKeys(ctx, dim);
     // THE BIG NUMBER IS WHERE YOU ARE, NOT WHAT IS DRAWN. Everywhere else the
     // 32px readout is TimeStore — "where you are" app-wide, the same rule the
     // span views state outright about the red index. The map answered with the
@@ -752,7 +764,7 @@ export const WorldMap = {
         : `<b>The world in ${fmtYear(y)}.</b> Drawing the borders…`);
       return;
     }
-    $('#capsule')!.innerHTML = `${lede}${near}<b>The world in ${fmtYear(y)}.</b> ${CAPSULES[String(y)] || ''}`;
+    $('#capsule')!.innerHTML = `${lede}${near}<b>The world in ${fmtYear(y)}.</b> ${CAPSULES[String(y)] || ''}${MapLayers.note()}`;
   },
   /** The rail's year cell and the keyboard slider — written on every paint, so
    *  every step of the wheel, the arrows and Play shows its year. */
@@ -1103,7 +1115,7 @@ export const WorldMap = {
     if (f) {
       const nm = featureLabel(f, this.year());
       const of = nm.named && f.sov !== f.name && f.sov && f.sov !== '?' ? `<div class=m>part of <b>${f.sov}</b></div>` : '';
-      showTip(e.clientX, e.clientY, `<div class=t>${nm.title}</div>${of}<div class=m>${fmtYear(this.year())}${nm.named ? ' · click to select' : ''}</div>`);
+      showTip(e.clientX, e.clientY, `<div class=t>${nm.title}</div>${of}<div class=m>${fmtYear(this.year())}${nm.named ? ' · click to select' : ''}</div>${MapLayers.hoverExtra(lon, lat)}`);
     } else hideTip();
   },
   /** What a single click on the map selects — a tap the controller did not
