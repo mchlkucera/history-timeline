@@ -95,10 +95,13 @@
   position: absolute;
   left: 0; right: 0;
   display: flex;
+  flex-wrap: wrap;                  /* the controls take a line of their own under the name */
   align-items: flex-start;
-  gap: var(--tl-space-3);
+  align-content: flex-start;
+  column-gap: var(--tl-space-2);
+  row-gap: var(--tl-space-1);
   padding-right: var(--tl-space-3);
-  padding-left: var(--tl-space-2);
+  padding-left: var(--tl-space-4);
   overflow: hidden;
   line-height: 20px;
 }
@@ -111,8 +114,10 @@
    --tl-rule at 0.8 alpha and this is what that composites to.) */
 .tl-lrow:hover { background: var(--tl-hover); }
 .tl-lrow--layer { box-shadow: inset 0 -1px 0 var(--tl-rule-soft); }
-.tl-lrow--layer.tl-lrow--in { box-shadow: inset 0 -1px 0 var(--tl-rule-soft), inset 10px 0 0 -9px var(--tl-rule); }
-.tl-lrow--in { padding-left: 18px; box-shadow: inset 10px 0 0 -9px var(--tl-rule); }
+/* TWO LEVELS, ONE INDENT. A group (and a lane that stands at the top level,
+   like Deep time) puts its chevron at 8px and its name at 26px; every lane in
+   a group, region or theme, puts its chevron where the group's name starts. */
+.tl-lrow--in { padding-left: 22px; }
 .tl-lrow.is-dragging { background: var(--tl-accent-soft); box-shadow: inset 0 0 0 1px var(--tl-accent-line) !important; }
 /* ── SPEC-2 E · TWO LEVELS: GROUP, THEN LANE ("Make the vertical hierarchy
    simple, and grouping clear"). layerpanel.ts bundle() reads the groups off
@@ -120,17 +125,16 @@
    (13/600, ink, one dot); every lane in a group reads only its own part at
    12/500 in ink-3, indented 12px, with no dot. Two lanes of one group are
    parted by air, not a rule — the only line is the one between groups. */
-.tl-lrow--b { padding-left: calc(var(--tl-space-2) + 12px); }   /* inside its group's header, not level with it */
-.tl-lrow--b .tl-ldot { display: none; }
-.tl-lrow--b .tl-lname { font: 500 12px/20px var(--tl-font-ui); color: var(--tl-ink-3); }
-.tl-lrow--b:hover .tl-lname { color: var(--tl-ink); }
+.tl-lrow--b { padding-left: 22px; }
+.tl-lrow--b .tl-lname, .tl-lrow--in .tl-lname { font: 500 12px/20px var(--tl-font-ui); color: var(--tl-ink-2); }
+.tl-lrow--b:hover .tl-lname, .tl-lrow--in:hover .tl-lname { color: var(--tl-ink); }
 .tl-lrow--layer.is-cont { box-shadow: none; }
 .tl-lrow--solo .tl-lname { font: 600 13px/20px var(--tl-font-ui); color: var(--tl-ink); }
 /* The group's name: a button on the host (layerpanel.ts placeGroups), so it
    can stick under the axis while its band runs on, and fold the group. */
 .tl-lgrp {
   appearance: none; border: 0; background: none;
-  position: absolute; z-index: 2; left: 4px; right: var(--tl-space-3); top: 0;
+  position: absolute; z-index: 2; left: 0; right: var(--tl-space-3); top: 0;
   display: flex; align-items: center; gap: 7px; height: 20px; padding: 0 4px;
   border-radius: 6px; text-align: left; cursor: pointer;
   font: 600 13px/20px var(--tl-font-ui); color: var(--tl-ink);
@@ -140,13 +144,11 @@
 /* STUCK, IT IS THE ROW, NOT A PILL: full width, square, flush under the strip,
    so nothing scrolls past at either side of it (owner, 11. 12. 2026). The
    name keeps its x: the 4px of left moves into padding. */
-.tl-lgrp.is-stuck { background: var(--tl-surface); left: 0; right: 0; padding-left: 4px; border-radius: 0; }   /* D19: no underline — it read as an input */
+.tl-lgrp.is-stuck { background: var(--tl-surface); left: 0; right: 0; border-radius: 0; }   /* D19: no underline — it read as an input */
 .tl-lgrp.is-stuck:hover { background: var(--tl-surface-2); }
 .tl-lgrp__c { flex: none; font: 400 12px/20px var(--tl-font-ui); color: var(--tl-ink-3); font-variant-numeric: tabular-nums; }
 .tl-lgrp__c:empty { display: none; }
-.tl-lgrp { gap: 4px; padding-left: 0; }
-.tl-lgrp.is-stuck { padding-left: 4px; }
-.tl-lgrp__chev { display: inline-block; text-align: center; }
+.tl-lgrp, .tl-lgrp.is-stuck { gap: var(--tl-space-2); padding-left: var(--tl-space-4); }
 .tl-lgrp__n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* AUDIT D19: the unexplained red dot after the selection's group ("Europe •")
    is gone — the card already says where the selection is, in words. */
@@ -186,8 +188,8 @@
 }
 .tl-lname--group {
   /* sentence case, weight for hierarchy — no letter-spaced caps (round 2) */
-  font-size: var(--tl-text-sm);
-  font-weight: var(--tl-w-semi);
+  flex: 0 1 auto;                            /* the count follows the name, as a region's does */
+  font: 600 13px/20px var(--tl-font-ui);
   color: var(--tl-ink);
 }
 .tl-lcnt {
@@ -199,10 +201,19 @@
 }
 .tl-lchev {
   appearance: none; border: 0; background: none; padding: 0;
-  flex: none; width: 13px; height: 20px;
-  color: var(--tl-ink-3); cursor: pointer; font-size: 12px; line-height: 20px;
+  flex: none; width: 14px; height: 20px; text-align: center;
+  color: var(--tl-ink-3); cursor: pointer; font-size: 14px; line-height: 20px;
+  transition: transform var(--tl-dur-fast, 120ms) var(--tl-ease, ease);
 }
 .tl-lchev:hover { color: var(--tl-ink); }
+/* one glyph, turned down when open: › folded, ⌄ open */
+.tl-lchev[aria-expanded="true"], .tl-lgrp[aria-expanded="true"] .tl-lchev { transform: rotate(90deg); }
+/* a lane's chevron shows on hover or focus, and always on touch */
+.tl-lrow--layer > .tl-lchev { opacity: 0; }
+.tl-lrow--layer:hover > .tl-lchev, .tl-lrow--layer:focus-within > .tl-lchev, .tl-lrow--shut > .tl-lchev { opacity: 1; }
+@media (hover: none) { .tl-lrow--layer > .tl-lchev { opacity: 1; } }
+.tl-lrow--solo > .tl-lchev { opacity: 1; }   /* a top-level lane reads as a group */
+@media (prefers-reduced-motion: reduce) { .tl-lchev { transition: none; } }
 
 /* THE LANE'S CONTROLS ARE QUIET ICONS (SPEC-2, 10. 12. 2026: the boxed
    "detail" chip was "horrible design"). 24px, no border and no fill at rest,
@@ -218,10 +229,61 @@
   transition: opacity .12s var(--tl-ease), background-color .12s var(--tl-ease);
 }
 .tl-licon svg { display: block; }
-.tl-ldetail { margin-right: -10px; }
-.tl-lrow:hover .tl-licon, .tl-lrow:focus-within .tl-licon { opacity: 1; }
-.tl-licon:hover, .tl-licon:focus-visible, .tl-ldetail.is-open { opacity: 1; background: var(--tl-surface-2); color: var(--tl-ink); }
-@media (prefers-reduced-motion: reduce) { .tl-licon { transition: none; } }
+.tl-licon:hover, .tl-licon:focus-visible { background: var(--tl-surface-2); color: var(--tl-ink); }
+.tl-lctl .tl-licon { opacity: 1; margin-left: auto; }
+
+/* THE CONTROLS' LINE: under the name, starting under the chevron, shown on
+   hover or focus by opacity (nothing moves), always on touch. A row with no
+   room for a second line (is-tight) lays them over the end of the name. */
+.tl-lctl {
+  flex: 0 0 100%;
+  display: flex; align-items: center; gap: var(--tl-space-3);
+  height: 22px;
+  opacity: 0;
+  transition: opacity .12s var(--tl-ease);
+}
+.tl-lrow:hover > .tl-lctl, .tl-lrow:focus-within > .tl-lctl, .tl-lrow--temp > .tl-lctl { opacity: 1; }
+@media (hover: none) { .tl-lctl { opacity: 1; } }
+.tl-lrow.is-tight > .tl-lctl {
+  position: absolute; top: 0; right: 0; bottom: 0;
+  width: auto; height: auto; padding: 0 var(--tl-space-3) 0 var(--tl-space-6);
+  background: linear-gradient(to right, transparent, var(--tl-surface) 12px);
+  pointer-events: none;
+}
+.tl-lrow.is-tight:hover > .tl-lctl, .tl-lrow.is-tight:focus-within > .tl-lctl { pointer-events: auto; }
+@media (hover: none) {
+  .tl-lrow.is-tight:not(.is-on):not(.tl-lrow--temp) > .tl-lctl { opacity: 0; }
+  .tl-lrow.is-tight.is-on > .tl-lctl { pointer-events: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .tl-lctl { transition: none; } }
+/* Less · Normal · More: one small segmented switch, the current step filled */
+.tl-lseg {
+  display: inline-flex; flex: none;
+  padding: 1px; gap: 1px;
+  border: var(--tl-border) solid var(--tl-rule); border-radius: 6px;
+  background: var(--tl-surface);
+}
+.tl-lseg__b {
+  appearance: none; border: 0; margin: 0;
+  height: 18px; padding: 0 6px;
+  font: 500 11px/18px var(--tl-font-ui); color: var(--tl-ink-3);
+  background: none; border-radius: 4px; cursor: pointer;
+}
+.tl-lseg__b:hover { color: var(--tl-ink); background: var(--tl-surface-2); }
+.tl-lseg__b[aria-pressed="true"] { color: var(--tl-ink); background: var(--tl-surface-3); font-weight: 600; }
+.tl-lseg__b:focus-visible { outline: 2px solid var(--tl-ink-3); outline-offset: -1px; }
+
+/* "+ More lanes": one quiet row under the last lane, the + in the chevron column */
+.tl-lmore {
+  appearance: none; margin: 0; border: 0; background: none;
+  position: absolute; left: 0; right: 0; top: 0; height: 36px;
+  display: flex; align-items: center; gap: var(--tl-space-2);
+  padding: 0 var(--tl-space-3) 0 var(--tl-space-4);
+  font: 500 12px/20px var(--tl-font-ui); color: var(--tl-ink-3);
+  text-align: left; cursor: pointer;
+}
+.tl-lmore__p { width: 14px; text-align: center; font-size: 14px; }
+.tl-lmore:hover, .tl-lmore:focus-visible { color: var(--tl-ink); background: var(--tl-hover); }
 
 /* ── A FOLDED GROUP IS ONE ROW, AND THE WHOLE ROW OPENS IT ────────────────────
    Regions, then themes: Culture and Ideas start folded. The canvas reads the
@@ -232,9 +294,8 @@
 .tl-lrow--fold .tl-lname--group { cursor: pointer; }
 .tl-lrow--fold:hover .tl-lname--group { color: var(--tl-ink); }
 .tl-lrow--group { align-items: center; }
-/* every lane folds like a group: its chevron sits close to the name it folds,
-   and folded it is one thin row that still names it — the whole row opens it */
-.tl-lrow--layer > .tl-lchev { margin-right: -6px; }
+/* every lane folds like a group; folded it is one thin row that still names
+   it — the whole row opens it */
 .tl-lrow--shut { cursor: pointer; align-items: center; }
 .tl-lrow--shut .tl-lname { cursor: pointer; }
 /* …and a group showing SOME of its lanes reads as open: its lanes, then what it
@@ -340,12 +401,7 @@
    answers — Keep, ✕ — on the SAME line as the name: no second line, no tag. */
 /* AUDIT D19: a tint, not stripes — a second fill pattern for one idea */
 .tl-lrow--temp { background: var(--tl-hover); }
-/* ONE LINE, ALWAYS: a long name ("Europe · Art & culture") used to wrap Keep
-   and × onto a second line, right where an expanded person's detail starts
-   (11. 12. 2026). The name gives way with an ellipsis instead. */
-.tl-lrow--temp { flex-wrap: nowrap; column-gap: 6px; }
-.tl-lrow--temp .tl-lname { flex: 1 1 auto; min-width: 0; max-width: none; }
-.tl-ltempbar { flex: none; display: flex; align-items: center; gap: 6px; height: 20px; }
+/* Its name reads like any lane's, whole; Keep and × sit on the controls' line. */
 /* …AND ITS "HERE IT IS" FLASH IS NEUTRAL. The found flash is the accent, and
    the accent is minium red: on a lane that is only here for now, a red wash in
    a red frame read as an error (review round 2, #8). Provisional, not wrong:
@@ -361,50 +417,30 @@
     background: var(--tl-hover);
   }
 }
-/* …and its answer is a pill: "Keep", then the × */
+/* …and its answer is a clear action: "Keep" makes it a lane of the board */
 .tl-ltemp {
   appearance: none; flex: none;
-  font: 500 12px/18px var(--tl-font-ui);
-  color: var(--tl-ink);
-  background: var(--tl-surface); border: var(--tl-border) solid var(--tl-rule-strong); border-radius: 6px;
-  height: 20px; padding: 0 8px; margin-left: auto;
+  font: 600 11px/18px var(--tl-font-ui);
+  color: var(--tl-surface);
+  background: var(--tl-ink); border: 0; border-radius: 6px;
+  height: 20px; padding: 0 10px;
   cursor: pointer;
 }
-.tl-ltemp:hover, .tl-ltemp:focus-visible { background: var(--tl-surface-2); color: var(--tl-ink); }
-.tl-lrow--temp .tl-licon { opacity: 1; }   /* its answers stay in view */
+.tl-ltemp:hover, .tl-ltemp:focus-visible { background: var(--tl-ink-2); }
 
-/* ── THE BAR. Two verbs and a count — the whole chrome budget of this
-   instrument, and the ONE place in the panel that is allowed to look like a
-   control rather than like a label.
-
-   The founder: "make add lane or add group more prominent — it's almost not
-   seeable." It was borderless 11px text in --tl-ink-2 on the panel's own
-   --tl-surface: measured against that ground it is the same contrast as the
-   caption underneath a chart, and the only route into the layer library was a
-   word you had to already know was a button.
-
-   The jelly rule that governs the ROWS above does not govern this strip. Up
-   there quiet-until-hover is right, because a row is a label of a lane and 20
-   bordered boxes would shout over the plot they name. Down here there are
-   exactly two elements, they are the panel's only verbs, and hiding them until
-   hover hides the whole feature. So they are bordered, filled and legible at
-   rest, and hover is a STEP UP from a visible state rather than an arrival out
-   of nothing — which also means nothing moves, so the jelly rule still holds.
-
-   Restraint is in the size, not the contrast: 22px controls in an ordinary
-   surface fill, no accent, no shadow. Discoverable at a glance, not shouting.
-   The strip grew 29px → 34px to seat them with air. */
+/* ── THE BAR IS THE SWITCH. On a desktop it is the panel's own header: the
+   22px strip at the top of the column, level with the axis, "▥ Lanes" at its
+   left — the same corner whether the column is open or closed. On a phone it
+   stays a chip in the bottom-left corner, above the sheet, where a thumb is. */
 .tl-layers__bar {
   position: absolute;
-  left: 0; bottom: 0;
+  left: 0; top: 0;
   width: var(--tl-layers-w);
   display: flex;
   align-items: center;
-  gap: var(--tl-space-2);
-  height: 34px;
-  padding: 0 var(--tl-space-3);
-  background: var(--tl-surface);
-  border-top: var(--tl-border) solid var(--tl-rule);
+  height: 22px;
+  padding: 0 var(--tl-space-3) 0 var(--tl-space-2);
+  pointer-events: none;             /* only the switch takes input; the strip is the panel's */
   z-index: var(--tl-z-panel);
 }
 .tl-layers__bar[hidden] { display: none; }
@@ -414,7 +450,7 @@
 .tl-lthemes {
   appearance: none;
   position: absolute;
-  left: 0; bottom: 34px;
+  left: 0; bottom: 0;
   width: var(--tl-layers-w);
   display: flex; align-items: center; gap: var(--tl-space-2);
   height: 24px;
@@ -448,121 +484,11 @@
   width: auto;
   border: var(--tl-border) solid var(--tl-rule);
   border-radius: var(--tl-radius-sm);
-  left: var(--tl-space-3); bottom: 40px;
+  left: var(--tl-space-3); bottom: var(--tl-space-5);
   box-shadow: var(--tl-shadow-sm, none);
 }
-.tl-lbtn {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex: none;
-  height: 22px;
-  padding: 0 var(--tl-space-3);
-  font-family: var(--tl-font-ui);
-  font-size: var(--tl-text-xs);
-  color: var(--tl-ink);
-  background: var(--tl-surface-2);
-  border: var(--tl-border) solid var(--tl-rule-strong);
-  border-radius: var(--tl-radius-sm);
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    background var(--tl-dur-fast) var(--tl-ease),
-    border-color var(--tl-dur-fast) var(--tl-ease);
-}
-/* The + is the affordance and the word is the language, so they are not the
-   same ink: a quieter + beside the noun, in the one family. */
-.tl-lbtn__plus {
-  font-family: var(--tl-font-ui);
-  font-size: var(--tl-text-sm);
-  line-height: 1;
-  color: var(--tl-ink-3);
-  transition: color var(--tl-dur-fast) var(--tl-ease);
-}
-/* display:inline-flex above beats the UA's [hidden] rule, so a hidden verb has
-   to be told twice. "+ Group" is hidden and not deleted (layerpanel.ts), and
-   this is what makes hiding it work at all. */
-.tl-lbtn[hidden] { display: none; }
-.tl-lbtn:hover { background: var(--tl-surface-3); border-color: var(--tl-ink-3); }
-.tl-lbtn:hover .tl-lbtn__plus { color: var(--tl-ink); }
-.tl-lbtn:active { background: var(--tl-press); }
-/* Nothing left to add. The button stays — it is the only route to the library,
-   and one removed layer refills it — but it says so, in the dashed tertiary
-   treatment #cubeChain already uses for an empty slot. */
-.tl-lbtn[data-empty="true"] {
-  background: none;
-  border-style: dashed;
-  border-color: var(--tl-rule-strong);
-  color: var(--tl-ink-3);
-}
-.tl-lbtn[data-empty="true"]:hover { background: var(--tl-hover); border-color: var(--tl-ink-3); }
-/* ── THE ONE VERB TAKES THE STRIP ────────────────────────────────────────────
-   "Make the + Add layer more in-design."
-
-   It was one of two pills floating in a 34px strip, and with "+ Group" hidden
-   it would have been one pill floating in a 34px strip — a control parked ON
-   the panel rather than part of it. So it stops being a pill and becomes the
-   panel's FOOTER ACTION: it takes all the width the strip has left between the
-   Layers chip and the count, and centres its label in it.
-
-   WHY THAT IS THE PANEL'S OWN LANGUAGE AND NOT A NEW ONE. Everything above it
-   in this column is a full-width row — chevron, eye, name, count — and the
-   column reads top to bottom as a stack of them. A full-width action at the
-   foot is the same shape doing the one thing the rows cannot do. Nothing else
-   changes: the same 22px height, the same surface-2 fill, the same rule-strong
-   hairline, the same radius, the same mono "+" against the same UI word, and
-   the same step-up-on-hover as every other control in this file. NO ACCENT —
-   minium means where you are in TIME, and this is not a place in time.
-
-   IT IS NOT IN THE LIST ITSELF, and that was considered. The rows in this panel
-   are not a list: place() positions every one of them against the lane geometry
-   timeline.ts hands it, which is the 0.000px lock the whole panel exists to
-   hold. A row at the foot with no lane behind it would be the one row in the
-   column that is not locked to anything.
-
-   The tap target needs no rule of its own: the coarse-pointer block below
-   already raises every .tl-lbtn to --tl-tap, and this one is now the widest
-   control on the strip. */
-.tl-lbtn[data-lbar="add"] {
-  flex: 1 1 auto;
-  min-width: 0;
-  justify-content: center;
-}
-.tl-lcount {
-  margin-left: auto;
-  min-width: 0;
-  font-family: var(--tl-font-ui);
-  font-size: var(--tl-text-xs);
-  font-variant-numeric: tabular-nums;
-  color: var(--tl-ink-3);
-  white-space: nowrap;
-}
-/* The count yields first. Below 1181px the panel is 232px, and two bordered
-   buttons plus "9 layers" does not fit — so the WORD goes and the number,
-   which is the part that is a measurement, stays. */
-@media (max-width: 1180px) { .tl-lcount__w { display: none; } }
-
-/* ═════════════════════════════════════════════════════════════════════════════
-   THE SWITCH — "could we somehow show/hide the layers".
-
-   It is the first thing on the bar and the last thing left on it, which is the
-   whole design: the reader never has to learn a second place. Bottom-left of
-   the stage, at the foot of the column, in every state at every width.
-
-   TWO PROBLEMS, ONE CONTROL. On a tablet the column is present and eating the
-   plot, so the switch takes it away. On a phone the column was never there, so
-   the switch summons it — and there is nowhere else in the app to hide a lane,
-   add one, group them, or move a detail dial, so before this the phone simply
-   did not have those verbs. Both readings are the same sentence: "the layers,
-   on or off".
-
-   OPEN, IT IS THE GLYPH ALONE. The column standing beside it is a better label
-   than any word, and 232px will not seat a fourth worded control — the count
-   already drops "shown" at that width to fit three. CLOSED, the glyph takes the
-   word and the float-over-the-canvas chip treatment (--tl-surface-over, blur,
-   the panel shadow) that .tl-readout and the sheets already use, because then
-   it is the only evidence on screen that layers exist at all. */
+/* THE SWITCH: glyph and "Lanes", quiet in the header while the column is
+   open; a chip over the canvas's own band names while it is closed. */
 .tl-lswitch {
   appearance: none;
   position: relative;
@@ -570,16 +496,16 @@
   align-items: center;
   gap: 5px;
   flex: none;
-  height: 22px;
+  height: 20px;
   padding: 0 var(--tl-space-3);
-  font-family: var(--tl-font-ui);
-  font-size: var(--tl-text-xs);
-  color: var(--tl-ink-2);
-  background: var(--tl-surface-2);
-  border: var(--tl-border) solid var(--tl-rule-strong);
+  font: 500 11px/1 var(--tl-font-ui);
+  color: var(--tl-ink-3);
+  background: none;
+  border: var(--tl-border) solid transparent;
   border-radius: var(--tl-radius-sm);
   cursor: pointer;
   white-space: nowrap;
+  pointer-events: auto;
   transition:
     background var(--tl-dur-fast) var(--tl-ease),
     border-color var(--tl-dur-fast) var(--tl-ease),
@@ -587,57 +513,31 @@
 }
 .tl-lswitch__g { display: flex; }
 .tl-lswitch__g svg { width: 14px; height: 14px; }
-.tl-lswitch:hover { background: var(--tl-surface-3); border-color: var(--tl-ink-3); color: var(--tl-ink); }
+.tl-lswitch:hover { background: var(--tl-surface-2); color: var(--tl-ink); }
 .tl-lswitch:active { background: var(--tl-press); }
-/* Open, the word is redundant — the column says it. */
-.tl-layers__bar[data-open="true"] .tl-lswitch__w { display: none; }
-
-/* ── CLOSED: THE STRIP BECOMES A CHIP ────────────────────────────────────────
-   Nothing on the bar but the switch has anything to act on once the panel is
-   away — "+ Add layer" would add a lane into a column you cannot see — so the
-   strip stops being a strip. It keeps its corner and loses its ground: no fill,
-   no top rule, no full width, and no pointer surface either, so scroll-to-zoom
-   and drag-to-pan pass straight through the corner exactly as they do over the
-   rest of the canvas. Only the chip takes input. */
-.tl-layers__bar[data-open="false"] {
-  width: auto;
-  height: auto;
-  padding: 0 0 var(--tl-space-3) var(--tl-space-3);
-  background: none;
-  border-top: 0;
-  pointer-events: none;
-}
-.tl-layers__bar[data-open="false"] > :not(.tl-lswitch) { display: none; }
 .tl-layers__bar[data-open="false"] .tl-lswitch {
-  pointer-events: auto;
-  height: var(--tl-tap);
-  padding: 0 var(--tl-space-4);
   color: var(--tl-ink);
   background: var(--tl-surface-over);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
+  border-color: var(--tl-rule);
   box-shadow: var(--tl-shadow-panel);
 }
 .tl-layers__bar[data-open="false"] .tl-lswitch:hover { background: var(--tl-surface-3); border-color: var(--tl-ink-3); }
 
-/* ── A FINGER IS NOT A CURSOR ────────────────────────────────────────────────
-   --tl-tap is 36px on a coarse pointer and that is the design system's number,
-   not this file's to change; iOS asks for 44. So the PAINTED control stays at
-   the token — three 36px controls is already what this 44px strip is for — and
-   the switch grows a hit area to 44 with a pseudo-element instead, which costs
-   no pixels and moves nothing. The insets are asymmetric on purpose: 6px left
-   into the bar's own padding, 4px up and down into the strip, and only 2px
-   right, because the 4px gap to "+ Add layer" is all the room there is and two
-   hit areas that overlap would hand taps to the wrong button. */
+/* ── ON A PHONE the switch docks in the time rail's first slot, open or folded
+   (the 759px block further down): the top of a phone is tabs and search, out
+   of a thumb's reach, and the rail never covers a lane. The controls' line has
+   148px there, so the switch's words get tighter. */
+@media (max-width: 759px) {
+  .tl-lseg__b { padding: 0 3px; font-size: 10px; }
+  .tl-lctl .tl-licon { width: 24px; }
+  .tl-lrow, .tl-lgrp, .tl-lgrp.is-stuck, .tl-lmore { padding-left: var(--tl-space-2); }
+  .tl-lrow--b, .tl-lrow--in { padding-left: 18px; }
+  .tl-lgrp, .tl-lname--group, .tl-lrow--solo .tl-lname { font-size: 12px; }
+}
 @media (pointer: coarse) {
-  .tl-layers__bar { height: 44px; }
-  .tl-lbtn, .tl-lswitch { height: var(--tl-tap); }
-  .tl-lswitch::after {
-    content: "";
-    position: absolute;
-    inset: -4px -2px -4px -6px;
-  }
-  .tl-layers__bar[data-open="false"] .tl-lswitch::after { inset: -4px; }
+  .tl-lswitch::after { content: ""; position: absolute; inset: -4px; }
 }
 
 /* Popovers and the drag ghost live on <body>: inside the scrolling surface they
@@ -662,29 +562,51 @@
   color: var(--tl-ink-2);
   padding: var(--tl-space-2) var(--tl-space-3) var(--tl-space-3);
 }
-.tl-lopt {
-  appearance: none;
-  display: flex; flex-direction: column; gap: 1px;
-  width: 100%; text-align: left;
-  padding: var(--tl-space-3) var(--tl-space-4);
-  border: 0; border-radius: var(--tl-radius-sm);
-  background: none; cursor: pointer;
-}
-.tl-lopt:hover { background: var(--tl-hover); }
-.tl-lopt.is-on { background: var(--tl-selected); box-shadow: inset 2px 0 0 var(--tl-accent); }
-.tl-lopt b { font-family: var(--tl-font-ui); font-size: var(--tl-text-sm); font-weight: var(--tl-w-semi); color: var(--tl-ink); }
-.tl-lopt span { font-size: var(--tl-text-xs); color: var(--tl-ink-3); line-height: var(--tl-lh-ui); }
-.tl-litem {
-  appearance: none;
+.tl-lpick {
   display: flex; align-items: center; gap: var(--tl-space-4);
-  width: 100%; text-align: left;
   padding: var(--tl-space-2) var(--tl-space-3);
-  border: 0; border-radius: var(--tl-radius-sm);
-  background: none; cursor: pointer;
+  border-radius: var(--tl-radius-sm); cursor: pointer;
   font-family: var(--tl-font-ui); font-size: var(--tl-text-sm); color: var(--tl-ink);
 }
-.tl-litem:hover { background: var(--tl-hover); }
-.tl-litem .tl-ldot { margin-top: 0; }
+.tl-lpick:hover { background: var(--tl-hover); }
+.tl-lpick input { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--tl-ink); cursor: pointer; }
+.tl-lpop__hd { display: flex; align-items: center; justify-content: space-between; }
+.tl-lpop__done {
+  display: none; appearance: none; border: 0; background: none; cursor: pointer;
+  font: 600 13px/1 var(--tl-font-ui); color: var(--tl-ink);
+  padding: 0 var(--tl-space-4); height: var(--tl-tap); border-radius: var(--tl-radius-sm);
+}
+/* Removed Music · Undo */
+.tl-ltoast {
+  position: fixed; z-index: var(--tl-z-pop, 950);
+  display: flex; align-items: center; gap: var(--tl-space-4);
+  height: 36px; padding: 0 var(--tl-space-2) 0 var(--tl-space-5);
+  font: 500 13px/1 var(--tl-font-ui); color: var(--tl-ink);
+  background: var(--tl-surface); border: var(--tl-border) solid var(--tl-rule);
+  border-radius: var(--tl-radius-lg); box-shadow: var(--tl-shadow-panel);
+}
+.tl-ltoast[hidden] { display: none; }
+.tl-ltoast.is-in { animation: tl-toast-in .18s var(--tl-ease); }
+@keyframes tl-toast-in { from { opacity: 0; } to { opacity: 1; } }
+.tl-ltoast__u {
+  appearance: none; border: 0; background: none; cursor: pointer;
+  height: 28px; padding: 0 var(--tl-space-4); border-radius: var(--tl-radius-sm);
+  font: 600 13px/1 var(--tl-font-ui); color: var(--tl-ink); text-decoration: underline;
+}
+.tl-ltoast__u:hover, .tl-ltoast__u:focus-visible { background: var(--tl-surface-2); }
+@media (max-width: 759px) {
+  .tl-ltoast { left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 24px); }
+  /* the list of lanes is a bottom sheet on a phone */
+  .tl-lpop[data-kind="lib"] {
+    left: 0; right: 0; bottom: 0; top: auto;
+    width: auto; min-width: 0; max-height: 72vh;
+    border-radius: var(--tl-radius-lg) var(--tl-radius-lg) 0 0;
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--tl-space-4));
+  }
+  .tl-lpop__done { display: inline-flex; align-items: center; }
+  .tl-lpick { min-height: var(--tl-tap); }
+}
+@media (prefers-reduced-motion: reduce) { .tl-ltoast.is-in { animation: none; } }
 .tl-lt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-ln {
   font-family: var(--tl-font-ui); font-size: var(--tl-text-xs);
@@ -694,7 +616,7 @@
 /* AUDIT D20 · THE LIBRARY: a heading with no gap under it, a filter, then
    the lanes in three quiet sections — Regions, Topics, People. */
 .tl-lpop h4 { margin: 0; }
-.tl-lpop[data-kind="lib"] { width: 272px; }
+@media (min-width: 760px) { .tl-lpop[data-kind="lib"] { width: 272px; } }
 .tl-lfilter {
   display: block; box-sizing: border-box; width: 100%; height: 28px; margin: 0 0 var(--tl-space-2);
   padding: 0 var(--tl-space-4);
@@ -711,7 +633,6 @@
 .tl-lsec[hidden], .tl-litem[hidden], .tl-lempty[hidden] { display: none; }
 @media (pointer: coarse) {
   .tl-lfilter { height: var(--tl-tap); font-size: 16px; }   /* 16px: iOS zooms into anything smaller */
-  .tl-litem { min-height: var(--tl-tap); }
 }
 .tl-lghost {
   position: fixed;
@@ -766,7 +687,6 @@ body.tl-dragging { cursor: grabbing; }
      layer, so the bar is lifted by exactly the sheet's measured height
      (Lab.tsx sizeRenderers publishes --tl-sheet-h). Zero everywhere else, so
      this rule costs nothing at any other width. */
-  .tl-layers__bar { bottom: calc(var(--tl-sheet-h, 0px) + var(--tl-space-3)); }
   /* AUDIT N12 · ON A PHONE THE COLUMN PUSHES THE PLOT, IT DOES NOT COVER IT.
      Floated over the plot, the drawer took 184 of 390px and sliced every
      board label under it ("Re…", "icas"). It is back in flow — the same
@@ -1928,18 +1848,17 @@ body.tl-dragging { cursor: grabbing; }
    shortfall in height is real, is reported upward, and is not solvable here. */
 @media (pointer: coarse) {
   .tl-licon { width: 28px; }
-  .tl-lchev { width: 22px; }
   /* 36px TARGETS, ZERO PIXELS OF LAYOUT (chrome audit, 10. 12. 2026). Each
      small control grows an invisible hit area round itself; what is painted
      does not change. A row clips its children, so inside a row the area is as
      tall as the row allows — the width is where a thumb misses anyway. */
-  .tl-licon, .tl-lchev, .tl-ltemp, .tl-lbtn { position: relative; }  /* .tl-lgrp, .tl-lthemes, .tl-lswitch are positioned already */
+  .tl-licon, .tl-lchev, .tl-ltemp, .tl-lseg__b { position: relative; }  /* .tl-lgrp, .tl-lthemes, .tl-lswitch are positioned already */
+  .tl-lseg__b::after { content: ""; position: absolute; inset: -8px 0; }
   .tl-licon::after, .tl-lchev::after, .tl-ltemp::after {
     content: ""; position: absolute; inset: -8px -4px;
   }
   .tl-lgrp::after { content: ""; position: absolute; inset: -12px 0 -4px; }
   .tl-lthemes::after { content: ""; position: absolute; inset: -12px 0 0; }
-  .tl-lbtn::after { content: ""; position: absolute; inset: -4px 0; }
   .tl-lswitch { min-width: var(--tl-tap); justify-content: center; }
 }
 
@@ -2079,7 +1998,7 @@ body.tl-dragging { cursor: grabbing; }
      bottom-left corner, over the last lane; on a phone it docks at the rail's
      left edge (the column it opens is unchanged), in the slot timerail.css
      keeps for it on every view (--tl-rail-lead). */
-  .tl-layers__bar[data-open="false"] {
+  .tl-layers__bar, .tl-layers__bar[data-open="false"] {
     position: fixed;
     /* the rail's first icon on the Timeline: the reset went to the readout */
     left: 4px;
@@ -2088,7 +2007,8 @@ body.tl-dragging { cursor: grabbing; }
     padding: 0;
     z-index: calc(var(--tl-z-rail) + 1);
   }
-  .tl-layers__bar[data-open="false"] .tl-lswitch {
+  /* …OPEN OR FOLDED: one slot, one glyph, in reach of a thumb; open, it reads pressed */
+  .tl-layers__bar .tl-lswitch, .tl-layers__bar[data-open="false"] .tl-lswitch {
     width: var(--tl-tap);
     padding: 0;
     justify-content: center;
@@ -2099,7 +2019,8 @@ body.tl-dragging { cursor: grabbing; }
     border-color: transparent;
     color: var(--tl-ink-2);
   }
-  .tl-layers__bar[data-open="false"] .tl-lswitch__w { display: none; }
+  .tl-layers__bar .tl-lswitch__w { display: none; }
+  .tl-layers__bar[data-open="true"] .tl-lswitch { background: var(--tl-surface-2); color: var(--tl-ink); }
   /* "Culture, Ideas ↓" stays a desktop signpost. On a phone the gutter's own
      region names fold and unfold the board, and a second chip over the last
      lane is exactly what this round removes. */
