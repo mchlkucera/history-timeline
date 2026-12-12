@@ -1319,7 +1319,7 @@ export const TL = {
         const homes = new Set(lanesOf(selNow).map(l => l.id));
         let opened = false;
         for (const d of out) {
-          if (!d.layerId || !homes.has(d.layerId) || d.grp || d.temp) continue;
+          if (!d.layerId || !homes.has(d.layerId) || d.grp) continue;
           const g = laneParts(d.label).group;
           if (g && this._rFold.delete(g)) opened = true;
         }
@@ -1330,7 +1330,8 @@ export const TL = {
     // its lanes sit under it as equal rows; folded, it is that one row and its
     // lanes close in place
     {
-      const lone = (d: any) => !d.grp && !d.temp && !d.dying && ((!!d.layerId && d.kind !== 'group') || !!d.shut);
+      // a lane opened for now joins its region's block, so it reads as one of its lanes
+      const lone = (d: any) => !d.grp && !d.dying && ((!!d.layerId && d.kind !== 'group') || !!d.shut);
       const res: any[] = [];
       for (let i = 0; i < out.length;) {
         const d = out[i];
@@ -1859,7 +1860,7 @@ export const TL = {
       out.set(def.key, { rb, ess: ld.facet === 'ess' });
       for (const it of byLane.get(def.key) || []) {
         if (this.off.has(it.cat)) continue;
-        const landed = Layers.landed.has(it.id);
+        const landed = Layers.isLanded(it.id);
         if (!passesDetail(def.detail, def.kind as any, it.lvl, it.type, it.start, it.end) && !landed) continue;
         if (this.winV(it.v0, it.v1) <= 0.02) continue;
         if (!this.showsAt(it.lvl, def.detail, def.isCur) && !landed && !lit(it.id, sel, rels)) continue;
@@ -1882,7 +1883,7 @@ export const TL = {
       /** a library lane's EVENTS copy of a bar its region's Essentials draws */
       shadowed: (laneKey: string, it: SpreadItem) => {
         const o = out.get(laneKey);
-        return !!o && !o.ess && !!it.ev && it.id !== sel && !Layers.landed.has(it.id)
+        return !!o && !o.ess && !!it.ev && it.id !== sel && !Layers.isLanded(it.id)
           && o.rb.essNames.has(it.name.toLowerCase());
       },
       matched: (laneKey: string, id: string) => !!out.get(laneKey)?.rb.matched.has(id),
@@ -2227,7 +2228,7 @@ export const TL = {
         // before anything looks at the viewport or the zoom.
         // …except for the mark the reader was just BROUGHT to (Layers.landed): a
         // quiet polity lands without turning the dial up (layers.ts planReveal).
-        if (!passesDetail(detail, def.kind as any, it.lvl, it.type, it.start, it.end) && !Layers.landed.has(it.id)) continue;
+        if (!passesDetail(detail, def.kind as any, it.lvl, it.type, it.start, it.end) && !Layers.isLanded(it.id)) continue;
         const isMatch = !!q && queryMatch(it, this.q) > 0;      // a SpreadItem is a Haystack
         // SOFT WINDOW first, against the LATCH: the only cull is the pad, 30% of
         // the window away, so nothing can leave the layout in a single pan frame
@@ -2236,7 +2237,7 @@ export const TL = {
         if (wA <= 0.02) continue;
         // A LANDED ITEM KEEPS ITS PLACE (Layers.landed): the reader was brought
         // to it, so letting go of the card does not take it out of its row.
-        const isLit = lit(it.id, sel, rels) || Layers.landed.has(it.id);
+        const isLit = lit(it.id, sel, rels) || Layers.isLanded(it.id);
         const on = this.showsAt(it.lvl, detail, isCur);                 // at the rung we are ON
         // MEMBERSHIP IS THE RUNG'S. It is a boolean of the rung, the detail dial and
         // the selection — never of the live span — so it cannot change between rungs,
@@ -2338,7 +2339,7 @@ export const TL = {
         }
         const wA = this.winV(tv(ev[0]), tv(ev[0]));
         if (wA <= 0.02) continue;
-        const isLit = lit(id, sel, rels) || Layers.landed.has(id);   // landed: see spreads
+        const isLit = lit(id, sel, rels) || Layers.isLanded(id);   // landed: see spreads
         const on = this.showsAt(ev[4], detail, isCur);
         // Membership is the rung's, so the packer is handed the SAME set for the whole
         // rung — a dot that is still fading in has already been given its slot, and no
@@ -2482,10 +2483,12 @@ export const TL = {
     // share a region prefix are one group (no nesting in the data model)
     for (let i = 0; i < drafts.length; i++) {
       const L = drafts[i].L;
-      if (L.isGroupHead || L.grp || L.dying || L.temp) continue;   // a lane for now stands alone
-      const g = laneParts(L.label).group;
+      if (L.isGroupHead || L.dying) continue;
       const prev = i > 0 ? drafts[i - 1].L : null, next = i + 1 < drafts.length ? drafts[i + 1].L : null;
-      const same = (o: LaneLayout | null) => !!o && !o.isGroupHead && !o.grp && !o.dying && !o.temp && g !== null && laneParts(o.label).group === g;
+      // a theme's lanes are one group too: no rule between them, as in a region
+      if (L.grp) { L.gCont = !!next && !next.isGroupHead && !next.dying && next.grp === L.grp; continue; }
+      const g = laneParts(L.label).group;
+      const same = (o: LaneLayout | null) => !!o && !o.isGroupHead && !o.grp && !o.dying && g !== null && laneParts(o.label).group === g;
       L.gFirst = g !== null && !same(prev);
       L.gCont = same(next);
     }
@@ -3843,10 +3846,8 @@ export const TL = {
           ctx.font = fontUI(12, 600); ctx.textAlign = 'left';
           ctx.fillText(L.label, 20, L.top + 16); ctx.globalAlpha = 1;
         }
-        // a group is named by its panel row; here it is a rule with a little air
-        ctx.strokeStyle = T.line; ctx.globalAlpha = .55; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(0, Math.round(L.top + L.h - 5) + .5); ctx.lineTo(cw, Math.round(L.top + L.h - 5) + .5); ctx.stroke();
-        ctx.globalAlpha = 1;
+        // no rule under an open group's name: the only line is the one between
+        // groups, so the board has one even rhythm
         continue;
       }
       // A TEMPORARY LANE IS A FLAT TINT: it is on the board for now, because a
@@ -3874,11 +3875,10 @@ export const TL = {
         const g2 = clamp(L.headH / MIN_LANE_H, 0, 1);
         ctx.globalAlpha = hs;
         ctx.fillStyle = L.si === null ? T.ink2 : T.s[L.si];
-        // one dot per GROUP, none per lane
-        if (!laneParts(L.label).group || L.temp) { ctx.beginPath(); ctx.arc(10, L.top + 13 * g2, 4 * g2, 0, 7); ctx.fill(); }
+        // no dot: a lane standing alone (Deep time) is named like a group, nothing more
         // the phone's tags: the group in 600 ink, the lane after it in ink-3 —
         // the region is said once per group, not on every lane
-        const pp = L.temp ? { group: null, lane: L.label } : laneParts(L.label);
+        const pp = laneParts(L.label);
         // audit D7: an empty sub-lane of a group draws no tag
         const mute = !!pp.group && !L.spreads.length && !L.events.length;
         let tx = pp.group ? 32 : 20;                   // a group's lanes sit inside its header
