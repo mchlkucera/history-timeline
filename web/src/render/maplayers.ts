@@ -37,7 +37,7 @@ import {
 import { anyRegionOff, regionOfPolity, regionOn, regionsOff, subscribeRegions, type RegionKey } from './regions';
 import { derivedCount, derivedPolity, interiorPoint, polityForFeature } from './subject';
 import { LAYERS_ICON, mountFilterSet, mountRegionBar, type RegionBar } from './regionbar';
-import { HANDOFF, Life } from './life';
+import { LIFE_MIN, Life } from './life';
 import { Pop } from './population';
 import { Horizon } from './horizon';
 import { REL, SPREADCAT } from './relations';
@@ -1283,7 +1283,8 @@ export const MapLayers = {
       const T = tokens(), w = this.wash();
       // THE STORY OF LIFE, before history (life.ts); Habitation takes over from it at ~10,000 BCE
       const ago = (YREF - host.exactYear()) / 1e6;
-      if (ago > HANDOFF[1] * 0.9) {
+      Life.habOn = w === 'pop';
+      if (ago > LIFE_MIN) {
         Life.paint(ctx, { tx: host.tx, ty: host.ty, s: host.k * dim.s0, MW: host.MW, MH: host.MH, px: l => host.px(l), py: l => host.py(l),
           cw: dim.cw, ch: dim.ch, deep: false, rot: 0, t: ago, land: host.landPath(host.year()), T, light: (hexOklch(T.bg)[0] || 1) > 0.5 }, () => host.render());
       } else Life.clear(ago);

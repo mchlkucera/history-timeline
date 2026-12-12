@@ -56,6 +56,10 @@ const HUE: Record<string, number> = {
 const FADE_OUT: Record<string, number> = { dinosaurs: 0.7, ediacaran: 3, sapiens: 0.0015, coal: 3, mammals: 1.1, hominins: 0.25, erectus: 0.015 };
 /** Homo sapiens hands over to Habitation between these ages (Ma). */
 export const HANDOFF: [number, number] = [0.012, 0.009];
+/** …and, with Habitation on, it lingers until about 5000 BCE: the model's early densities are faint */
+const HAB_LONG = 0.0068;
+/** the youngest age Life ever draws (Ma) */
+export const LIFE_MIN = HAB_LONG * 0.95;
 const sstep = (a: number, b: number, x: number) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
 const D = Math.PI / 180;
 /** a fossil cluster's spread is where finds are, not where the group lived: drawn wider */
@@ -69,7 +73,9 @@ let _failAt = -Infinity;
 /** How present a group is at `t` (0..1): in over its first few percent, out at its end. */
 function envelope(g: Group, t: number): number {
   if (g.id === 'sapiens') {
-    return sstep(g.start * 1.06, g.start * 0.94, t) * sstep(HANDOFF[1], HANDOFF[0], t);
+    // with Habitation on, the colony stays on under it until Habitation's own density shows (~5000 BCE)
+    const end = Life.habOn ? HAB_LONG : HANDOFF[1];
+    return sstep(g.start * 1.06, g.start * 0.94, t) * sstep(end, HANDOFF[0], t);
   }
   const fi = Math.max(0.04 * g.start, 0.05), fo = FADE_OUT[g.id] ?? Math.max(0.05 * g.end, 0.06 * (g.start - g.end));
   return sstep(g.start + fi, g.start - fi, t) * sstep(g.end - fo, g.end + fo, t);
@@ -166,12 +172,15 @@ export const Life = {
   _marks: [] as { b: number[]; tip: string }[],
   _cache: null as null | { key: string; land: HTMLCanvasElement | null; sea: HTMLCanvasElement | null },
   _ex: { k: 0, name: '' },
+  /** is Habitation on (maplayers.ts sets it per paint): the hand-off then runs longer */
+  habOn: false,
 
   /** On by default before ~10,000 years ago; the reader's choice wins once made. */
   isOn(ago = (YREF - TimeStore.year) / 1e6): boolean {
     if (this.explicit !== null) return this.explicit;
     const t = Number.isFinite(ago) ? ago : this._t;
-    return t > 0.01;
+    // before ~10,000 years ago, and on through Homo sapiens' hand-off to Habitation, so it never pops off mid-fade
+    return t > (this.habOn ? HAB_LONG : HANDOFF[1]);
   },
   /** How visible Habitation may be at an age (Ma): its model starts at 10,000 BCE, and it
    *  takes over from Homo sapiens over the hand-off. 1 in all of history. */
@@ -194,7 +203,7 @@ export const Life = {
   paint(ctx: CanvasRenderingContext2D, fr: LifeFrame, repaint: () => void) {
     this._t = fr.t; this._drawn = []; this._marks = []; this._frame = fr; this._ex = { k: 0, name: '' };
     if (!this.isOn(fr.t)) return;
-    if (fr.t < HANDOFF[1] * 0.9 || fr.t > 3600) return;
+    if (fr.t < (this.habOn ? HAB_LONG : HANDOFF[1]) * 0.95 || fr.t > 3600) return;
     if (!DATA) { this.load(repaint); return; }
     const { T, light } = fr;
     const ex = this._ex = extinctionAt(fr.t);
