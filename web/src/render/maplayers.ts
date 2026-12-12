@@ -43,7 +43,7 @@ import { REL, SPREADCAT } from './relations';
 import { drawThumb, onThumbsReady } from './thumbs';
 import { SelCard } from './selcard';
 
-export type LayerId = 'borders' | 'pop' | 'horizon' | 'people' | 'ideas' | 'tech';
+export type LayerId = 'borders' | 'pop' | 'horizon' | 'people' | 'ideas' | 'tech' | 'flows';
 
 /** What map.ts hands over: its projection and its paths, nothing more. */
 export interface MapHost {
@@ -138,6 +138,10 @@ const PIC: Record<LayerId, string> = {
   tech: G + '<g fill="none" stroke="var(--tl-cat-sci)" stroke-width="1" stroke-linecap="round">'
     + '<path d="M3 12C8 4 15 13 25 4"/><path d="M5 4.5C10 7 16 8 23 13" stroke-dasharray="1.8 1.2" stroke-opacity=".7"/></g>'
     + '<g fill="var(--tl-cat-sci)"><circle cx="3" cy="12" r="1.4"/><circle cx="25" cy="4" r="1.4"/><circle cx="5" cy="4.5" r="1.1"/><circle cx="23" cy="13" r="1.1"/></g>',
+  flows: G + '<path d="M2 12.5C9 12.5 13 5 26 5" fill="none" stroke="var(--tl-cat-power)" stroke-opacity=".28" stroke-width="4.5" stroke-linecap="round"/>'
+    + '<path d="M2 12.5C9 12.5 13 5 26 5" fill="none" stroke="var(--tl-cat-power)" stroke-width=".9"/>'
+    + '<path d="M3 3.5C10 5 15 9 22.5 11.5" fill="none" stroke="var(--tl-cat-sci)" stroke-width="1.4" stroke-linecap="round"/>'
+    + '<path d="M26 12.6L21.4 12.9L22.9 9.4Z" fill="var(--tl-cat-sci)"/><path d="M15.2 8.2L11.6 9.6L12 6.4Z" fill="var(--tl-cat-power)"/>',
 };
 interface Dim { cw: number; ch: number; s0: number }
 
@@ -148,9 +152,10 @@ const LAYERS: { id: LayerId; label: string; title: string; sw: string }[] = [
   { id: 'people', label: 'People', sw: 'var(--tl-ink-2)', title: 'People — who was alive in this year, where they lived and worked' },
   { id: 'ideas', label: 'Ideas', sw: 'var(--tl-cat-belief)', title: 'Ideas — movements in belief, thought and the arts under way in this year' },
   { id: 'tech', label: 'Tech & trade', sw: 'var(--tl-cat-sci)', title: 'Tech & trade — how far key technologies and trade had spread by this year' },
+  { id: 'flows', label: 'Flows', sw: 'var(--tl-cat-power)', title: 'Flows — trade, migration, forced migration, disease and beliefs on the move in this year' },
 ];
 const KEY = 'tl-map-layers';
-const DEFAULT: Record<LayerId, boolean> = { borders: true, pop: false, horizon: false, people: false, ideas: false, tech: false };
+const DEFAULT: Record<LayerId, boolean> = { borders: true, pop: false, horizon: false, people: false, ideas: false, tech: false, flows: false };
 /** The two layers that colour the whole land. One at a time: two washes over each other read as mud. */
 const WASHES: LayerId[] = ['pop', 'horizon'];
 
@@ -285,13 +290,9 @@ let _fcv: { cv: HTMLCanvasElement; key: string; fields: Field[] } | null = null;
 /** Habitation clipped to the land, in world units: a pan redraws one image, not a clip */
 let _pcv: { cv: HTMLCanvasElement; key: string } | null = null;
 let _ftmp: HTMLCanvasElement | null = null;
-let _fmask: HTMLCanvasElement | null = null;
 /** How strongly the field picture is laid on the land: the modest contrast bump
  *  that came with the land clip (the sea no longer takes a share of the wash). */
 const FIELD_GAIN = 1.45;
-/** How far past the coast a field may reach, in degrees: a thin allowance so a
- *  port's glow does not stop dead at the waterline. */
-const COAST_DEG = 0.2;
 
 /* THE FIELD STYLES. One function per look, each painting every field into a
    world-unit canvas (already scaled by FQ). paintFields owns everything around
@@ -324,8 +325,430 @@ const glowStyle: FieldStyle = (g, fields) => {
     blob(f.x, f.y, Math.max(f.r, 1.5), f.sx, f.col, f.a, seed);
   }
 };
+/* ---------------------------------------------------------------------------
+   THE SMOOTHED COLONY — one look for everything that SPREADS over the land.
+   "lets do smoothed colonies … we can use this for all views right? (except
+   states that are exact)" (owner, 12. 12. 2026). A scalar value per cell (how
+   strongly the thing is there) becomes:
+     · a soft organic core and a smooth fading edge — smoothstep on the value,
+       with a gentle, fixed noise so the edge is not a compass circle;
+     · faint contour rings at even steps of the value: the generations of the
+       spread (or, for Habitation, the density isolines).
+   Ideas and Tech & trade feed it one value per field; Habitation feeds it the
+   modelled density. Same function, same rings, so the three read as one grammar.
+--------------------------------------------------------------------------- */
+const sstep = (a: number, b: number, t: number) => { t = (t - a) / (b - a); t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); };
+/** a smooth, fixed wobble on the ground, in degrees: the same at every year and pan */
+const colonyNoise = (lon: number, lat: number) =>
+  Math.sin(lon * 0.084 + lat * 0.052) * 0.5 + Math.sin(lon * 0.028 - lat * 0.076) * 0.5 + Math.sin(lon * 0.172 + lat * 0.124) * 0.25;
+/** Value → alpha: the core/edge ramp plus the rings. `maxA` is the core's alpha,
+ *  `lo`/`hi` where the edge starts and where the core is solid. */
+function colonyAlpha(v: number, maxA: number, lo = 0.12, hi = 0.55, rings = 6, rw = 0.07, ra = 0.2): number {
+  if (v <= lo) return 0;
+  const a = sstep(lo, hi, v) * maxA;
+  // `rings` rings across the value's range, each a smooth bump (no hard band to alias into dots)
+  const c = Math.cos(2 * Math.PI * (v * rings - 0.5));
+  const ring = v > lo + 0.08 && c > 0 ? Math.pow(c, 1 / (rw * rw * 25)) * ra * Math.min(1, maxA * 2.2) : 0;
+  return Math.min(1, a + ring);
+}
+/** Fields drawn per area, at most: where more overlap (Europe c. 1900), only the
+ *  strongest three show at that spot. A muddy five-hue blend tells nothing; three
+ *  colonies with clear rings still do, and the key lists the rest. */
+const COLONY_DEPTH = 3;
+/** the colony grid, in cells across the world: fine enough for the rings, cheap
+ *  enough to rebuild on every year step of a playback (~100k cells) */
+const COLONY_NX = 540;
+/** A colony grid's scratch, reused while its size holds. */
+interface CBuf { nx: number; ny: number; v: Float32Array; acc: Float32Array; n: Uint8Array; noise: Float32Array; nk: string; cv: HTMLCanvasElement }
+const _cbufs: Record<string, CBuf> = {};
+function cbuf(slot: string, nx: number, ny: number): CBuf {
+  let B = _cbufs[slot];
+  if (!B || B.nx !== nx || B.ny !== ny) {
+    const cv = B?.cv || document.createElement('canvas'); cv.width = nx; cv.height = ny;
+    B = _cbufs[slot] = { nx, ny, v: new Float32Array(nx * ny), acc: new Float32Array(nx * ny * 4), n: new Uint8Array(nx * ny), noise: new Float32Array(nx * ny), nk: '', cv };
+  }
+  return B;
+}
+/**
+ * THE COLONY RENDERER: every field into an nx × ny grid whose cell (i, j) has its
+ * centre at world (x0 + (i + .5)·cx, y0 + (j + .5)·cy). The value is analytic (a
+ * smooth falloff from each blob plus the fixed ground noise), so the same function
+ * renders the whole world coarsely (the cache a pan stretches) or just the screen,
+ * at screen resolution (what a settled view shows). Strongest first, front to back,
+ * at most COLONY_DEPTH deep per cell. Returns the grid's canvas.
+ */
+function colonyRender(slot: string, fields: Field[], nx: number, ny: number, x0: number, y0: number, cx: number, cy: number, MW: number, MH: number): HTMLCanvasElement {
+  const B = cbuf(slot, nx, ny), { v, acc, n, noise } = B;
+  const nk = `${x0}|${y0}|${cx}|${cy}|${MW}|${MH}`;
+  if (B.nk !== nk) {
+    for (let j = 0; j < ny; j++) {
+      const lat = (y0 + (j + 0.5) * cy) / MH * 145;
+      for (let i = 0; i < nx; i++) noise[j * nx + i] = colonyNoise((x0 + (i + 0.5) * cx) / MW * 360, lat);
+    }
+    B.nk = nk;
+  }
+  acc.fill(0); n.fill(0);
+  // by strength, not size: a fresh local colony keeps its place over a world-wide old one
+  const order = [...fields].sort((p, q) => q.a - p.a);
+  for (const f of order) {
+    // the core's alpha follows the field's strength, which fieldsAt already thins for a
+    // broad reach and old age: a world-wide old spread is a faint ground tint, a fresh
+    // local one a clear colony. Broad fields also lose their solid core (×breadth).
+    const breadth = clamp(2500 / Math.max(1, f.it.r || 1), 0.35, 1);
+    const r = Math.max(f.r, 1.5), maxA = Math.min(0.78, (0.08 + 1.5 * f.a) * breadth);
+    if (maxA < 0.02) continue;
+    const blobs: number[][] = [[f.x, f.y, r, f.sx, 1]];
+    for (const [x, y, rr, sx] of f.trail) blobs.push([x, y, Math.max(rr, 1.5), sx, 0.5]);
+    const cell = (wx: number) => (wx - x0) / cx, row = (wy: number) => (wy - y0) / cy;
+    let i0 = nx, i1 = 0, j0 = ny, j1 = 0;
+    for (const [x, y, rr, sx] of blobs) {
+      const ex = rr * 1.6 * sx, ey = rr * 1.6;
+      i0 = Math.min(i0, Math.floor(cell(x - ex))); i1 = Math.max(i1, Math.ceil(cell(x + ex)));
+      j0 = Math.min(j0, Math.floor(row(y - ey))); j1 = Math.max(j1, Math.ceil(row(y + ey)));
+    }
+    i0 = Math.max(0, i0); j0 = Math.max(0, j0); i1 = Math.min(nx - 1, i1); j1 = Math.min(ny - 1, j1);
+    if (i0 > i1 || j0 > j1) continue;
+    for (let j = j0; j <= j1; j++) v.fill(0, j * nx + i0, j * nx + i1 + 1);
+    for (const [x, y, rr, sx, k] of blobs) {
+      const ex = rr * 1.6 * sx, ey = rr * 1.6, inv = 1 / rr;
+      const a0 = Math.max(i0, Math.floor(cell(x - ex))), a1 = Math.min(i1, Math.ceil(cell(x + ex)));
+      const b0 = Math.max(j0, Math.floor(row(y - ey))), b1 = Math.min(j1, Math.ceil(row(y + ey)));
+      for (let j = b0; j <= b1; j++) {
+        const dy = (y0 + (j + 0.5) * cy - y) * inv, dy2 = dy * dy;
+        if (dy2 > 2.56) continue;
+        for (let i = a0; i <= a1; i++) {
+          const p = j * nx + i;
+          if (n[p] >= COLONY_DEPTH) continue;          // three deep already: nothing more shows here
+          const dx = (x0 + (i + 0.5) * cx - x) / sx * inv, d2 = dx * dx + dy2;
+          if (d2 > 2.56) continue;
+          const q = k * Math.exp(-d2 * 2.2) * (1 + 0.28 * noise[p]);
+          if (q > v[p]) v[p] = q;
+        }
+      }
+    }
+    const m = /^#?([0-9a-f]{6})$/i.exec(f.col), c = m ? parseInt(m[1], 16) : 0x808080;
+    const R = (c >> 16) & 255, G = (c >> 8) & 255, Bl = c & 255;
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const p = j * nx + i;
+        if (n[p] >= COLONY_DEPTH) continue;
+        const a = colonyAlpha(v[p], maxA);
+        if (a <= 0.004) continue;
+        const k4 = p * 4, t = (1 - acc[k4 + 3]) * a;      // front to back: the stronger stays on top
+        acc[k4] += R * t; acc[k4 + 1] += G * t; acc[k4 + 2] += Bl * t; acc[k4 + 3] += t;
+        if (a > 0.06) n[p]++;
+      }
+    }
+  }
+  const x = B.cv.getContext('2d')!, img = x.createImageData(nx, ny), px = img.data;
+  for (let p = 0, k = 0; p < nx * ny; p++, k += 4) {
+    const A = acc[k + 3]; if (A <= 0) continue;
+    px[k] = acc[k] / A; px[k + 1] = acc[k + 1] / A; px[k + 2] = acc[k + 2] / A; px[k + 3] = Math.min(255, A * 255);
+  }
+  x.putImageData(img, 0, 0);
+  return B.cv;
+}
+
+/** COLONY, as a field style: the whole world on the coarse grid (the cache a pan stretches). */
+const colonyStyle: FieldStyle = (g, fields) => {
+  const W = g.canvas.width, H = g.canvas.height, MW = W / FQ, MH = H / FQ;
+  const nx = COLONY_NX, ny = Math.max(1, Math.round(nx * H / W));
+  const cv = colonyRender('world', fields, nx, ny, 0, 0, MW / nx, MH / ny, MW, MH);
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
+  g.imageSmoothingEnabled = true; (g as any).imageSmoothingQuality = 'high';
+  g.drawImage(cv, 0, 0, W, H);
+  g.restore();
+};
+
+/* ---------------------------------------------------------------------------
+   CRISP AT ANY ZOOM. "when i zoom in its very not crisp" (owner, 12. 12. 2026):
+   a world-space picture scaled up ×10 smears its coast and its edges. So:
+     · the COAST is never a raster: the land Path2D clips in screen space, at the
+       canvas's own resolution — a hard, anti-aliased edge at every zoom;
+     · the FIELD is re-rendered for the visible area at screen resolution once a
+       zoom or pan settles (SHARP_MS); during the gesture the cached world picture
+       is stretched, then the sharp one swaps in. Its cell size follows the screen,
+       capped by a budget of cells that adapts so one render stays near SHARP_BUDGET_MS;
+     · the soft edge belongs to the field (smoothstep inside the land), not the coast.
+--------------------------------------------------------------------------- */
+const SHARP_MS = 120, SHARP_BUDGET_MS = 7;
+/** cells per sharp render, adapted to the machine (starts at ~1 cell per 3×3 CSS px on a laptop) */
+const _sharpCells: Record<string, number> = { fields: 110000, hab: 160000 };
+interface Sharp { key: string; cv: HTMLCanvasElement; x: number; y: number; w: number; h: number }
+/** Cell grid for a w × h CSS-px viewport under a cell budget. */
+function sharpGrid(slot: string, w: number, h: number) {
+  const c = Math.max(1, Math.sqrt(w * h / _sharpCells[slot]));
+  return { c, nx: Math.max(1, Math.ceil(w / c)), ny: Math.max(1, Math.ceil(h / c)) };
+}
+function sharpTimed<T>(slot: string, fn: () => T): T {
+  const t0 = performance.now(), out = fn(), ms = performance.now() - t0;
+  _sharpCells[slot] = clamp(_sharpCells[slot] * clamp(SHARP_BUDGET_MS / Math.max(ms, 0.5), 0.5, 1.5), 60000, 250000);
+  (globalThis as any).__sharpMs = { ...((globalThis as any).__sharpMs || {}), [slot]: +ms.toFixed(1), [slot + 'Cells']: Math.round(_sharpCells[slot]) };
+  return out;
+}
+/** Clip to the year's land in SCREEN space (the vector path, so the coast stays crisp),
+ *  leaving the context's transform as it was. */
+function clipLand(ctx: CanvasRenderingContext2D, land: Path2D | null, tx: number, ty: number, s: number) {
+  if (!land) return;
+  ctx.translate(tx, ty); ctx.scale(s, s);
+  ctx.clip(land);
+  ctx.scale(1 / s, 1 / s); ctx.translate(-tx, -ty);
+}
+/** Habitation's value on a screen grid: the density raster bilinearly sampled per cell. */
+function habitationSharp(h: { D: Float32Array; nx: number; ny: number; deg: number }, ink: string, nx: number, ny: number,
+  lonOf: (i: number) => number, latOf: (j: number) => number): HTMLCanvasElement {
+  const cv = cbuf('hab', nx, ny).cv;
+  const m = /^#?([0-9a-f]{6})$/i.exec(ink), c = m ? parseInt(m[1], 16) : 0x6b5a49;
+  const R = (c >> 16) & 255, G = (c >> 8) & 255, Bl = c & 255;
+  const g = cv.getContext('2d')!, img = g.createImageData(nx, ny), px = img.data;
+  const val = (p: number) => { const d = h.D[p]; return d > 0 ? Math.max(0, habV(d)) : -0.15; };
+  for (let j = 0; j < ny; j++) {
+    const lat = latOf(j), fy = (85 - lat) / h.deg - 0.5;
+    if (fy < -0.5 || fy > h.ny - 0.5) continue;
+    const jj = Math.max(0, Math.min(h.ny - 2, Math.floor(fy))), ty = Math.max(0, Math.min(1, fy - jj));
+    for (let i = 0; i < nx; i++) {
+      const lon = lonOf(i), fx = (lon + 180) / h.deg - 0.5;
+      if (fx < -0.5 || fx > h.nx - 0.5) continue;
+      const ii = Math.max(0, Math.min(h.nx - 2, Math.floor(fx))), tx = Math.max(0, Math.min(1, fx - ii));
+      const p = jj * h.nx + ii;
+      const v = (val(p) * (1 - tx) + val(p + 1) * tx) * (1 - ty) + (val(p + h.nx) * (1 - tx) + val(p + h.nx + 1) * tx) * ty;
+      if (v <= HAB_EDGE[0]) continue;
+      const a = colonyAlpha(v + 0.035 * colonyNoise(lon + 180, 85 - lat), HAB_MAXA, HAB_EDGE[0], HAB_EDGE[1], ...HAB_RINGS);
+      if (a <= 0) continue;
+      const k = (j * nx + i) * 4;
+      px[k] = R; px[k + 1] = G; px[k + 2] = Bl; px[k + 3] = a * 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  return cv;
+}
+/** HABITATION AS A COLONY: the modelled density (people per km², log scale) is the
+ *  value; one neutral ink, on the grey land. Upsampled ×HAB_UP with bilinear
+ *  interpolation before the ramp, so the rings are smooth isolines, not 1° steps. */
+const HAB_UP = 3;
+const HAB_LO = Math.log10(0.2), HAB_HI = Math.log10(1000);
+const habV = (d: number) => d > 0 ? (Math.log10(d) - HAB_LO) / (HAB_HI - HAB_LO) : 0;
+/** the core alpha and edge of Habitation's colony (value 0 = 0.2/km², 1 = 1,000/km²) */
+const HAB_MAXA = 0.8, HAB_EDGE: [number, number] = [0.24, 0.95];
+/** Habitation's isolines: four, wider and fainter (the density surface is steep, a thin band breaks into dots) */
+const HAB_RINGS: [number, number, number] = [4, 0.11, 0.14];
+const _habCache = new WeakMap<HTMLCanvasElement, { key: string; cv: HTMLCanvasElement }>();
+function habitationColony(h: { cv: HTMLCanvasElement; D: Float32Array; nx: number; ny: number; deg: number }, ink: string): HTMLCanvasElement {
+  const hit = _habCache.get(h.cv);
+  if (hit && hit.key === ink) return hit.cv;
+  const { D, nx, ny, deg } = h, W = nx * HAB_UP, H = ny * HAB_UP;
+  const V = new Float32Array(nx * ny);
+  for (let p = 0; p < nx * ny; p++) V[p] = D[p] > 0 ? Math.max(0, habV(D[p])) : -0.15;
+  const cv = hit?.cv || document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d')!, img = g.createImageData(W, H), px = img.data;
+  const m = /^#?([0-9a-f]{6})$/i.exec(ink), c = m ? parseInt(m[1], 16) : 0x6b5a49;
+  const R = (c >> 16) & 255, G = (c >> 8) & 255, Bl = c & 255;
+  for (let y = 0; y < H; y++) {
+    const fy = (y + 0.5) / HAB_UP - 0.5, j = Math.max(0, Math.min(ny - 2, Math.floor(fy))), ty = Math.max(0, Math.min(1, fy - j));
+    for (let x = 0; x < W; x++) {
+      const fx = (x + 0.5) / HAB_UP - 0.5, i = Math.max(0, Math.min(nx - 2, Math.floor(fx))), tx = Math.max(0, Math.min(1, fx - i));
+      const p = j * nx + i;
+      const val = (V[p] * (1 - tx) + V[p + 1] * tx) * (1 - ty) + (V[p + nx] * (1 - tx) + V[p + nx + 1] * tx) * ty;
+      if (val <= HAB_EDGE[0]) continue;
+      const a = colonyAlpha(val + 0.035 * colonyNoise(x / HAB_UP * deg, y / HAB_UP * deg), HAB_MAXA, HAB_EDGE[0], HAB_EDGE[1], ...HAB_RINGS);
+      if (a <= 0) continue;
+      const k = (y * W + x) * 4;
+      px[k] = R; px[k + 1] = G; px[k + 2] = Bl; px[k + 3] = a * 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  _habCache.set(h.cv, { key: ink, cv });
+  return cv;
+}
+/** Habitation's one ink: a warm dark brown on the light plate, a warm pale one on the dark. */
+function habInk(T: Tokens, light: boolean): string { return mix(catColor('society', T), T.ink, light ? 0.55 : 0.45); }
+/** The key's ramp for Habitation's colony: the grey land → the ink, as it is drawn. */
+function habLut(T: Tokens, light: boolean): Uint8ClampedArray {
+  const land = plainLand(T, light), ink = habInk(T, light), out = new Uint8ClampedArray(256 * 3);
+  const p = (h: string) => { const n = parseInt(h.replace('#', ''), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  const L = p(land), I = p(ink);
+  for (let i = 0; i < 256; i++) {
+    const a = sstep(HAB_EDGE[0], HAB_EDGE[1], i / 255) * HAB_MAXA;
+    for (let c = 0; c < 3; c++) out[i * 3 + c] = L[c] + (I[c] - L[c]) * a;
+  }
+  return out;
+}
+
 /** The look in use. Swap here. */
-const FIELD_STYLE: FieldStyle = glowStyle;
+const FIELD_STYLE: FieldStyle = colonyStyle;
+void glowStyle;                                    // kept: the previous look, one line away
+
+/* ---------------------------------------------------------------------------
+   FLOWS — what moved across the map. "we could show flows of various kinds"
+   (owner, 12. 12. 2026). A curated overview (public/data/flows.json, source in
+   data/flows/): trade, people moving, forced migration, disease and beliefs,
+   each a route of lon/lat waypoints with dates and a relative volume 1–5.
+     · width = how much moved; arrowheads = direction;
+     · people and forced migration are translucent ribbons tapering from where
+       they left; trade a solid line; disease dotted; beliefs dashed;
+     · only the flows under way in the year draw, fading in and out at their ends;
+     · the ONLY thing on the map allowed over the sea.
+   The routes are smoothed and projected ONCE per map size (world units); a year
+   picks which are on and how strongly (cached per tenth of a year); a pan only
+   re-transforms the cached points.
+--------------------------------------------------------------------------- */
+type FlowKind = 'trade' | 'people' | 'forced' | 'disease' | 'belief';
+interface FlowRec { id: string; kind: FlowKind; name: string; start: number; end: number; volume: number; path: number[][]; subject?: string }
+interface FlowGeo { f: FlowRec; pts: Float32Array; t: Float32Array; len: number; bb: number[]; shifts: number[] }
+interface FlowDrawn { g: FlowGeo; a: number; sx: Float32Array; sy: Float32Array; w0: number; lw: number }
+const FLOW_KINDS: FlowKind[] = ['trade', 'people', 'forced', 'disease', 'belief'];
+const FLOW_LABEL: Record<FlowKind, string> = {
+  trade: 'Trade', people: 'People moving', forced: 'Forced migration', disease: 'Disease', belief: 'Beliefs & ideas',
+};
+/** each kind its own data hue (tokens.css): no pure red, which belongs to the index */
+const FLOW_CAT: Record<FlowKind, string> = { trade: 'sci', people: 'power', forced: 'war', disease: 'art', belief: 'belief' };
+const flowColor = (k: FlowKind, T: Tokens) => catColor(FLOW_CAT[k], T);
+const FLOW_INFO = 'Width = how much moved. Arrows = direction. Ribbons are people (darker: forced), solid lines goods, '
+  + 'dots disease, dashes beliefs. A curated overview: routes, dates and volumes are modelled and approximate.';
+let FLOWS: FlowRec[] | null = null;
+let _flowsP: Promise<void> | null = null;
+function loadFlows(): Promise<void> {
+  if (!_flowsP) {
+    _flowsP = fetch('/data/flows.json').then(r => (r.ok ? r.json() : { flows: [] })).then((j: any) => {
+      FLOWS = ((j && j.flows) || []).filter((f: any) => f && FLOW_KINDS.includes(f.kind) && Array.isArray(f.path) && f.path.length > 1
+        && Number.isFinite(f.start) && Number.isFinite(f.end));
+    }).catch(() => { FLOWS = []; });
+  }
+  return _flowsP;
+}
+let _flowGeo: { key: string; geo: FlowGeo[] } | null = null;
+/** Every route smoothed (Catmull-Rom) and projected, in world units, once per map size. */
+function flowGeometry(host: MapHost): FlowGeo[] {
+  const key = `${host.MW}x${host.MH}|${FLOWS ? FLOWS.length : 0}`;
+  if (_flowGeo && _flowGeo.key === key) return _flowGeo.geo;
+  const geo: FlowGeo[] = [];
+  for (const f of FLOWS || []) {
+    // unwrap the longitudes so a Pacific crossing runs across 180°, not back across the world
+    const P: number[][] = [];
+    let prev = f.path[0][0];
+    for (const [lon0, lat] of f.path) {
+      let lon = lon0;
+      while (lon - prev > 180) lon -= 360;
+      while (lon - prev < -180) lon += 360;
+      prev = lon;
+      P.push([(lon + 180) / 360 * host.MW, host.py(lat)]);
+    }
+    const out: number[] = [];
+    for (let i = 0; i < P.length - 1; i++) {
+      const p0 = P[Math.max(0, i - 1)], p1 = P[i], p2 = P[i + 1], p3 = P[Math.min(P.length - 1, i + 2)];
+      const n = Math.max(2, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 3));
+      for (let k = 0; k < n; k++) {
+        const t = k / n, t2 = t * t, t3 = t2 * t;
+        for (let c = 0; c < 2; c++) {
+          out.push(0.5 * (2 * p1[c] + (-p0[c] + p2[c]) * t + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * t2 + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * t3));
+        }
+      }
+    }
+    out.push(P[P.length - 1][0], P[P.length - 1][1]);
+    const pts = Float32Array.from(out), m = pts.length / 2, t = new Float32Array(m);
+    let len = 0, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (let i = 0; i < m; i++) {
+      if (i) len += Math.hypot(pts[2 * i] - pts[2 * i - 2], pts[2 * i + 1] - pts[2 * i - 1]);
+      t[i] = len;
+      x0 = Math.min(x0, pts[2 * i]); x1 = Math.max(x1, pts[2 * i]); y0 = Math.min(y0, pts[2 * i + 1]); y1 = Math.max(y1, pts[2 * i + 1]);
+    }
+    for (let i = 0; i < m; i++) t[i] /= len || 1;
+    // a route that runs past the edge of the world is drawn a second time, a world over
+    const shifts = [0];
+    if (x0 < 0) shifts.push(host.MW);
+    if (x1 > host.MW) shifts.push(-host.MW);
+    geo.push({ f, pts, t, len, bb: [x0, y0, x1, y1], shifts });
+  }
+  _flowGeo = { key, geo };
+  return geo;
+}
+/** How present a flow is in a (fractional) year: easing in around its start and out
+ *  around its end, over 8% of its span (between ~1 and 20 years). */
+function flowAlpha(f: FlowRec, y: number): number {
+  const r = clamp((f.end - f.start) * 0.08, 0.8, 20) / 2;
+  if (y < f.start - r || y > f.end + r) return 0;
+  return sstep(f.start - r, f.start + r, y) * (1 - sstep(f.end - r, f.end + r, y));
+}
+let _flowYear: { key: string; list: { g: FlowGeo; a: number }[] } | null = null;
+function flowsAt(host: MapHost, y: number): { g: FlowGeo; a: number }[] {
+  const geo = flowGeometry(host), key = `${Math.round(y * 10)}|${_flowGeo!.key}`;
+  if (_flowYear && _flowYear.key === key) return _flowYear.list;
+  const list: { g: FlowGeo; a: number }[] = [];
+  for (const g of geo) { const a = flowAlpha(g.f, y); if (a > 0.02) list.push({ g, a }); }
+  _flowYear = { key, list };
+  return list;
+}
+/** widths, in CSS px: a ribbon's width where it leaves; a line's stroke */
+const flowW0 = (f: FlowRec) => 4 + 3.2 * f.volume;
+const flowLW = (f: FlowRec) => f.kind === 'trade' ? 1.2 + 0.8 * f.volume
+  : f.kind === 'disease' ? 1.8 + 0.5 * f.volume : f.kind === 'belief' ? 1.3 + 0.45 * f.volume : 1.5;
+const isRibbon = (k: FlowKind) => k === 'people' || k === 'forced';
+/** the vertex index at a fraction of a route's length */
+function flowIdx(t: Float32Array, q: number): number {
+  let lo = 0, hi = t.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (t[mid] < q) lo = mid; else hi = mid; }
+  return lo;
+}
+/** One flow, in screen space. Returns false when it fell off the screen. */
+function drawFlow(ctx: CanvasRenderingContext2D, d: FlowDrawn, T: Tokens, a: number, emph: boolean) {
+  const { g, sx, sy } = d, f = g.f, m = sx.length, col = flowColor(f.kind, T);
+  const lw = d.lw * (emph ? 1.3 : 1);
+  ctx.setLineDash([]);
+  if (isRibbon(f.kind)) {
+    // the ribbon: offset either side of the route by half its width, tapering
+    const w0 = d.w0 * (emph ? 1.15 : 1);
+    ctx.beginPath();
+    const side = (sgn: number, i: number) => {
+      const i0 = Math.max(0, i - 1), i1 = Math.min(m - 1, i + 1);
+      let tx = sx[i1] - sx[i0], ty = sy[i1] - sy[i0]; const L = Math.hypot(tx, ty) || 1; tx /= L; ty /= L;
+      const w = w0 * (1 - 0.65 * g.t[i]) / 2 * sgn;
+      return [sx[i] - ty * w, sy[i] + tx * w];
+    };
+    for (let i = 0; i < m; i++) { const [x, y] = side(1, i); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
+    for (let i = m - 1; i >= 0; i--) { const [x, y] = side(-1, i); ctx.lineTo(x, y); }
+    ctx.closePath();
+    ctx.globalAlpha = a * (f.kind === 'forced' ? 0.32 : 0.24) * (emph ? 1.4 : 1);
+    ctx.fillStyle = col; ctx.fill();
+  } else {
+    // a casing in the ground's colour, so a line reads over a busy colony
+    ctx.beginPath(); ctx.moveTo(sx[0], sy[0]);
+    for (let i = 1; i < m; i++) ctx.lineTo(sx[i], sy[i]);
+    if (f.kind === 'trade') { ctx.globalAlpha = a * 0.55; ctx.strokeStyle = T.bg; ctx.lineWidth = lw + 2.4; ctx.stroke(); }
+    ctx.setLineDash(f.kind === 'disease' ? [0.01, lw * 2.4] : f.kind === 'belief' ? [3 * lw + 4, 2 * lw + 2] : []);
+  }
+  ctx.beginPath(); ctx.moveTo(sx[0], sy[0]);
+  for (let i = 1; i < m; i++) ctx.lineTo(sx[i], sy[i]);
+  ctx.globalAlpha = a * (isRibbon(f.kind) ? 0.85 : 0.92);
+  ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.stroke();
+  ctx.setLineDash([]);
+  // arrowheads along the way: direction, not a destination pin
+  let L = 0;
+  for (let i = 1; i < m; i++) L += Math.hypot(sx[i] - sx[i - 1], sy[i] - sy[i - 1]);
+  const at = L < 70 ? [0.6] : L < 360 ? [0.36, 0.72] : [0.25, 0.5, 0.75];
+  const sz = isRibbon(f.kind) ? 4.5 + f.volume * 0.9 : 3.5 + lw * 1.1;
+  ctx.fillStyle = col; ctx.globalAlpha = a;
+  for (const q of at) {
+    const i = Math.min(m - 2, flowIdx(g.t, q));
+    const dx = sx[i + 1] - sx[i], dy = sy[i + 1] - sy[i]; if (!dx && !dy) continue;
+    ctx.save(); ctx.translate(sx[i], sy[i]); ctx.rotate(Math.atan2(dy, dx));
+    ctx.beginPath(); ctx.moveTo(sz, 0); ctx.lineTo(-sz * 0.7, -sz * 0.62); ctx.lineTo(-sz * 0.35, 0); ctx.lineTo(-sz * 0.7, sz * 0.62); ctx.closePath();
+    ctx.fill(); ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+}
+/** A kind's line, as the key shows it: 22 px of the real thing. */
+function flowSample(ctx: CanvasRenderingContext2D, k: FlowKind, x: number, y: number, T: Tokens) {
+  const col = flowColor(k, T);
+  ctx.save(); ctx.lineCap = 'round';
+  if (isRibbon(k)) {
+    ctx.globalAlpha = k === 'forced' ? 0.32 : 0.24; ctx.fillStyle = col;
+    ctx.beginPath(); ctx.moveTo(x, y - 4.5); ctx.lineTo(x + 22, y - 1.8); ctx.lineTo(x + 22, y + 1.8); ctx.lineTo(x, y + 4.5); ctx.closePath(); ctx.fill();
+    ctx.globalAlpha = 0.9; ctx.lineWidth = 1.4;
+  } else ctx.lineWidth = k === 'trade' ? 3 : 2.2;
+  ctx.setLineDash(k === 'disease' ? [0.01, 5] : k === 'belief' ? [7, 4] : []);
+  ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(x + 1, y); ctx.lineTo(x + 21, y); ctx.stroke();
+  ctx.restore();
+}
 
 /** What the Ideas / Tech & trade key calls the fields, and its ⓘ line. */
 const FIELD_WHAT: Record<'ideas' | 'tech' | 'both', [string, string]> = {
@@ -347,6 +770,14 @@ export const MapLayers = {
   /** the Ideas/Tech fields on the last paint, in world units */
   _fields: [] as Field[],
   _fs: 1,
+  /** the flows drawn on the last paint, in screen space (hover, labels, key) */
+  _flows: [] as FlowDrawn[],
+  /** the flow under the mouse: drawn emphasised, the others step back */
+  _flowHot: null as string | null,
+  /** the screen-resolution pictures of the last settled view (fields, Habitation) */
+  _sharp: {} as Record<string, Sharp>,
+  _sharpT: 0 as any,
+  _sharpGo: false,
   /** The wash that is on, if any. Under one, map.ts draws States as outlines. */
   wash(): LayerId | null { return this.host?.deep() ? null : WASHES.find(w => this.on[w]) || null; },
   _bar: null as RegionBar | null,
@@ -414,7 +845,7 @@ export const MapLayers = {
    * is the same size at every zoom and a name never scales into a smear.
    */
   paint(ctx: CanvasRenderingContext2D, host: MapHost, dim: Dim) {
-    try { this.bind(host); this._paint(ctx, host, dim); } catch (e) { console.error(e); }
+    try { this.bind(host); this._paint(ctx, host, dim); this.paintFlowNames(ctx, host, dim); } catch (e) { console.error(e); }
   },
   _paint(ctx: CanvasRenderingContext2D, host: MapHost, dim: Dim) {
     this._hits = [];
@@ -637,7 +1068,11 @@ export const MapLayers = {
     const r = host.cv.getBoundingClientRect();
     const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
     const fl = this.fieldAt(e.clientX - r.left, e.clientY - r.top);
-    const h = this.hitAt(e.clientX - r.left, e.clientY - r.top, coarse ? 10 : 4) || (fl ? { id: fl.it.id, b: [], it: fl.it } : null);
+    const h0 = this.hitAt(e.clientX - r.left, e.clientY - r.top, coarse ? 10 : 4);
+    // a flow with a record behind it selects it, like any mark; one without lets the click through
+    const fw = h0 ? null : this.flowAt(e.clientX - r.left, e.clientY - r.top, coarse ? 10 : 5);
+    if (fw && fw.g.f.subject) { SelCard.select(fw.g.f.subject, new DOMRect(e.clientX - 7, e.clientY - 7, 14, 14)); return true; }
+    const h = h0 || (fl ? { id: fl.it.id, b: [], it: fl.it } : null);
     if (h) {
       const it = h.it!;
       const rect = new DOMRect(e.clientX - 7, e.clientY - 7, 14, 14);
@@ -655,7 +1090,19 @@ export const MapLayers = {
     if (host.deep()) { if (this._cursor) { host.cv.style.cursor = ''; this._cursor = false; } return; }
     const r = host.cv.getBoundingClientRect();
     const fl = this.fieldAt(e.clientX - r.left, e.clientY - r.top);
-    const h = this.hitAt(e.clientX - r.left, e.clientY - r.top) || (fl ? { id: fl.it.id, b: [], it: fl.it } : null);
+    const h0 = this.hitAt(e.clientX - r.left, e.clientY - r.top);
+    const fw = h0 && !h0.id.startsWith('flow:') ? null : this.flowAt(e.clientX - r.left, e.clientY - r.top, 5)
+      || (h0 ? this._flows.find(d => 'flow:' + d.g.f.id === h0.id) || null : null);
+    const hot = fw ? fw.g.f.id : null;
+    if (hot !== this._flowHot) { this._flowHot = hot; host.render(); }
+    if (fw) {
+      const f = fw.g.f;
+      showTip(e.clientX, e.clientY, `<div class=t>${f.name}</div><div class=m>${FLOW_LABEL[f.kind]} · ${fmtRange(f.start, f.end)}`
+        + `${f.subject ? ' · click to open' : ' · modelled route'}</div>`);
+      host.cv.style.cursor = f.subject ? 'pointer' : ''; this._cursor = !!f.subject;
+      return;
+    }
+    const h = h0 || (fl ? { id: fl.it.id, b: [], it: fl.it } : null);
     if (h) {
       if (h.tip) showTip(e.clientX, e.clientY, h.tip);
       else {
@@ -708,7 +1155,7 @@ export const MapLayers = {
    * the region veil and the names, so all three sit on top of it.
    */
   paintUnder(ctx: CanvasRenderingContext2D, host: MapHost, dim: Dim) {
-    this._under = []; this._heat = null; this._fields = [];
+    this._under = []; this._heat = null; this._fields = []; this._flows = [];
     if (host.deep()) return;
     try {
       this.bind(host);
@@ -716,6 +1163,7 @@ export const MapLayers = {
       if (w === 'pop') this.paintPop(ctx, host, dim);
       else if (w === 'horizon') this.paintHorizon(ctx, host, dim, T);
       this.paintFields(ctx, host, dim, T);
+      this.paintFlows(ctx, host, dim, T);
     } catch (e) { console.error(e); }
   },
 
@@ -799,29 +1247,25 @@ export const MapLayers = {
       out.clearRect(0, 0, W, H);
       out.filter = 'blur(1.5px)'; out.drawImage(tmp, 0, 0); out.filter = 'none';
       // ON THE LAND, NOT THE SEA (owner, 12. 12. 2026: "it should mostly show up
-      // on the land"): the picture is cut to the year's land, plus a thin coast.
-      if (land) {
-        // one mask, land plus a thin coast, then kept where the mask is
-        const m = _fmask || (_fmask = document.createElement('canvas'));
-        if (m.width !== W || m.height !== H) { m.width = W; m.height = H; }
-        const mg = m.getContext('2d')!;
-        mg.setTransform(1, 0, 0, 1, 0, 0); mg.clearRect(0, 0, W, H);
-        mg.setTransform(FQ, 0, 0, FQ, 0, 0);
-        mg.fillStyle = '#000'; mg.fill(land);
-        mg.lineJoin = 'round'; mg.strokeStyle = '#000';
-        mg.lineWidth = 2 * COAST_DEG * host.MH / 145; mg.stroke(land);
-        out.globalCompositeOperation = 'destination-in';
-        out.drawImage(m, 0, 0);
-        out.globalCompositeOperation = 'source-over';
-      }
+      // on the land"): no raster mask any more — the land path clips on screen, below.
       _fcv = { cv, key, fields: this._fields };
     }
     const s = this._fs = host.k * dim.s0;
     ctx.save();
-    ctx.translate(host.tx, host.ty); ctx.scale(s / FQ, s / FQ);
-    ctx.imageSmoothingEnabled = true; (ctx as any).imageSmoothingQuality = 'low';   // soft pictures; 'high' costs a frame on software canvases
+    clipLand(ctx, land, host.tx, host.ty, s);        // the coast: the vector path, crisp at any zoom
     ctx.globalAlpha = Math.min(1, FIELD_GAIN / FK);
-    ctx.drawImage(_fcv.cv, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    const sh = FIELD_STYLE === colonyStyle ? this.sharpView('fields', host, dim, key, (r, g) =>
+      colonyRender('sharp', this._fields, g.nx, g.ny, (r.x - host.tx) / s, (r.y - host.ty) / s, g.c / s, g.c / s, host.MW, host.MH)) : null;
+    if (sh) {
+      (ctx as any).imageSmoothingQuality = 'high';
+      ctx.drawImage(sh.cv, 0, 0, sh.cv.width, sh.cv.height, sh.x, sh.y, sh.w, sh.h);
+    } else {
+      // mid-gesture: the cached world picture, stretched, until the view settles
+      (ctx as any).imageSmoothingQuality = 'low';   // 'high' costs a frame on software canvases
+      ctx.translate(host.tx, host.ty); ctx.scale(s / FQ, s / FQ);
+      ctx.drawImage(_fcv.cv, 0, 0);
+    }
     ctx.restore();
     // the selected field gets its edge, so "where did it get" has an answer
     const selF = this._fields.find(f => f.it.id === SelStore.id);
@@ -832,6 +1276,123 @@ export const MapLayers = {
       ctx.beginPath(); ctx.arc(0, 0, selF.r * s * 0.8, 0, Math.PI * 2); ctx.stroke();
       ctx.restore();
     }
+  },
+
+  /** FLOWS, under the names: the year's routes in screen space (see the block above FLOWS). */
+  paintFlows(ctx: CanvasRenderingContext2D, host: MapHost, dim: Dim, T: Tokens) {
+    if (!this.on.flows) return;
+    if (!FLOWS) { void loadFlows().then(() => { if (this.on.flows && host.cv.clientWidth) host.render(); }); return; }
+    const list = flowsAt(host, host.exactYear());
+    if (!list.length) return;
+    const s = host.k * dim.s0, { cw, ch } = dim, sel = SelStore.id;
+    const out: FlowDrawn[] = [];
+    for (const { g, a } of list) {
+      // a flow whose both ends lie in regions the reader switched off steps back, whole
+      const f = g.f, p0 = f.path[0], p1 = f.path[f.path.length - 1];
+      const off = !geoOn(p0[0], p0[1]) && !geoOn(p1[0], p1[1]) && f.subject !== sel;
+      for (const sh of g.shifts) {
+        const x0 = host.tx + s * (g.bb[0] + sh), x1 = host.tx + s * (g.bb[2] + sh);
+        const y0 = host.ty + s * g.bb[1], y1 = host.ty + s * g.bb[3];
+        if (x1 < -30 || x0 > cw + 30 || y1 < -30 || y0 > ch + 30) continue;
+        const m = g.pts.length / 2, sx = new Float32Array(m), sy = new Float32Array(m);
+        for (let i = 0; i < m; i++) { sx[i] = host.tx + s * (g.pts[2 * i] + sh); sy[i] = host.ty + s * g.pts[2 * i + 1]; }
+        out.push({ g, a: a * (off ? 0.3 : 1), sx, sy, w0: flowW0(f), lw: flowLW(f) });
+      }
+    }
+    this._flows = out;
+    const focus = this._flowHot || (sel && out.find(d => d.g.f.subject === sel)?.g.f.id) || null;
+    // ribbons under lines; the one in focus last, the others a step back
+    const rank = (d: FlowDrawn) => (d.g.f.id === focus ? 9 : isRibbon(d.g.f.kind) ? 0 : d.g.f.kind === 'trade' ? 1 : 2) * 10 - d.g.f.volume;
+    ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    for (const d of [...out].sort((p, q) => rank(p) - rank(q))) {
+      const on = d.g.f.id === focus;
+      drawFlow(ctx, d, T, on ? Math.max(d.a, 0.95) : focus ? d.a * 0.45 : d.a, on);
+    }
+    ctx.restore();
+  },
+
+  /** The flow under a canvas point, the nearest within its own half-width (+ slop). */
+  flowAt(px: number, py: number, slop = 5): FlowDrawn | null {
+    let best: FlowDrawn | null = null, bd = Infinity;
+    for (const d of this._flows) {
+      if (d.a < 0.15) continue;
+      const half = (isRibbon(d.g.f.kind) ? d.w0 / 2 : d.lw / 2) + slop;
+      const { sx, sy } = d;
+      for (let i = 1; i < sx.length; i++) {
+        const ax = sx[i - 1], ay = sy[i - 1], bx = sx[i] - ax, by = sy[i] - ay;
+        if (Math.max(ax, sx[i]) < px - half || Math.min(ax, sx[i]) > px + half || Math.max(ay, sy[i]) < py - half || Math.min(ay, sy[i]) > py + half) continue;
+        const L = bx * bx + by * by, t = L ? clamp(((px - ax) * bx + (py - ay) * by) / L, 0, 1) : 0;
+        const dd = Math.hypot(ax + bx * t - px, ay + by * t - py);
+        if (dd <= half && dd < bd) { bd = dd; best = d; }
+      }
+    }
+    return best;
+  },
+
+  /**
+   * FLOW NAMES, over everything, by the map's own collision rules: never on a mark
+   * or a field's name already placed (this._hits), never on a state's name, inside
+   * the frame; the biggest flows first, a handful only. A name sits beside its route
+   * at the first free spot from the middle outwards.
+   */
+  paintFlowNames(ctx: CanvasRenderingContext2D, host: MapHost, dim: Dim) {
+    if (!this.on.flows || !this._flows.length || host.deep()) return;
+    const T = tokens(), { cw, ch } = dim, s = host.k * dim.s0, pad = 4;
+    const taken: number[][] = this._hits.map(h => h.b);
+    if (this.on.borders) for (const h of ((host as any)._lbl || []) as { b: number[] }[]) {
+      taken.push([host.tx + s * h.b[0], host.ty + s * h.b[1], host.tx + s * h.b[2], host.ty + s * h.b[3]]);
+    }
+    const free = (b: number[]) => {
+      if (b[0] < pad || b[1] < pad || b[2] > cw - pad || b[3] > ch - pad) return false;
+      for (const o of taken) if (b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]) return false;
+      return true;
+    };
+    const sel = SelStore.id, focus = this._flowHot;
+    const cap = clamp(Math.round(cw * ch / 110000), 3, 9);
+    const font = 'italic ' + fontUI(12, 600);
+    ctx.save(); ctx.font = font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    const seen = new Set<string>();
+    const order = [...this._flows].filter(d => d.a >= 0.3)
+      .sort((p, q) => +(q.g.f.id === focus || (!!sel && q.g.f.subject === sel)) - +(p.g.f.id === focus || (!!sel && p.g.f.subject === sel))
+        || q.g.f.volume - p.g.f.volume || q.a - p.a);
+    let n = 0;
+    for (const d of order) {
+      const f = d.g.f;
+      if (seen.has(f.id) || (n >= cap && f.id !== focus)) continue;
+      const w = ctx.measureText(f.name).width, m = d.sx.length;
+      let done = false;
+      for (const q of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]) {
+        const i = Math.min(m - 2, flowIdx(d.g.t, q));
+        let tx = d.sx[i + 1] - d.sx[i], ty = d.sy[i + 1] - d.sy[i]; const L = Math.hypot(tx, ty) || 1; tx /= L; ty /= L;
+        const off = (isRibbon(f.kind) ? d.w0 * (1 - 0.65 * q) / 2 : d.lw / 2) + 10;
+        for (const sgn of [-1, 1]) {
+          const cx = d.sx[i] - ty * off * sgn, cy = d.sy[i] + tx * off * sgn;
+          // the box grows away from the route, so a steep route does not cross its own name
+          const bx = cx + (Math.abs(ty) > 0.5 ? -ty * sgn * (w / 2) : 0);
+          const b = [bx - w / 2 - 3, cy - 9, bx + w / 2 + 3, cy + 9];
+          if (!free(b)) continue;
+          taken.push(b); seen.add(f.id); n++; done = true;
+          const ink = mix(flowColor(f.kind, T), T.ink, 0.35);
+          ctx.globalAlpha = Math.min(1, d.a * 1.2);
+          ctx.lineWidth = 3.6; ctx.strokeStyle = T.bg; ctx.strokeText(f.name, bx, cy);
+          ctx.fillStyle = ink; ctx.fillText(f.name, bx, cy);
+          const tip = `<div class=t>${f.name}</div><div class=m>${FLOW_LABEL[f.kind]} · ${fmtRange(f.start, f.end)}${f.subject ? ' · click to open' : ' · modelled route'}</div>`;
+          this._hits.push({
+            id: 'flow:' + f.id, b, tip,
+            act: at => { if (f.subject) SelCard.select(f.subject, at); else showTip(at.x + at.width / 2, at.y + at.height / 2, tip); },
+          });
+          break;
+        }
+        if (done) break;
+      }
+    }
+    ctx.restore();
+  },
+
+  /** The kinds of flow on the screen now, in the key's order. */
+  flowKinds(): FlowKind[] {
+    const on = new Set(this._flows.filter(d => d.a >= 0.1).map(d => d.g.f.kind));
+    return FLOW_KINDS.filter(k => on.has(k));
   },
 
   /** The strongest field whose heart is under a canvas point. Only the heart: a field
@@ -855,29 +1416,69 @@ export const MapLayers = {
     if (!h) return;
     const s = host.k * dim.s0, y = host.year();
     const PQ = s > 2.5 ? 3 : 2;                      // sharper coasts once zoomed in
-    const key = `${y}|${host.MW}x${host.MH}|${PQ}`;
+    // ON THE GREY MAP, NOT A RECOLOURED ONE (owner, 12. 12. 2026): the density is a
+    // colony in one neutral ink over the plain land, transparent where nobody lived
+    const T = tokens(), ink = habInk(T, (hexOklch(T.bg)[0] || 1) > 0.5);
+    const key = `${y}|${host.MW}x${host.MH}|${PQ}|${ink}`;
     if (!_pcv || _pcv.key !== key || (_pcv.cv as any)._src !== h.cv) {
-      const land = host.landPath(y);
       const cv = _pcv?.cv || document.createElement('canvas');
       const W = Math.ceil(host.MW * PQ), H = Math.ceil(host.MH * PQ);
       if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
       const g = cv.getContext('2d')!;
       g.setTransform(PQ, 0, 0, PQ, 0, 0); g.clearRect(0, 0, host.MW, host.MH);
       g.save();
-      if (land) g.clip(land);                        // nothing reaches the sea
       g.scale(host.MW / 360, host.MH / 145);         // the raster is in degrees from 180°W, 85°N
       g.imageSmoothingEnabled = true; (g as any).imageSmoothingQuality = 'high';
-      g.drawImage(h.cv, 0, 0, h.nx * h.deg, h.ny * h.deg);
+      g.drawImage(habitationColony(h, ink), 0, 0, h.nx * h.deg, h.ny * h.deg);
       g.restore();
       (cv as any)._src = h.cv;
       _pcv = { cv, key };
     }
     ctx.save();
-    ctx.translate(host.tx, host.ty); ctx.scale(s / PQ, s / PQ);
-    ctx.imageSmoothingEnabled = true; (ctx as any).imageSmoothingQuality = 'low';   // soft pictures; 'high' costs a frame on software canvases
-    ctx.globalAlpha = 0.94;
-    ctx.drawImage(_pcv.cv, 0, 0);
+    clipLand(ctx, host.landPath(y), host.tx, host.ty, s);   // nothing reaches the sea; the coast crisp
+    ctx.imageSmoothingEnabled = true;
+    const lonOf = (x: number) => ((x - host.tx) / s) / host.MW * 360 - 180;
+    const latOf = (y2: number) => 85 - ((y2 - host.ty) / s) / host.MH * 145;
+    const sh = this.sharpView('hab', host, dim, `${key}|${Pop.ixForYear(host.exactYear()).toFixed(3)}`, (r, g) =>
+      habitationSharp(h, ink, g.nx, g.ny, i => lonOf(r.x + (i + 0.5) * g.c), j => latOf(r.y + (j + 0.5) * g.c)));
+    if (sh) {
+      (ctx as any).imageSmoothingQuality = 'high';
+      ctx.drawImage(sh.cv, 0, 0, sh.cv.width, sh.cv.height, sh.x, sh.y, sh.w, sh.h);
+    } else {
+      (ctx as any).imageSmoothingQuality = 'low';   // soft pictures; 'high' costs a frame on software canvases
+      ctx.translate(host.tx, host.ty); ctx.scale(s / PQ, s / PQ);
+      ctx.drawImage(_pcv.cv, 0, 0);
+    }
     ctx.restore();
+  },
+
+  /**
+   * THE SHARP PICTURE OF A SETTLED VIEW (see CRISP AT ANY ZOOM). Returns the screen-
+   * resolution render for this exact view if there is one; otherwise null, and a
+   * render is scheduled SHARP_MS after the view stops changing. `make` gets the
+   * visible world rectangle in CSS px and its cell grid, and draws into a canvas.
+   */
+  sharpView(slot: 'fields' | 'hab', host: MapHost, dim: Dim, key: string,
+    make: (r: { x: number; y: number }, g: { c: number; nx: number; ny: number }) => HTMLCanvasElement): Sharp | null {
+    const s = host.k * dim.s0;
+    const x0 = Math.max(0, Math.floor(host.tx)), y0 = Math.max(0, Math.floor(host.ty));
+    const x1 = Math.min(dim.cw, Math.ceil(host.tx + s * host.MW)), y1 = Math.min(dim.ch, Math.ceil(host.ty + s * host.MH));
+    if (x1 <= x0 || y1 <= y0) return null;
+    const vk = `${key}|${host.tx.toFixed(1)},${host.ty.toFixed(1)},${s.toFixed(5)}|${dim.cw}x${dim.ch}`;
+    const have = this._sharp[slot];
+    if (have && have.key === vk) return have;
+    if (!this._sharpGo) {
+      clearTimeout(this._sharpT);
+      this._sharpT = setTimeout(() => { this._sharpGo = true; try { host.render(); } finally { this._sharpGo = false; } }, SHARP_MS);
+      return null;
+    }
+    const g = sharpGrid(slot, x1 - x0, y1 - y0);
+    const src = sharpTimed(slot, () => make({ x: x0, y: y0 }, g));
+    // keep a copy: the grid canvas is scratch, shared with the next render
+    const cv = have?.cv || document.createElement('canvas');
+    if (cv.width !== g.nx || cv.height !== g.ny) { cv.width = g.nx; cv.height = g.ny; }
+    const cx = cv.getContext('2d')!; cx.clearRect(0, 0, g.nx, g.ny); cx.drawImage(src, 0, 0);
+    return this._sharp[slot] = { key: vk, cv, x: x0, y: y0, w: g.nx * g.c, h: g.ny * g.c };
   },
 
   /**
@@ -955,85 +1556,115 @@ export const MapLayers = {
     ctx.textAlign = 'left';
   },
 
-  /** Keys on top of everything: Habitation's ramp and the fields' swatches, as
-   *  sections of ONE card when both are on. */
+  /** Keys on top of everything: Habitation's ramp, the fields' swatches and the
+   *  flows' line samples, as sections of ONE card. */
   paintKeys(ctx: CanvasRenderingContext2D, dim: Dim) {
     const heat = this.wash() === 'pop' && this._heat ? this._heat : null;
-    if (!this.legendFields(ctx, dim, heat) && heat) Pop.legendHeat(ctx, dim.cw, dim.ch, tokens(), heat.lut);
+    const T = tokens(), lut = heat ? habLut(T, (hexOklch(T.bg)[0] || 1) > 0.5) : null;
+    if (!this.legendFields(ctx, dim, lut) && lut) Pop.legendHeat(ctx, dim.cw, dim.ch, T, lut);
   },
 
   /**
-   * THE FIELDS' KEY. "Keep this window here professional and condensed" (owner,
-   * 12. 12. 2026): a small caps title with the year, the biggest fields drawn in
-   * this year as a tight swatch list (two columns past four), and the one line on
-   * what it is behind an ⓘ (hover, or a tap). Fits its content, at most KEY_W;
-   * Habitation's corner, type scale and tokens. With Habitation on, its ramp is
-   * the card's first section. Returns false when there is nothing to key.
+   * THE KEY CARD. "Keep this window here professional and condensed" (owner,
+   * 12. 12. 2026): per section a small caps title with the year and the one line on
+   * what it is behind an ⓘ (hover, or a tap). Fields: the biggest drawn this year as
+   * a tight swatch list (two columns past four). Flows: only the kinds on screen, a
+   * line sample of each. Fits its content, at most KEY_W; Habitation's corner, type
+   * scale and tokens; with Habitation on, its ramp is the first section. Returns
+   * false when there is nothing to key but Habitation.
    */
-  legendFields(ctx: CanvasRenderingContext2D, dim: Dim, heat: { lut: Uint8ClampedArray } | null): boolean {
+  legendFields(ctx: CanvasRenderingContext2D, dim: Dim, lut: Uint8ClampedArray | null): boolean {
     const host = this.host;
-    if (!host || host.deep() || !(this.on.ideas || this.on.tech)) return false;
-    const shown = this._fields.filter(f => this.on[f.it.layer] && f.a >= 0.04);
-    if (!shown.length) return false;
+    if (!host || host.deep()) return false;
+    const shown = this.on.ideas || this.on.tech ? this._fields.filter(f => this.on[f.it.layer] && f.a >= 0.04) : [];
+    const kinds = this.on.flows ? this.flowKinds() : [];
+    if (!shown.length && !kinds.length) return false;
     const T = tokens();
-    const which = this.on.ideas && this.on.tech ? 'both' : this.on.tech ? 'tech' : 'ideas';
-    const [name, info] = FIELD_WHAT[which];
-    const head = `${name} · ${fmtYear(TimeStore.year)}`.toUpperCase();
-    // the biggest on the ground first: reach times strength, one entry per name
-    const seen = new Set<string>();
-    const rows = [...shown].sort((p, q) => q.a * q.r - p.a * p.r)
-      .filter(f => !seen.has(f.it.label) && (seen.add(f.it.label), true));
-    const list = rows.slice(0, KEY_N), more = rows.length - list.length;
-    const cols = list.length > 4 ? 2 : 1, perCol = Math.ceil(list.length / cols);
-    const P = 11, SW = 14, GAP = 10, LH = 16;
-    // width from the content: the title, or the widest entry per column, capped
+    const P = 11, SW = 14, GAP = 10, LH = 16, FSW = 30;
+    const yr = fmtYear(TimeStore.year);
     ctx.save();
-    ctx.font = fontUI(11, 650); (ctx as any).letterSpacing = '0.6px';
-    const headW = ctx.measureText(head).width + 18;          // + the ⓘ
-    (ctx as any).letterSpacing = '0px';
-    ctx.font = fontUI(12);
-    const labW = Math.max(...list.map(f => ctx.measureText(f.it.label.replace(/^The /, '')).width));
-    const w = Math.min(KEY_W, Math.max(headW, cols * (SW + labW) + (cols - 1) * GAP, heat ? 196 : 0) + 2 * P);
-    const colW = (w - 2 * P - (cols - 1) * GAP) / cols;
-    const hHeat = heat ? 52 : 0;
-    const hF = 24 + perCol * LH + (more ? 14 : 0) + 6;
-    const h = hHeat + hF;
+    const capsW = (t: string) => { ctx.font = fontUI(11, 650); (ctx as any).letterSpacing = '0.6px'; const w = ctx.measureText(t).width + 18; (ctx as any).letterSpacing = '0px'; return w; };
+    // ── the fields' section, measured ──
+    let fHead = '', fInfo = '', fName = '', list: Field[] = [], more = 0, cols = 1, perCol = 0, fW = 0, hF = 0;
+    if (shown.length) {
+      const which = this.on.ideas && this.on.tech ? 'both' : this.on.tech ? 'tech' : 'ideas';
+      [fName, fInfo] = FIELD_WHAT[which];
+      fHead = `${fName} · ${yr}`.toUpperCase();
+      // the biggest on the ground first: reach times strength, one entry per name
+      const seen = new Set<string>();
+      const rows = [...shown].sort((p, q) => q.a * q.r - p.a * p.r)
+        .filter(f => !seen.has(f.it.label) && (seen.add(f.it.label), true));
+      list = rows.slice(0, KEY_N); more = rows.length - list.length;
+      cols = list.length > 4 ? 2 : 1; perCol = Math.ceil(list.length / cols);
+      ctx.font = fontUI(12);
+      const labW = Math.max(...list.map(f => ctx.measureText(f.it.label.replace(/^The /, '')).width));
+      fW = Math.max(capsW(fHead), cols * (SW + labW) + (cols - 1) * GAP);
+      hF = 24 + perCol * LH + (more ? 14 : 0) + 6;
+    }
+    // ── the flows' section, measured ──
+    const flHead = `Flows · ${yr}`.toUpperCase();
+    let flW = 0, hFl = 0;
+    if (kinds.length) {
+      ctx.font = fontUI(12);
+      const labW = Math.max(...kinds.map(k => ctx.measureText(FLOW_LABEL[k]).width));
+      flW = Math.max(capsW(flHead), FSW + labW);
+      hFl = 24 + kinds.length * LH + 6;
+    }
+    const w = Math.min(KEY_W, Math.max(fW, flW, lut ? 196 - 2 * P : 0) + 2 * P);
+    const hHeat = lut ? 52 : 0;
+    const h = hHeat + hF + hFl;
     const x = dim.cw - w - KEY_R, y = dim.ch - h - 12;
     ctx.fillStyle = T.panel; ctx.globalAlpha = .93; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1;
     ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.strokeRect(x + .5, y + .5, w - 1, h - 1);
-    if (heat) {
-      Pop.heatKeyBody(ctx, x, y, w, T, heat.lut);
-      ctx.strokeStyle = T.line; ctx.beginPath(); ctx.moveTo(x + P, y + hHeat + .5); ctx.lineTo(x + w - P, y + hHeat + .5); ctx.stroke();
+    const rule = (yy: number) => { ctx.strokeStyle = T.line; ctx.beginPath(); ctx.moveTo(x + P, yy + .5); ctx.lineTo(x + w - P, yy + .5); ctx.stroke(); };
+    /** a section's caps title and its ⓘ */
+    const head = (text: string, yy: number, id: string, tip: string) => {
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = T.ink2; ctx.font = fontUI(11, 650); (ctx as any).letterSpacing = '0.6px';
+      const ht = fitText(ctx, text, w - 2 * P - 18);
+      ctx.fillText(ht, x + P, yy + 16);
+      const tw = ctx.measureText(ht).width;
+      (ctx as any).letterSpacing = '0px';
+      const ix = x + P + tw + 10, iy = yy + 12;
+      ctx.strokeStyle = T.ink3; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(ix, iy, 5.5, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = T.ink3; ctx.font = fontUI(9, 700); ctx.textAlign = 'center';
+      ctx.fillText('i', ix, iy + 3.2);
+      ctx.textAlign = 'left';
+      this._hits.push({ id, b: [ix - 8, iy - 8, ix + 8, iy + 8], tip, act: at => showTip(at.x + at.width / 2, at.y + at.height / 2, tip) });
+    };
+    if (lut) {
+      Pop.heatKeyBody(ctx, x, y, w, T, lut);
+      if (hF || hFl) rule(y + hHeat);
     }
-    const fy = y + hHeat;
-    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = T.ink2; ctx.font = fontUI(11, 650); (ctx as any).letterSpacing = '0.6px';
-    const ht = fitText(ctx, head, w - 2 * P - 18);
-    ctx.fillText(ht, x + P, fy + 16);
-    const tw = ctx.measureText(ht).width;
-    (ctx as any).letterSpacing = '0px';
-    // the ⓘ: what the layer is, on hover or a tap
-    const ix = x + P + tw + 10, iy = fy + 12;
-    ctx.strokeStyle = T.ink3; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.arc(ix, iy, 5.5, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = T.ink3; ctx.font = fontUI(9, 700); ctx.textAlign = 'center';
-    ctx.fillText('i', ix, iy + 3.2);
-    ctx.textAlign = 'left';
-    const tip = `<div class=t>${name}</div><div class=m>${info}</div>`;
-    this._hits.push({ id: 'key:fields', b: [ix - 8, iy - 8, ix + 8, iy + 8], tip, act: at => showTip(at.x + at.width / 2, at.y + at.height / 2, tip) });
-    ctx.font = fontUI(12);
-    list.forEach((f, i) => {
-      const c = Math.floor(i / perCol), r = i % perCol;
-      const cx = x + P + c * (colW + GAP), cy = fy + 24 + r * LH;
-      ctx.fillStyle = f.col;
-      ctx.beginPath(); ctx.arc(cx + 4, cy + 7, 4, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = T.ink2;
-      const lab = f.it.label.replace(/^The /, '');               // "The" buys nothing in a key
-      ctx.fillText(fitText(ctx, lab, colW - SW), cx + SW, cy + 11);
-      // a cut name gives its whole self on hover
-      this._hits.push({ id: 'key:' + f.it.id, b: [cx, cy, cx + colW, cy + LH], tip: `<div class=t>${f.it.label}</div>` });
-    });
-    if (more) { ctx.fillStyle = T.ink3; ctx.font = fontUI(11); ctx.fillText(`+${more} more on the map`, x + P, fy + 24 + perCol * LH + 9); }
+    if (hF) {
+      const fy = y + hHeat, colW = (w - 2 * P - (cols - 1) * GAP) / cols;
+      head(fHead, fy, 'key:fields', `<div class=t>${fName}</div><div class=m>${fInfo}</div>`);
+      ctx.font = fontUI(12);
+      list.forEach((f, i) => {
+        const c = Math.floor(i / perCol), r = i % perCol;
+        const cx = x + P + c * (colW + GAP), cy = fy + 24 + r * LH;
+        ctx.fillStyle = f.col;
+        ctx.beginPath(); ctx.arc(cx + 4, cy + 7, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = T.ink2;
+        const lab = f.it.label.replace(/^The /, '');               // "The" buys nothing in a key
+        ctx.fillText(fitText(ctx, lab, colW - SW), cx + SW, cy + 11);
+        // a cut name gives its whole self on hover
+        this._hits.push({ id: 'key:' + f.it.id, b: [cx, cy, cx + colW, cy + LH], tip: `<div class=t>${f.it.label}</div>` });
+      });
+      if (more) { ctx.fillStyle = T.ink3; ctx.font = fontUI(11); ctx.fillText(`+${more} more on the map`, x + P, fy + 24 + perCol * LH + 9); }
+      if (hFl) rule(fy + hF);
+    }
+    if (hFl) {
+      const fy = y + hHeat + hF;
+      head(flHead, fy, 'key:flows', `<div class=t>Flows</div><div class=m>${FLOW_INFO}</div>`);
+      kinds.forEach((k, i) => {
+        const cy = fy + 24 + i * LH;
+        flowSample(ctx, k, x + P, cy + 7, T);
+        ctx.fillStyle = T.ink2; ctx.font = fontUI(12); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+        ctx.fillText(fitText(ctx, FLOW_LABEL[k], w - 2 * P - FSW), x + P + FSW, cy + 11);
+      });
+    }
     ctx.restore();
     return true;
   },
