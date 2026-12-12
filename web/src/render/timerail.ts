@@ -22,6 +22,7 @@
 import '../styles/timerail.css';
 import { A0, OVER, YMIN, YREF, axisTick, fmtBig, fmtY, fontUI, textW, timeTicks, tv, ty } from './shared';
 import { EONS, ERAS, ERA_RGB, MARKS, PERIODS } from './globe/eras';
+import { onRailEventsChange, railEvents } from './railevents';
 
 /** Which caption belongs to which view. Ids the renderers write into. */
 const READING_ID: Record<string, string> = {
@@ -357,6 +358,7 @@ export function railPaint(scale: HTMLElement) {
     html += `<i class="tl-scale__tick" style="left:${pct(t.y)}%"></i><span class="tl-scale__label" style="left:${pct(t.y)}%">${t.label}</span>`;
   }
   html += deepLayer(a, span, W);
+  html += railEvents(a, span, W);          // the Map's essential events for the layers on (railevents.ts)
   const key = html + W;
   if (key === lastMarks) return;
   host.innerHTML = html; lastMarks = key;
@@ -365,6 +367,8 @@ export function railPaint(scale: HTMLElement) {
     if (x - h < 0 || x + h > W) l.style.visibility = 'hidden';
   });
 }
+
+onRailEventsChange(() => { const s = document.getElementById('railScale'); if (s) railPaint(s); });
 
 /* ═══ DEEP TIME ON THE RULER ══════════════════════════════════════════════════
    "the timeline here should instead show on the map down below" and "also we
