@@ -1558,12 +1558,35 @@ export const WorldMap = {
       }, 1400);
       return;
     }
+    /* THE JOURNEY SETS THE SPEED. "When Im playing the map it should slow down
+       at the end - the speed of playing should be different if im going from
+       2gya or from 500bce" (owner, 12. 12. 2026). pace() is the speed of one
+       gap (~2.5 s each); natLeft() adds those up to today. A long journey
+       cruises: it starts up to many times faster and eases back to pace() as
+       it nears the end (cruise, quadratic in the share still ahead), so two
+       billion years take about a minute and history still reads. Every journey
+       then lands: the last ~3 s of pace slow to a third. */
+    const vEnd = tv(last), E = 1e-6;
+    const natLeft = (y: number) => {
+      let s = 0, v = tv(y);
+      for (let n = 0; v < vEnd - E && n < 400; n++) {
+        const st = MAP_STEPS.find(m => tv(m.year) > v + E);
+        const hi = st ? Math.min(vEnd, tv(st.year)) : vEnd;
+        s += (hi - v) / this.pace(ty(v));
+        v = hi;
+      }
+      return s;
+    };
+    const D0 = Math.max(1e-3, natLeft(this.exactYear()));
+    const B = Math.max(1, Math.pow(D0 / 40, 1.5));
     let t0 = performance.now();
     const tick = (now: number) => {
       const dt = Math.min(0.1, (now - t0) / 1000); t0 = now;
       const y = this.exactYear();
       if (y >= last) { this.stop(); return; }
-      this.goYear(Math.min(last, ty(tv(y) + this.pace(y) * dt)));
+      const R = natLeft(y), u = Math.min(1, R / D0), l = Math.min(1, R / 3);
+      const speed = this.pace(y) * (1 + (B - 1) * u * u) * (0.35 + 0.65 * l * l * (3 - 2 * l));
+      this.goYear(Math.min(last, ty(tv(y) + speed * dt)));
       this._playRaf = requestAnimationFrame(tick);
     };
     this._playRaf = requestAnimationFrame(tick);
