@@ -1,15 +1,13 @@
-/* THE SELECTION CARD — ported from /design/selcard/selcard.css. It loads with
-   app.css, i.e. after shell.css, which is what lets it win the cascade over the
-   old card still declared in shell.css §05b. An @import may only appear at the
-   TOP of a stylesheet, so this one line cannot live at the foot of the file. */
+/* The selection card. It loads with app.css, after shell.css. An @import may
+   only appear at the TOP of a stylesheet, so this line cannot move down. */
 @import './selcard.css';
 
 /* =============================================================================
    app.css — the classes SHELL adds on top of the Survey system.
    tokens.css owns every colour. shell.css owns the chrome. This file owns only
    what the *application* needs and the design system could not know about:
-   the ten mounted views, the canvas wrapper, the rail's per-view stacks,
-   the snapshot engraving, and the ⌘K palette.
+   the ten mounted views, the canvas wrapper, the rail's per-view stacks
+   and the snapshot engraving.
 
    Nothing here declares a raw colour. If you need one, it belongs in tokens.css.
    ============================================================================= */
@@ -439,11 +437,6 @@
 /* the signpost belongs to the Timeline: when the bar is hidden (Map, Flow…) so is it */
 .tl-layers__bar[hidden] + .tl-lthemes { display: none; }
 .tl-lthemes:hover { color: var(--tl-ink); background: var(--tl-surface-2); }
-.tl-lthemes__k {
-  font: 400 12px/1 var(--tl-font-ui);
-  font-style: normal;
-  color: var(--tl-ink-3);
-}
 .tl-lthemes__n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-lthemes__a { font-style: normal; color: var(--tl-ink-3); }
 .tl-layers__bar[data-open="false"] + .tl-lthemes {
@@ -817,7 +810,7 @@ body.tl-dragging { cursor: grabbing; }
    width or their content (map 1000:403, the timeline from its band count,
    Connections a fixed 826px) and cannot be made viewport-driven from here. */
 .tl-view[data-active="true"] { display: flex; flex-direction: column; }
-.tl-view > .tl-canvasbox, .tl-view > .tl-centre { margin-block: auto; }
+.tl-view > .tl-canvasbox { margin-block: auto; }
 
 /* The two views with no canvas are documents, not chart film: the graticule
    under running prose reads as a spreadsheet. */
@@ -936,7 +929,6 @@ body.tl-dragging { cursor: grabbing; }
 .tl-rail__mid[data-ovf~="r"] { --tl-ovf-r: 34px; }
 .tl-rail__mid > .tl-switch { flex: none; overflow: visible; }
 .tl-rail__mid > .tl-seg { flex: none; }
-.tl-rail__mid > .tl-gist { flex: 1 1 0; }
 
 /* ── Top rail: THE ONE SEARCH IS THE WIDEST THING IN THE APP ──────────────────
    It used to carry `style={{ width: 232 }}` inline, and .tl-app is a grid with
@@ -1216,67 +1208,8 @@ body.tl-dragging { cursor: grabbing; }
   color: var(--tl-ink);
 }
 .tl-sugg__row[data-sel="true"] { background: var(--tl-hover); }
-/* ── THE HIGHLIGHTED THING AND ITS PLACES ─────────────────────────────────────
-   The owner: "the lane selection should be possible to reach by arrows", and
-   "when expansion is possible … when i highlight it then i see the option to
-   expand it". So the highlighted row grows ONE compact line of chips under its
-   name — the place Enter lands (ticked), Expand with its count, other lanes,
-   Map, Flow — reached with ← →. Row and chips are one highlighted object: the
-   hover fill sits on the item, not on the row inside it. */
-.tl-sugg__item { border-radius: 6px; }
-.tl-sugg__item[data-sel="true"] { background: var(--tl-hover); }
-.tl-sugg__item[data-sel="true"] > .tl-sugg__row { background: transparent; }
-/* ONE ROW OF REAL CHIPS AT A FIXED HEIGHT (audit D18/N16): they wrapped to two
-   rows of bare text, and the list jumped 414 → 360px as the highlight moved.
-   The selected row always carries this row now. Padding-left: the row's 8 +
-   dot 7 + gap 8, so the chips start under the name. */
-.tl-sugg__chips {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 4px;
-  height: 30px;
-  padding: 0 8px 6px 23px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.tl-sugg__chips::-webkit-scrollbar { display: none; }
-
-.tl-sugg__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  height: 22px;
-  padding: 0 8px;
-  border: var(--tl-border) solid var(--tl-rule-soft);
-  border-radius: var(--tl-radius-control);
-  background: var(--tl-surface-2);
-  font: inherit;
-  font-size: 12px;
-  line-height: 1;
-  color: var(--tl-ink-2);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.tl-sugg__chip svg { flex: none; }
-/* The default — where Enter lands with nothing focused — wears the tick and
-   the ink; the others are quieter until reached. */
-.tl-sugg__chip[data-default="true"] { color: var(--tl-ink); background: var(--tl-surface); border-color: var(--tl-rule); }
 /* the default chip says what Enter does, instead of an unexplained ✓ */
 .tl-sugg__enter { margin-left: 2px; font-size: 12px; color: var(--tl-ink-3); }
-.tl-sugg__chip:hover,
-.tl-sugg__chip[data-sel="true"] {
-  color: var(--tl-ink);
-  background: var(--tl-surface-3);
-  border-color: var(--tl-rule-strong);
-}
-
-.tl-sugg__chip-n {
-  color: var(--tl-ink-3);
-  font-variant-numeric: tabular-nums;
-}
 /* THE SELECTION STATE IS A GROUND, NOT A LINE. The field two pixels above is
    already wearing the one accent ring this gesture is allowed; a second accent
    on the highlighted row would be the double line again, one element down. */
@@ -1433,9 +1366,6 @@ body.tl-dragging { cursor: grabbing; }
 /* 36px rows and chips under a finger (audit N8); the look is unchanged */
 @media (pointer: coarse) {
   .tl-sugg__row { min-height: 36px; }
-  .tl-sugg__chip { position: relative; }
-  .tl-sugg__chip::after { content: ""; position: absolute; inset: -7px -2px; }
-  .tl-sugg__chips { height: 40px; }
 }
 
 /* ── §Notice ─ WHAT THE BOARD HAD TO GIVE UP ──────────────────────────────────
@@ -1555,16 +1485,8 @@ body.tl-dragging { cursor: grabbing; }
 }
 @keyframes tl-notice-in-top { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 
-/* ── Command palette — RETIRED ────────────────────────────────────────────────
-   The modal palette was the second search. "Keep only one search - one at the
-   top": its job (go to a view) is now a group of rows in .tl-sugg, under the
-   one field in the rail, and ⌘K focuses that field instead of opening this.
-   Markup and styles both removed rather than left dark — a stylesheet that
-   describes an element nobody renders is a map of a building that is gone. */
-
 /* ── Small shared bits ───────────────────────────────────────────────────── */
 .tl-panel__bd .tl-label { display: block; }
-.tl-stack { display: flex; flex-direction: column; gap: var(--tl-space-4); }
 /* ── Responsive ───────────────────────────────────────────────────────────── */
 
 /* Short viewports: spend less inside the panel.
@@ -1608,7 +1530,7 @@ body.tl-dragging { cursor: grabbing; }
   }
   .tl-panel__bd .tl-field-group { gap: var(--tl-space-2); }
   .tl-panel__bd .tl-cluster { gap: var(--tl-space-2); }
-  .tl-panel__bd :is(.chip, .tl-chip) { height: var(--tl-chip-h); }
+  .tl-panel__bd .chip { height: var(--tl-chip-h); }
   .tl-panel__bd :is(.btn, .tl-btn) { height: 28px; }
   .tl-panel__bd .tl-label { line-height: 1.2; }
   .tl-panel__bd .tl-disc__bd { gap: var(--tl-space-3); padding-top: var(--tl-space-3); }
@@ -1700,7 +1622,6 @@ body.tl-dragging { cursor: grabbing; }
      straight from Lab's panel() helper, so the survivor is now named by what it
      IS and cannot drift with the geometry again. */
   .tl-panel:not([data-panel="views"]) { display: none; }
-  .tl-cmdk { grid-template-rows: 6vh auto 1fr; }
 }
 
 /* ── The cube: the one WebGL view ─────────────────────────────────────────────
@@ -2079,7 +2000,7 @@ body.tl-dragging { cursor: grabbing; }
   :root { --tl-panel-w: 216px; }
   .tl-col > .tl-panel { --tl-group-pad: 10px; }
   .tl-col > .tl-panel .caption { line-height: var(--tl-lh-prose); }
-  .tl-col > .tl-panel :is(.chip, .tl-chip) .dot { width: 6px; height: 6px; }
+  .tl-col > .tl-panel .chip .dot { width: 6px; height: 6px; }
 }
 @media (min-width: 760px) and (max-width: 1023px) {
   :root { --tl-panel-w: 192px; }

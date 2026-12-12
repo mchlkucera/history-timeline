@@ -68,8 +68,6 @@
 }
 
 * { box-sizing: border-box; }
-
-.serif { font-family: var(--tl-font-ui); font-weight: var(--tl-w-semi); }
 .mono  { font-variant-numeric: tabular-nums; font-variant-numeric: tabular-nums; }
 
 
@@ -110,7 +108,6 @@
 }
 .btn.hero:hover  { background: var(--tl-ink); color: var(--tl-ink-invert); box-shadow: inset 0 0 0 999px rgba(128,128,128,.16); }
 .btn.hero:active { box-shadow: inset 0 0 0 999px rgba(128,128,128,.26); }
-.btn--wide { width: 100%; }
 
 
 /* ── Chips — machined rectangles, 3px. Never pills. ──────────────────────────
@@ -223,17 +220,6 @@ input[type=range]::-moz-range-thumb {
   box-shadow: 0 0 0 1px var(--tl-surface);
 }
 
-.searchwrap { position: relative; }
-.searchwrap .cnt {
-  position: absolute; right: var(--tl-space-4); top: 50%;
-  transform: translateY(-50%);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--tl-text-2xs);
-  color: var(--tl-ink-3);
-  pointer-events: none;
-  font-variant-numeric: tabular-nums;
-}
-
 
 /* ── Text bits the renderers emit ────────────────────────────────────────── */
 .note {
@@ -247,15 +233,6 @@ input[type=range]::-moz-range-thumb {
   line-height: var(--tl-lh-ui);
 }
 .caption b { color: var(--tl-ink); font-weight: var(--tl-w-semi); }
-.yearbig {
-  font-variant-numeric: tabular-nums;
-  font-size: var(--tl-text-2xl);
-  font-weight: var(--tl-w-medium);
-  line-height: var(--tl-lh-flat);
-  letter-spacing: var(--tl-track-num);
-  font-variant-numeric: tabular-nums;
-  color: var(--tl-ink);
-}
 .grow { flex: 1 1 auto; min-width: 0; }
 .two  { display: grid; grid-template-columns: 1fr; gap: 0; }
 

@@ -1,7 +1,5 @@
-/* PORTED COPY — source of truth is /design/selcard/selcard.css; edit there, then re-port.
-   EXCEPT: the compact / draggable / pictured card (feat/card, Dec 2026) landed
-   HERE first — §01, §02, §02b, §04, §06 and §07 are ahead of the design copy,
-   which needs re-porting the other way before the next edit there. */
+/* This file is the source of truth for the selection card; /design/selcard/selcard.css
+   is an older copy. Edit here. */
 /* =============================================================================
    Timeline — selcard.css
    THE SELECTION CARD, rebuilt. Design system "Survey".
@@ -83,10 +81,6 @@
   animation: tl-selcard-in var(--tl-dur-fast) var(--tl-ease) both;
 }
 .tl-selcard[hidden] { display: none; }
-
-/* For any host that lays the card out itself — the review page, a docked
-   inspector, a story. Positioning only; every other rule is unchanged. */
-.tl-selcard--flow { position: relative; inset: auto; animation: none; }
 
 /* It slides out of the thing it names. The app sets data-side to the edge of
    the anchor it was placed against. */
@@ -177,38 +171,12 @@
   cursor: grab;
   touch-action: none;
 }
-.tl-selcard__chip {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--tl-space-3);
-  height: 22px;
-  padding: 0 var(--tl-space-4) 0 7px;
-  border-radius: var(--tl-radius-full);
-  background: color-mix(in srgb, var(--tl-dot, var(--tl-ink-3)) 12%, transparent);
-  font-size: var(--tl-text-xs);
-  font-weight: var(--tl-w-medium);
-  color: var(--tl-ink);
-  white-space: nowrap;
-}
 .tl-selcard__dot {
   flex: none;
   width: 7px; height: 7px;
   border-radius: var(--tl-radius-full);
   background: var(--tl-dot, currentColor);
 }
-/* THE ELLIPSIS ON THE TEXT, NOT THE ROW — a flex row clips its items without
-   one (Cubism's old kicker read "…Western art movemen"), so the path span
-   carries its own, with min-width:0 to let it shrink at all. */
-.tl-selcard__path {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--tl-text-xs);
-  color: var(--tl-ink-3);
-}
-
 /* CLOSE — a 28px round ghost. Quiet ink at rest, a neutral wash on hover. It
    deselects (selcard.ts act('close')), so the dock leaves with it. */
 .tl-selcard__x {
@@ -347,28 +315,6 @@
 }
 
 
-/* ── 05b  Folded caps ─────────────────────────────────────────────────────────
-   A founding or dissolution event that fold.ts has swallowed into this spread.
-   It is one fact drawn once, so it belongs to the subject rather than to its
-   connections — a hairline-ruled aside, mono for the year because the year is
-   a measurement, sans for the role word because it is language.
-*/
-.tl-selcard__folds { display: flex; flex-direction: column; gap: var(--tl-space-2); }
-.tl-selcard__fold {
-  padding-left: var(--tl-space-4);
-  border-left: 2px solid var(--tl-rule-strong);
-  font-size: var(--tl-text-xs);
-  line-height: var(--tl-lh-tight);
-  color: var(--tl-ink-2);
-}
-.tl-selcard__fold b { font-weight: var(--tl-w-semi); color: var(--tl-ink); }
-.tl-selcard__fold time {
-  font-variant-numeric: tabular-nums;
-  font-variant-numeric: tabular-nums;
-  color: var(--tl-ink-3);
-}
-
-
 /* ── 06  The destinations ─────────────────────────────────────────────────────
 
    NOT three commands. ONE command — look at this — through the app's own three
@@ -403,98 +349,6 @@
   row-gap: var(--tl-space-3);
 }
 .tl-selcard__go > .tl-selcard__lanes { grid-column: 1 / -1; }
-/* One destination: a compact cell at the start of the row, not a lone bar
-   stretched across the card (V11a). */
-.tl-selcard__dests[data-n="1"] { width: auto; justify-self: start; }
-.tl-selcard__dests[data-n="1"] .tl-selcard__dest { padding: 0 var(--tl-space-5); }
-
-.tl-selcard__lead {
-  font-size: var(--tl-text-xs);
-  color: var(--tl-ink-3);
-  white-space: nowrap;
-}
-
-.tl-selcard__dests {
-  display: flex;
-  gap: var(--tl-space-1);
-  width: 100%;
-  padding: 3px;
-  background: var(--tl-surface-2);
-  border: var(--tl-border) solid var(--tl-rule-soft);
-  border-radius: var(--tl-radius-lg);
-}
-
-.tl-selcard__dest {
-  position: relative;
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 26px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--tl-space-3);
-  padding: 0 var(--tl-space-3);
-  border: var(--tl-border) solid transparent;
-  border-radius: var(--tl-radius-md);
-  background: transparent;
-  color: var(--tl-ink-2);
-  font-size: var(--tl-text-xs);
-  font-weight: var(--tl-w-medium);
-  /* Same rule as the kicker: these cells shrink (flex: 1 1 auto) and the card
-     clips its own overflow, so a narrow card with five destinations must cut
-     CONNECTIONS with an ellipsis rather than at whatever pixel the edge falls
-     on. Nothing is ever cut at the default width; this is the honest edge. */
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition: background var(--tl-dur-fast) var(--tl-ease),
-              border-color var(--tl-dur-fast) var(--tl-ease),
-              color var(--tl-dur-fast) var(--tl-ease);
-}
-.tl-selcard__dest:hover { background: var(--tl-surface); border-color: var(--tl-rule); color: var(--tl-ink); z-index: 1; }
-.tl-selcard__dest:active { background: var(--tl-press); }
-
-/* YOU ARE HERE — the inverted cell, and the strip's only state. The cell stays
-   live: clicking it re-frames the view you are already on. */
-/* CALMER (feat/select): the raised cell of a modern segmented control — the
-   card's own ground, a hairline and a contact shadow, ink at semibold — rather
-   than a solid ink block. Still the strip's ONE state, still no hue. */
-.tl-selcard__dest[aria-current="true"] {
-  background: var(--tl-surface);
-  border-color: var(--tl-rule);
-  color: var(--tl-ink);
-  font-weight: var(--tl-w-semi);
-  box-shadow: 0 1px 2px var(--tl-press);
-  z-index: 1;
-}
-/* Neutral overlay: darkens a light block, lightens a dark one. Theme-agnostic,
-   and it cannot introduce a second hue. */
-.tl-selcard__dest[aria-current="true"]:hover  { background: var(--tl-surface); border-color: var(--tl-rule-strong); color: var(--tl-ink); }
-.tl-selcard__dest[aria-current="true"]:active { background: var(--tl-surface-3); }
-
-/* NOT NOW, as opposed to NEVER. A destination that is real for this KIND of
-   thing but empty at the current year greys and stays put, with the reason on
-   the button; a destination that can never apply to this kind of thing is not
-   rendered at all. It keeps aria-disabled rather than [disabled] so it stays
-   focusable and the reason is reachable by keyboard and by pointer. */
-.tl-selcard__dest[aria-disabled="true"] {
-  background-color: var(--tl-surface-2);
-  /* Hachure, not a shade. A greyed cell inside a translucent card is a two-step
-     difference on the neutral ramp and reads as "slightly quieter", not as
-     "shut"; the chart idiom for ground with no data is a hairline hatch, it is
-     hue-free, and it survives a dimmed screen. */
-  background-image: repeating-linear-gradient(45deg,
-    var(--tl-rule) 0 1px, transparent 1px 5px);
-  border-color: var(--tl-rule);
-  color: var(--tl-ink-3);
-  cursor: not-allowed;
-}
-.tl-selcard__dest[aria-disabled="true"]:hover {
-  background-color: var(--tl-surface-2);
-  border-color: var(--tl-rule);
-  color: var(--tl-ink-3);
-}
-
 
 /* ── 06b  The lanes — Timeline's disclosure ───────────────────────────────────
 
@@ -673,21 +527,9 @@
   font-size: var(--tl-text-2xs);
   color: var(--tl-ink-3);
 }
-.tl-selcard__bar {
-  flex: none;
-  width: 44px; height: 3px;
-  background: var(--tl-rule);
-  border-radius: 1px;
-  overflow: hidden;
-}
-.tl-selcard__bar i { display: block; height: 100%; width: var(--sc-w, 0%); background: var(--tl-ink-2); }
 
 /* Nothing curated. One line, and the word "yet" — the corpus is growing, and a
    thing with no links is not thereby unimportant. */
-.tl-selcard__none {
-  font-size: var(--tl-text-xs);
-  color: var(--tl-ink-3);
-}
 .tl-selcard__rels[data-empty="true"] { flex: none; }
 .tl-selcard__rels[data-empty="true"] .tl-selcard__relshd { align-items: baseline; }
 
@@ -709,7 +551,6 @@
 /* Inside the joined group the ring must not be clipped by the neighbour, and
    inside the scrolling connections list it must not be clipped by the scroll
    container — both take the ring INSIDE the control instead of around it. */
-.tl-selcard .tl-selcard__dest:focus-visible { outline-offset: -2px; z-index: 2; }
 .tl-selcard .tl-selcard__rel:focus-visible  { outline-offset: -2px; }
 .tl-selcard .tl-selcard__lane:focus-visible { outline-offset: -2px; }
 .tl-selcard :focus:not(:focus-visible) { outline: none; }
@@ -721,16 +562,6 @@
    as a bar down the card's right edge (11. 12. 2026). Thin, and the
    platform's own — on macOS it overlays and shows only while scrolling. */
 .tl-selcard * { scrollbar-width: thin; }
-
-.tl-selcard__sr {
-  position: absolute;
-  width: 1px; height: 1px;
-  margin: -1px; padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-}
 
 /* (The grip is drawn on every width now — see §02. On the sheet it is the
    sheet's handle picture; on desktop it is the drag handle.) */
@@ -762,7 +593,6 @@
     z-index: var(--tl-z-sheet);
   }
   .tl-selcard__grip { margin: 0 auto calc(var(--tl-space-2) * -1); cursor: auto; touch-action: auto; }
-  .tl-selcard__dest { height: var(--tl-tap); }
   /* The sheet has no position to drag — the handle is just a header there. */
   .tl-selcard__id,
   .tl-selcard__meta { cursor: auto; touch-action: auto; }
@@ -803,7 +633,6 @@
 }
 @media (max-width: 759px) {
   .tl-selcard { gap: 10px; }
-  .tl-selcard__dests { height: 36px; }
 }
 .tl-selcard__head { gap: 8px; }
 .tl-selcard__media { border-radius: var(--tl-radius-control); }
@@ -812,51 +641,12 @@
 .tl-selcard__x { border-radius: var(--tl-radius-control); color: var(--tl-ink-3); }
 .tl-selcard__present { font-size: var(--tl-text-meta); }
 .tl-selcard__note { font-size: var(--tl-text-body); line-height: var(--tl-lh-prose); }
-.tl-selcard__fold { font-size: var(--tl-text-meta); }
 
 /* the chip — the system's one chip, quoting the domain hue in its dot */
 .tl-selcard__meta { gap: 8px; }
-.tl-selcard__chip {
-  height: 24px;
-  padding: 0 8px;
-  gap: 6px;
-  border: var(--tl-hairline);
-  border-radius: var(--tl-radius-control);
-  background: transparent;
-  font-size: var(--tl-text-meta);
-  font-weight: var(--tl-w-medium);
-  color: var(--tl-ink-2);
-}
-.tl-selcard__path { font-size: var(--tl-text-meta); color: var(--tl-ink-3); }
 
 /* "Show this in" — the segmented control */
 .tl-selcard__go { gap: 8px; }
-.tl-selcard__lead { font-size: var(--tl-text-meta); font-weight: var(--tl-w-regular); color: var(--tl-ink-3); }
-.tl-selcard__dests {
-  height: var(--tl-ctl);
-  gap: 2px;
-  padding: 2px;
-  border: var(--tl-hairline);
-  border-radius: var(--tl-radius-control);
-  background: var(--tl-surface-2);
-}
-.tl-selcard__dest {
-  height: auto;
-  border: 0;
-  border-radius: var(--tl-radius-control);
-  font-size: var(--tl-text-meta);
-  font-weight: var(--tl-w-medium);
-  color: var(--tl-ink-2);
-}
-.tl-selcard__dest:hover { background: var(--tl-hover); border-color: transparent; color: var(--tl-ink); }
-.tl-selcard__dest[aria-current="true"],
-.tl-selcard__dest[aria-current="true"]:hover {
-  background: var(--tl-surface);
-  border-color: transparent;
-  color: var(--tl-ink);
-  font-weight: var(--tl-w-semi);
-  box-shadow: 0 0 0 var(--tl-border) var(--tl-rule), 0 1px 2px rgba(18, 24, 26, .06);
-}
 
 /* the lane list — rows in the field's well, the current one on the pressed fill */
 .tl-selcard__lanes {
@@ -919,19 +709,6 @@
   opacity: 1;
 }
 .tl-selcard__cat { color: var(--tl-ink-2); }
-.tl-selcard__lanelink {
-  appearance: none;
-  padding: 0; margin: 0;
-  border: 0; background: none;
-  font: inherit; color: inherit;
-  text-align: left;
-  cursor: pointer;
-  text-decoration: underline;
-  text-decoration-color: transparent;
-  text-underline-offset: 2px;
-  transition: color var(--tl-dur-fast) var(--tl-ease), text-decoration-color var(--tl-dur-fast) var(--tl-ease);
-}
-.tl-selcard__lanelink:hover { color: var(--tl-ink); text-decoration-color: var(--tl-rule-strong); }
 
 .tl-selcard__notebox { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .tl-selcard__note { margin: 0; font-size: var(--tl-text-body); line-height: var(--tl-lh-prose); color: var(--tl-ink-2); }
@@ -1147,8 +924,8 @@
 
 /* 36px touch targets, look unchanged (audit, chrome builder) */
 @media (pointer: coarse) {
-  .tl-selcard__lanelink, .tl-selcard__open, .tl-selcard__rel { position: relative; }
-  .tl-selcard__lanelink::after, .tl-selcard__x::after, .tl-selcard__open::after, .tl-selcard__rel::after {
+  .tl-selcard__open, .tl-selcard__rel { position: relative; }
+  .tl-selcard__x::after, .tl-selcard__open::after, .tl-selcard__rel::after {
     content: ""; position: absolute; left: 50%; top: 50%;
     width: max(100%, 36px); height: max(100%, 36px); transform: translate(-50%, -50%);
   }
@@ -1248,7 +1025,7 @@
 }
 .tl-selcard__ctx .tl-selcard__dot { margin: 5px 0 0; margin-top: calc((1lh - 6px) / 2); }
 .tl-selcard__step { white-space: nowrap; }
-.tl-selcard__lanelink, .tl-selcard__where { min-width: 0; }
+.tl-selcard__where { min-width: 0; }
 
 /* THE BUTTON ROW — three cells, one geometry: the same hairline on all three.
    The view you are on is pressed (the fill and inset Expand uses when open);
