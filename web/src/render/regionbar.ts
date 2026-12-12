@@ -61,10 +61,10 @@ const WORLD: Record<string, string> = {
 };
 /** The world with one region lit, as an svg's inner markup. */
 export function regionPic(k: string, lit?: string | null): string {
-  let s = '';
+  let s = '<rect class="tl-pic__bg" width="28" height="16"/>';
   for (const r of Object.keys(WORLD)) {
     s += r === k
-      ? `<path d="${WORLD[r]}" class="tl-pic__lit"${lit ? ` style="fill:${lit}"` : ''}/>`
+      ? `<path d="${WORLD[r]}" class="tl-pic__lit"${lit ? ` style="fill:${lit};stroke:${lit}"` : ''}/>`
       : `<path d="${WORLD[r]}" class="tl-pic__land"/>`;
   }
   return s;

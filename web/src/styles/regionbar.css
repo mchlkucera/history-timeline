@@ -132,8 +132,9 @@
 .tl-fchip__pic svg { display: block; width: 100%; height: 100%; }
 
 /* the pictures' own inks: theme-aware, from tokens.css */
-.tl-pic__land { fill: var(--tl-rule-strong); }
-.tl-pic__lit { fill: var(--tl-cat-power); }
+.tl-pic__land, .tl-pic__lit { stroke-width: .9; stroke-linejoin: round; }
+.tl-pic__land { fill: var(--tl-rule-strong); stroke: var(--tl-rule-strong); }
+.tl-pic__lit { fill: var(--tl-cat-power); stroke: var(--tl-cat-power); }
 .tl-pic__bg { fill: var(--tl-sea); }
 .tl-pic__ground { fill: var(--tl-land); }
 .tl-pic__line { fill: none; stroke: var(--tl-ink-2); stroke-width: .8; stroke-linecap: round; stroke-linejoin: round; }
@@ -303,3 +304,17 @@
 
 /* the Timeline's row is the stage's, not its scrolling view's */
 .tl-under--stage[hidden] { display: none; }
+/* The Timeline's sheet starts under the row, so its lanes and the panel's names are
+   never behind the button: the row is a band of its own above the scroller. */
+.tl-stage:has(#zoomUnder:not([hidden])) > .tl-view[data-view="zoom"] {
+  top: calc(var(--tl-under-h, 32px) + 2 * var(--tl-space-4, 8px));
+}
+.tl-under--stage { --tl-under-h: 32px; }
+@media (pointer: coarse) { .tl-under--stage { --tl-under-h: 36px; } }
+@media (max-width: 759px) {
+  .tl-stage:has(#zoomUnder:not([hidden])) > .tl-view[data-view="zoom"] { top: calc(var(--tl-under-h, 32px) + 12px); }
+}
+/* …and the panel's header strip ("Lanes") moves down with the sheet it heads */
+@media (min-width: 760px) {
+  .tl-stage:has(#zoomUnder:not([hidden])) > .tl-layers__bar { top: calc(var(--tl-under-h, 32px) + 2 * var(--tl-space-4, 8px)); }
+}
