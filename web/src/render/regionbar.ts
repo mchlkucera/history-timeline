@@ -34,6 +34,8 @@ export interface BarChip {
   dot?: string | null;
   pressed: () => boolean;
   toggle: (e?: MouseEvent) => void;
+  /** a small heading drawn above the first chip of each group in the menu */
+  group?: string;
 }
 
 export interface DropSummary {
@@ -353,7 +355,16 @@ function mountDrop(set: HTMLElement, o: DropOpts, rec: SetRec): Drop {
   menu.addEventListener('pointerdown', e => e.stopPropagation());
   menu.addEventListener('wheel', e => e.stopPropagation(), { passive: true });
   const rows = new Map<BarChip, HTMLButtonElement>();
+  let lastGroup: string | undefined;
   for (const c of o.chips) {
+    if (c.group && c.group !== lastGroup) {
+      const h = document.createElement('div');
+      h.className = 'tl-tfmenu__group';
+      h.setAttribute('role', 'presentation');
+      h.textContent = c.group;
+      menu.append(h);
+    }
+    lastGroup = c.group;
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'tl-menu__item';

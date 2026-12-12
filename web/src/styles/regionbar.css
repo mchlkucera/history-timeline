@@ -295,3 +295,11 @@
 .tl-tfsheet .tl-fchip--icon .tl-fchip__pic { display: grid; place-items: center; color: var(--tl-ink-2); }
 .tl-tfsheet .tl-fchip--icon .tl-fchip__pic svg { width: 22px; height: 22px; }
 .tl-tfsheet .tl-tf__verb { justify-self: start; align-self: center; }
+
+/* the Layers menu's group headings: On the land / What spread */
+.tl-tfmenu__group {
+  padding: 8px 10px 4px;
+  font: var(--tl-w-semi) var(--tl-text-2xs)/1.2 var(--tl-font-ui);
+  color: var(--tl-ink-3);
+}
+.tl-tfmenu__group:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--tl-rule-soft); padding-top: 10px; }

@@ -145,14 +145,16 @@ const PIC: Record<LayerId, string> = {
 };
 interface Dim { cw: number; ch: number; s0: number }
 
-const LAYERS: { id: LayerId; label: string; title: string; sw: string }[] = [
-  { id: 'borders', label: 'States', sw: 'var(--tl-cat-power)', title: 'States — empires, kingdoms and the lands of peoples, from the atlas' },
-  { id: 'pop', label: 'Habitation', sw: 'var(--tl-cat-society)', title: 'Habitation — where people lived, as a modelled density wash' },
-  { id: 'horizon', label: 'News reach', sw: 'var(--tl-cat-reach)', title: 'News reach — how far news from a city had travelled by this date' },
-  { id: 'people', label: 'People', sw: 'var(--tl-ink-2)', title: 'People — who was alive in this year, where they lived and worked' },
-  { id: 'ideas', label: 'Ideas', sw: 'var(--tl-cat-belief)', title: 'Ideas — movements in belief, thought and the arts under way in this year' },
-  { id: 'tech', label: 'Tech & trade', sw: 'var(--tl-cat-sci)', title: 'Tech & trade — how far key technologies and trade had spread by this year' },
-  { id: 'flows', label: 'Flows', sw: 'var(--tl-cat-power)', title: 'Flows — trade, migration, forced migration, disease and beliefs on the move in this year' },
+// TWO GROUPS IN THE MENU (owner, 12. 12. 2026: "flows could be under ideas/technology"):
+// who held and lived on the land, then what spread across it.
+const LAYERS: { id: LayerId; label: string; title: string; sw: string; group: string }[] = [
+  { id: 'borders', label: 'States', sw: 'var(--tl-cat-power)', title: 'States — empires, kingdoms and the lands of peoples, from the atlas', group: 'On the land' },
+  { id: 'pop', label: 'Habitation', sw: 'var(--tl-cat-society)', title: 'Habitation — where people lived, as a modelled density wash', group: 'On the land' },
+  { id: 'people', label: 'People', sw: 'var(--tl-ink-2)', title: 'People — who was alive in this year, where they lived and worked', group: 'On the land' },
+  { id: 'ideas', label: 'Ideas', sw: 'var(--tl-cat-belief)', title: 'Ideas — movements in belief, thought and the arts under way in this year', group: 'What spread' },
+  { id: 'tech', label: 'Tech & trade', sw: 'var(--tl-cat-sci)', title: 'Tech & trade — how far key technologies and trade had spread by this year', group: 'What spread' },
+  { id: 'flows', label: 'Flows', sw: 'var(--tl-cat-power)', title: 'Flows — trade, migration, forced migration, disease and beliefs on the move in this year', group: 'What spread' },
+  { id: 'horizon', label: 'News reach', sw: 'var(--tl-cat-reach)', title: 'News reach — how far news from a city had travelled by this date', group: 'What spread' },
 ];
 const KEY = 'tl-map-layers';
 const DEFAULT: Record<LayerId, boolean> = { borders: true, pop: false, horizon: false, people: false, ideas: false, tech: false, flows: false };
@@ -872,7 +874,7 @@ export const MapLayers = {
       this._bar = mountRegionBar(bar, {
         views: ['map'], regions: MAP_REGIONS, label: 'What the map shows', title: 'Map',
         extra: LAYERS.map(L => ({
-          key: L.id, label: L.label, title: L.title, pic: PIC[L.id],
+          key: L.id, label: L.label, title: L.title, pic: PIC[L.id], group: L.group,
           pressed: () => this.on[L.id], toggle: () => this.set(L.id, !this.on[L.id]),
         })),
       });
