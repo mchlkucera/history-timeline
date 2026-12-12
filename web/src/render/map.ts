@@ -430,6 +430,9 @@ function paintPlain(ctx: CanvasRenderingContext2D, layers: { p: Path2D; alpha: n
 
 /** The first atlas map, and how far before it the states fade in. */
 const HIST0 = YEARS[0];
+/** Where the last reconstructed continents have dissolved into the sketch. */
+const ANCIENT_GONE = 1500;
+const sstep = (a: number, b: number, x: number) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
 const PRE_BAND = 500;
 
 export const WorldMap = {
@@ -634,7 +637,8 @@ export const WorldMap = {
    *  the motion is in hand: no cross-fade between them, it would ghost. */
   glides(a: number, b: number): boolean {
     const x = MAP_STEPS[a]?.ma, z = MAP_STEPS[b]?.ma;
-    return motionReady() && x != null && z != null && !isEarly(x) && !isEarly(z);
+    // the drawn early Earth blends by the exact age too (paintAncient)
+    return x != null && z != null && (motionReady() || (isEarly(x) && isEarly(z)));
   },
   /**
    * NOTHING WITH BORDERS EXISTS BEFORE HISTORY. A polity or territory still
@@ -947,7 +951,7 @@ export const WorldMap = {
     const ma = this.ma()!;
     if (this.nearest(TimeStore.year) !== this.ix) return ma;
     const t = (YREF - this.exactYear()) / 1e6;
-    return Number.isFinite(t) ? clamp(t, 0, Math.max(ma, motionMax())) : ma;
+    return Number.isFinite(t) ? clamp(t, 0, 4600) : ma;
   },
   /**
    * BEFORE HISTORY: land and sea, nothing else. No polities, no names, no
@@ -965,18 +969,19 @@ export const WorldMap = {
     // one nearest it (a rail drag to 680 Ma is Snowball Earth on the 700 Ma map).
     const here = this.nearest(TimeStore.year) === this.ix;
     const at = here ? (YREF - TimeStore.year) / 1e6 : ma;
-    if (isEarly(ma)) { this.renderEarly(ctx, s0, T, lightGround, ma, at, here); return; }
+    const t = this.deepAge();
+    // past the band where the last continents dissolve, only the sketch is left
+    if (isEarly(ma) && (t >= ANCIENT_GONE || !motionReady())) { this.renderEarly(ctx, s0, T, lightGround, ma, at, here, t); return; }
     const scale = this.k * s0;
     // THE PLATES MOVE (paleomotion.ts): every age is computed, so a step is a
     // glide. The per-age snapshots are the fallback if motion.json fails.
-    const t = this.deepAge();
     let solid: Path2D | null = null, fade: { p: Path2D; alpha: number }[] = [];
     const moving = motionReady();
     if (moving) {
       const rot = centreAt(t);
       let m = this._mot;
       if (!m || Math.abs(m.t - t) > 1e-4 || Math.abs(m.rot - rot) > 1e-4) {
-        const fr = motionAt(t)!;
+        const fr = motionAt(Math.min(t, 1000))!;
         m = this._mot = { t, rot, solid: paleoPath(fr.solid, rot, 1), fade: fr.fade.map(f => ({ p: paleoPath(f.rings, rot, 1), alpha: f.alpha })) };
       }
       solid = m.solid; fade = m.fade;
@@ -989,14 +994,25 @@ export const WorldMap = {
       if (have) this._lastDeep = have;
     }
     const drawn = moving || _paleoPath.has(ma);
-    if (solid) {
-      const ice = stateAt(t, []).ice;                // Snowball Earth, 720–635 Ma
+    // OLDER THAN THE RECONSTRUCTION (1000 Ma): the sketch of the early Earth
+    // comes up underneath while the last continents soften, blur and fade into
+    // it — nobody knows their shapes that far back
+    const gone = t > 1000 ? sstep(1000, ANCIENT_GONE, t) : 0;
+    if (t > 1000) {
+      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, this.MW, this.MH); ctx.clip();
+      this.paintAncient(ctx, t, T, lightGround, scale);
+      ctx.restore();
+    }
+    if (solid && gone < 1) {
+      const ice = stateAt(Math.min(t, 1000), []).ice; // Snowball Earth, 720–635 Ma
       ctx.save();
       ctx.beginPath(); ctx.rect(0, 0, this.MW, this.MH); ctx.clip();
       if (ice) iceWash(ctx, this.MW, this.MH, lightGround, ice);
+      if (gone > 0) { ctx.globalAlpha = 1 - gone; ctx.filter = `blur(${(gone * 6).toFixed(1)}px)`; }
       paintPlain(ctx, [{ p: solid, alpha: 1 }, ...fade], scale, T, lightGround, ice);
+      ctx.filter = 'none'; ctx.globalAlpha = 1;
       ctx.restore();
-      if (drawn) this.deepLabels(ctx, ma, s0, T, false, moving ? t : ma);
+      if (drawn && gone < 0.5) this.deepLabels(ctx, ma, s0, T, false, moving ? Math.min(t, 1000) : ma);
     }
     ctx.restore(); ctx.textAlign = 'left';
     geoClock(ctx, T, this.cv.clientWidth, at, ageWords(at));
@@ -1006,27 +1022,21 @@ export const WorldMap = {
     // ago — 250 million years ago" says nothing
     const near = !here ? `Nearest snapshot to <b>${fmtMapYear(TimeStore.year)}</b> — ` : '';
     const tail = drawn ? '' : (motionFailed() && _paleoFail.has(ma)) ? ' <b>This reconstruction could not be loaded.</b>' : ' Drawing the continents…';
-    $('#capsule')!.innerHTML = `${near}${momentLine(at)}<b>${fmtMapYear(y)}.</b> ${PALEO_NOTE[ma] || ''}${tail}`;
+    const note = t > 1000
+      ? 'No plate reconstruction reaches past a billion years ago: the continents fade into a sketch, because their shapes are unknown.'
+      : PALEO_NOTE[ma] || '';
+    $('#capsule')!.innerHTML = `${near}${momentLine(at)}<b>${t > 1000 ? ageWords(t) : fmtMapYear(y)}.</b> ${note}${tail}`;
   },
   /**
    * BEFORE THE OLDEST RECONSTRUCTION: a drawn state (earlyearth.ts) laid over
    * the same pole-to-pole frame, so the scroll from molten Earth to Rodinia
    * never changes the map's shape. Called with the world transform up.
    */
-  renderEarly(ctx: CanvasRenderingContext2D, s0: number, T: any, lightGround: boolean, ma: number, at: number, here: boolean) {
+  renderEarly(ctx: CanvasRenderingContext2D, s0: number, T: any, lightGround: boolean, ma: number, at: number, here: boolean, t = ma) {
     const scale = this.k * s0, molten = ma >= 4500;
     ctx.save();
     ctx.beginPath(); ctx.rect(0, 0, this.MW, this.MH); ctx.clip();
-    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(earlyTexture(ma, lightGround, T.sea, plainLand(T, lightGround)), 0, 0, this.MW, this.MH);
-    if (!molten) {                                   // an ocean world is still a map: keep its graticule
-      ctx.lineWidth = 0.6 / scale; ctx.strokeStyle = T.line; ctx.globalAlpha = .3;
-      ctx.beginPath();
-      for (let lon = -180; lon <= 180; lon += 30) { ctx.moveTo(this.px(lon), 0); ctx.lineTo(this.px(lon), this.MH); }
-      for (let lat = -60; lat <= 85; lat += 30) { ctx.moveTo(0, this.py(lat)); ctx.lineTo(this.MW, this.py(lat)); }
-      ctx.stroke(); ctx.globalAlpha = 1;
-    }
-    if (ma < 4520 && molten) paintImpact(ctx, this.px(THEIA_AT[0]), this.py(THEIA_AT[1]), 150, scale);
+    this.paintAncient(ctx, t, T, lightGround, scale);
     ctx.restore();
     this.deepLabels(ctx, ma, s0, T, molten);
     ctx.restore(); ctx.textAlign = 'left';
@@ -1035,6 +1045,51 @@ export const WorldMap = {
     const pre = at > 4570 ? '<b>Before the Earth.</b> The map begins when it forms.<br>'
       : !here ? `Nearest snapshot to <b>${fmtMapYear(TimeStore.year)}</b> — ` : '';
     $('#capsule')!.innerHTML = `${pre}${momentLine(Math.min(at, 4540))}<b>${ageWords(ma)}.</b> ${EARLY_NOTE[ma] || ''}`;
+  },
+  /**
+   * THE EARLY EARTH AS ONE STORY (Michal, 12. 12. 2026: "the split between the
+   * magma appearing out of nowhere is weird - it shoul dbe a smooth
+   * transition"). The drawn ages (earlyearth.ts) are keyframes; any age between
+   * two of them is the older one laid over the younger at the fraction of the
+   * way between them, so land breaks up, the oceans go and the magma glow grows
+   * in across the whole gap — never at one year. Below the youngest sketch
+   * (1800 Ma) it comes up from bare sea between 1000 and 1400 Ma, under the
+   * fading continents. The graticule fades out as the surface melts, and the
+   * Theia strike flares and dies around 4510 Ma. World transform up.
+   */
+  paintAncient(ctx: CanvasRenderingContext2D, t: number, T: any, light: boolean, scale: number) {
+    const K = [...EARLY_MA].sort((a, b) => a - b);     // 1800 … 4540
+    const land = plainLand(T, light);
+    const tex = (ma: number) => earlyTexture(ma, light, T.sea, land);
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    const a0 = ctx.globalAlpha;
+    if (t <= K[0]) {
+      ctx.globalAlpha = a0 * sstep(1000, 1400, t);
+      if (ctx.globalAlpha > 0) ctx.drawImage(tex(K[0]), 0, 0, this.MW, this.MH);
+    } else if (t >= K[K.length - 1]) {
+      ctx.drawImage(tex(K[K.length - 1]), 0, 0, this.MW, this.MH);
+    } else {
+      let i = 0; while (K[i + 1] < t) i++;
+      const w = sstep(K[i], K[i + 1], t);
+      ctx.drawImage(tex(K[i]), 0, 0, this.MW, this.MH);
+      if (w > 0.002) { ctx.globalAlpha = a0 * w; ctx.drawImage(tex(K[i + 1]), 0, 0, this.MW, this.MH); }
+    }
+    ctx.globalAlpha = a0;
+    // an ocean world is still a map: its graticule stays until the surface melts
+    const melt = sstep(4400, 4510, t), grid = 0.3 * (1 - melt) * (t <= K[0] ? sstep(1000, 1400, t) : 1);
+    if (grid > 0.01) {
+      ctx.lineWidth = 0.6 / scale; ctx.strokeStyle = T.line; ctx.globalAlpha = a0 * grid;
+      ctx.beginPath();
+      for (let lon = -180; lon <= 180; lon += 30) { ctx.moveTo(this.px(lon), 0); ctx.lineTo(this.px(lon), this.MH); }
+      for (let lat = -60; lat <= 85; lat += 30) { ctx.moveTo(0, this.py(lat)); ctx.lineTo(this.MW, this.py(lat)); }
+      ctx.stroke(); ctx.globalAlpha = a0;
+    }
+    const flare = sstep(4470, 4505, t) * (1 - sstep(4515, 4535, t));
+    if (flare > 0.01) {
+      ctx.globalAlpha = a0 * flare;
+      paintImpact(ctx, this.px(THEIA_AT[0]), this.py(THEIA_AT[1]), 150, scale);
+      ctx.globalAlpha = a0;
+    }
   },
   /** The deep names on the last paint, with their boxes in world units. */
   _deepLbl: [] as { n: DeepName; b: number[] }[],
