@@ -91,6 +91,14 @@ console.log(
   kb(path.join(out, 'relations.json')),
 );
 
+// ---- flows (the Map's Flows layer: curated routes of trade, migration, disease, belief) ----
+const flowsSrc = path.resolve(here, '../../data/flows/flows.json');
+if (fs.existsSync(flowsSrc)) {
+  const fj = JSON.parse(fs.readFileSync(flowsSrc, 'utf8'));
+  fs.writeFileSync(path.join(out, 'flows.json'), JSON.stringify({ flows: fj.flows || [] }));
+  console.log('flows.json   ', `flows:${(fj.flows || []).length}`, kb(path.join(out, 'flows.json')));
+}
+
 // ---- curated lanes (the lane registry + its members) ----
 // data/lanes.json is authored with {id,label,members:[{name,type,start,end,cat,imp,
 // sharpness,tags,note,lat,lon,place}]}. Normalize to the runtime shape the loader
