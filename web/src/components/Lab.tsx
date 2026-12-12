@@ -1321,18 +1321,24 @@ function Transport(o: {
   );
 }
 
-/** THE STEP LADDER, sized to where the bar is: whole years inside the last ten
- *  thousand (the scale's linear stretch), beyond them a hundredth to the whole
- *  order of magnitude of years-ago; on a window view, of the window's span. */
-function railRungs(year: number, span: number | null): [number, number, number] {
-  const dec = (x: number) => Math.pow(10, Math.floor(Math.log10(Math.max(1, x))));
-  const b = span !== null ? Math.max(1, dec(span) / 100) : YREF - year < 1e4 ? 1 : dec(YREF - year) / 100;
-  return [b, b * 10, b * 100];
-}
-const fmtRung = (r: number) => r >= 1e9 ? `${r / 1e9}Gy` : r >= 1e6 ? `${r / 1e6}My` : r >= 1e3 ? `${r / 1e3}ky` : `${r}y`;
-const sayRung = (r: number) => r >= 1e9 ? `${r / 1e9} billion years` : r >= 1e6 ? `${r / 1e6} million years`
+/** THE STEP FOLLOWS THE ZOOM (time controls, Dec 2026): "instead of having the
+ *  10-year, 100-year, or one [year buttons] … when I hold the button, we can go
+ *  faster." One ‹ and one ›, and what a tap moves is read off the bar's own
+ *  window — about a fortieth of the years it shows, snapped down to a power of
+ *  ten (1, 10, 100 … years; in deep time the same in My). The window is shared
+ *  by every view (timerail.ts Rail), so Timeline and Map step alike. */
+const STEP_PER_SPAN = 40;
+const snapDecade = (x: number) => Math.pow(10, Math.floor(Math.log10(Math.max(1, x))));
+/** "+10 y", "−1 My": what the pill's label says while stepping */
+const fmtStep = (r: number) => r >= 1e9 ? `${r / 1e9} Gy` : r >= 1e6 ? `${r / 1e6} My`
+  : `${r.toLocaleString('en').replace(/,/g, '\u202F')} y`;
+const sayStep = (r: number) => r >= 1e9 ? `${r / 1e9} billion years` : r >= 1e6 ? `${r / 1e6} million years`
   : r === 1 ? '1 year' : `${r.toLocaleString('en')} years`;
-const RAIL_STEPS = [[-1, 2], [-1, 1], [-1, 0], [1, 0], [1, 1], [1, 2]] as const;
+/** a held ‹ › starts repeating after HOLD_MS, every REPEAT_MS, and goes up one
+ *  decade for every DECADE_MS held (at most MAX_DECADES) */
+const HOLD_MS = 400, REPEAT_MS = 90, DECADE_MS = 1000, MAX_DECADES = 3, LABEL_MS = 800;
+/** a window view's Play: this many of today's steps a second */
+const PLAY_STEPS_PER_S = 8;
 
 export default function Lab() {
   const [view, setView] = useState<ViewId>(DEFAULT_VIEW);
@@ -1819,11 +1825,120 @@ export default function Lab() {
     const d0 = Number(s.d0), d1 = Number(s.d1);
     return { year: v === 'zoom' || v === 'vertical' ? ty((tv(d0) + tv(d1)) / 2) : (d0 + d1) / 2, span: d1 - d0 };
   };
-  const railStep = (dir: number, rung: number) => {
-    const here = railNow(); if (!here) return;
-    const r = railRungs(here.year, here.span)[rung];
-    scrubTo(Math.max(YMIN, Math.min(YMAX, here.year + dir * r)), false);
+  /* ═══ THE TIME CONTROLS: ‹ ▶ › ABOVE THE YEAR ═══════════════════════════════
+     "the play button and the year jumps could be on the left, right above the
+     year … when I hold the button, we can go faster." One back, one forward,
+     one play. A tap moves one step (ctlStep: a fortieth of the bar's window,
+     snapped to a decade); a hold repeats after HOLD_MS and climbs a decade for
+     every DECADE_MS held, and a small label says what each step is. */
+
+  /** What one tap moves right now, in years, measured AT the moment: the bar's
+   *  window in v (timerail.ts) over STEP_PER_SPAN, turned into years where you
+   *  stand — so a window straddling the 10,000-year seam does not hand 1783 CE
+   *  a step sized for 8 Ma. */
+  const ctlStep = (): number => {
+    const here = railNow(); if (!here) return 1;
+    const a = Number.isFinite(Rail.ta) ? Rail.ta : Rail.a, b = Number.isFinite(Rail.tb) ? Rail.tb : Rail.b;
+    const dv = (Number.isFinite(a) && Number.isFinite(b) && b > a ? b - a : 1600) / STEP_PER_SPAN;
+    return snapDecade(Math.abs(here.year - ty(tv(here.year) - dv)));
   };
+  /** one move of `r` years; it pauses whatever is playing (scrubTo stops the
+   *  Map's and Habitation's clocks, stopSpanPlay the window views') */
+  const railStep = (dir: number, r = ctlStep()) => {
+    const here = railNow(); if (!here) return;
+    stopSpanPlay();
+    scrubTo(Math.max(YMIN, Math.min(YMAX, here.year + dir * r)), true);
+  };
+
+  /* THE STEP LABEL: "+100 y" by the pill while stepping, gone LABEL_MS after
+     the last one. Written straight into the DOM — a hold re-renders nothing. */
+  const stepLabelT = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const showStep = (dir: number, r: number) => {
+    const el = document.getElementById('timectlStep'); if (!el) return;
+    setText(el, `${dir < 0 ? '\u2212' : '+'}${fmtStep(r)}`);
+    el.dataset.side = dir < 0 ? 'back' : 'fwd';
+    el.dataset.show = 'true';
+    clearTimeout(stepLabelT.current);
+  };
+  const fadeStep = () => {
+    clearTimeout(stepLabelT.current);
+    stepLabelT.current = setTimeout(() => {
+      const el = document.getElementById('timectlStep'); if (el) el.dataset.show = 'false';
+    }, LABEL_MS);
+  };
+  const keyStep = (dir: number, mult: number) => {
+    const r = ctlStep() * mult;
+    railStep(dir, r); showStep(dir, r); fadeStep();
+  };
+
+  /* THE HOLD. Pointer events only, so mouse, pen and touch are one path: the
+     first step lands on pointerdown, the click that follows is ignored (no
+     ghost step), and capture keeps the hold alive if the finger slides off. */
+  const hold = useRef<{ dir: number; t0: number; timer: ReturnType<typeof setTimeout> | undefined } | null>(null);
+  const holdTick = () => {
+    const h = hold.current; if (!h) return;
+    const dec = Math.min(MAX_DECADES, Math.floor((performance.now() - h.t0) / DECADE_MS));
+    const r = ctlStep() * Math.pow(10, dec);
+    railStep(h.dir, r); showStep(h.dir, r);
+  };
+  const holdEnd = () => {
+    const h = hold.current; if (!h) return;
+    clearTimeout(h.timer); hold.current = null; fadeStep();
+  };
+  const holdStart = (dir: number, e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();                 // no text selection, no focus ring from a press
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+    holdEnd();
+    const h = { dir, t0: performance.now(), timer: undefined as ReturnType<typeof setTimeout> | undefined };
+    hold.current = h;
+    holdTick();
+    const rep = () => { if (hold.current !== h) return; holdTick(); h.timer = setTimeout(rep, REPEAT_MS); };
+    h.timer = setTimeout(rep, HOLD_MS);
+  };
+  const ctlBtn = (dir: number) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => holdStart(dir, e),
+    onPointerUp: holdEnd, onPointerCancel: holdEnd, onLostPointerCapture: holdEnd,
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+    // a pointer already stepped on pointerdown; only the keyboard's click (detail 0) steps here
+    onClick: (e: React.MouseEvent) => { if (e.detail === 0) keyStep(dir, 1); },
+  });
+
+  /* PLAY ON A WINDOW VIEW (Timeline, Flow…). The Map and Habitation keep their
+     own clocks (map.ts / population.ts bind #btnPlay / #popPlay); here the
+     window glides forward PLAY_STEPS_PER_S steps a second, so it follows the
+     zoom the way a tap does, and stops when the window reaches today. */
+  const spanPlay = useRef<{ raf: number; at: number; t: number } | null>(null);
+  const markSpanPlay = (on: boolean) => {
+    const b = document.getElementById('spanPlay');
+    if (b && b.getAttribute('aria-pressed') !== String(on)) b.setAttribute('aria-pressed', String(on));
+  };
+  function stopSpanPlay() {
+    const p = spanPlay.current; if (!p) return;
+    cancelAnimationFrame(p.raf); spanPlay.current = null; markSpanPlay(false);
+  }
+  const startSpanPlay = () => {
+    stopSpanPlay();
+    const here = railNow(); if (!here) return;
+    const p = { raf: 0, at: here.year, t: performance.now() };
+    const tick = (now: number) => {
+      if (spanPlay.current !== p) return;
+      const cur = railNow(); if (!cur) { stopSpanPlay(); return; }
+      const r = ctlStep();
+      if (Math.abs(cur.year - p.at) > r) p.at = cur.year;      // a wheel or drag moved it: go on from there
+      const dt = Math.min(0.1, (now - p.t) / 1000); p.t = now;
+      const want = p.at + r * PLAY_STEPS_PER_S * dt;
+      scrubTo(Math.min(YMAX, want), true);
+      const got = railNow()?.year ?? want;
+      if (got < want - r / 2) { stopSpanPlay(); return; }     // the window is up against today
+      p.at = want;
+      p.raf = requestAnimationFrame(tick);
+    };
+    spanPlay.current = p; markSpanPlay(true);
+    p.raf = requestAnimationFrame(tick);
+  };
+  const toggleSpanPlay = () => { if (spanPlay.current) stopSpanPlay(); else startSpanPlay(); };
+  useEffect(() => () => { stopSpanPlay(); holdEnd(); }, [view]);   // a view switch drops the clock and the hold
 
   const syncRail = useCallback(() => {
     const scale = document.getElementById('railScale');
@@ -1903,16 +2018,12 @@ export default function Lab() {
     if (index) setHidden(index, false);
     if (line) setHidden(line, false);
 
-    // the step buttons are sized to where the bar now is (railRungs)
-    const here = railNow();
-    if (here) {
-      const rungs = railRungs(here.year, here.span);
-      document.querySelectorAll<HTMLElement>('#timerail [data-rung]').forEach(b => {
-        const r = rungs[Number(b.dataset.rung)];
-        setText(b.querySelector('.tl-railstep__n'), fmtRung(r));
-        const say = `${b.dataset.dir === '-1' ? 'Back' : 'Forward'} ${sayRung(r)}`;
-        if (b.title !== say) { b.title = say; b.setAttribute('aria-label', say); }
-      });
+    // ‹ › say what a tap moves from here ("Back 100 years"): the step follows the window
+    const st = sayStep(ctlStep());
+    for (const [id, word] of [['railBack', 'Back'], ['railFwd', 'Forward']] as const) {
+      const b = document.getElementById(id);
+      const say = `${word} ${st}`;
+      if (b && b.getAttribute('aria-label') !== say) { b.setAttribute('aria-label', say); b.title = `${say}  ${word === 'Back' ? '\u2190' : '\u2192'} \u00b7 hold to go faster`; }
     }
 
     if (mode === 'live') {
@@ -3776,28 +3887,28 @@ export default function Lab() {
         if (b) { e.preventDefault(); b.click(); }
         return;
       }
-      /* ← → PAN THE TIMELINE, 10% of the window; with ⇧, half of it. Only on
-         the Timeline, never in a field (typing returned above; contenteditable
-         too), and never while the search list or a menu is open — the list
-         walks its rows on the arrows. The map/pop/horizon `step()` below is
-         untouched: the Timeline's rail is 'span', so it never reached it. */
-      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && viewRef.current === 'zoom'
+      /* ← → STEP TIME, ⇧ ten steps — the keyboard half of ‹ ›, on every view
+         with a time rail, by the same step a tap moves (ctlStep), with the same
+         label. Never in a field (typing returned above; contenteditable too),
+         and never while the search list or a menu is open — the list walks its
+         rows on the arrows. On the Map ⇧+arrows stay the map's pan: mapnav.ts
+         takes them in the capture phase and stops them before they get here. */
+      const m = VIEWS[viewRef.current].rail;
+      if (m !== 'live' && m !== 'span') return;
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight')
         && !e.metaKey && !e.ctrlKey && !e.altKey && !sOpen && !menu && !(t && t.isContentEditable)) {
         e.preventDefault();
-        TL.panFrac((e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 0.5 : 0.1));
+        keyStep(e.key === 'ArrowLeft' ? -1 : 1, e.shiftKey ? 10 : 1);
         return;
       }
-      const m = VIEWS[viewRef.current].rail;
-      if (m !== 'live') return;
-      // on the Map an arrow is 0.4 s of Play's way, held it glides (map.ts scrubBy)
-      const nudge = (d: number) => { if (viewRef.current === 'map') { WorldMap.stop(); WorldMap.scrubBy(d * 0.4); } else step(d); };
-      if (e.key === 'ArrowLeft') { e.preventDefault(); nudge(-1); }
-      if (e.key === 'ArrowRight') { e.preventDefault(); nudge(1); }
-      if (e.key === ' ') {
+      if (e.key === ' ' && !e.metaKey && !e.ctrlKey && !e.altKey && !menu && !(t && t.isContentEditable)) {
+        // a focused button takes its own Space (it clicks); the page's Space plays
+        if (t && t.tagName === 'BUTTON' && t.id !== 'btnPlay' && t.id !== 'popPlay' && t.id !== 'spanPlay') return;
         e.preventDefault();
         const v = viewRef.current;
         if (v === 'map') { if (WorldMap.playing) WorldMap.stop(); else WorldMap.play(); }
-        if (v === 'pop') { if (Pop.playing) Pop.stop(); else Pop.play(); }
+        else if (v === 'pop') { if (Pop.playing) Pop.stop(); else Pop.play(); }
+        else if (m === 'span') toggleSpanPlay();
       }
     };
     addEventListener('keydown', onKey);
@@ -5040,15 +5151,27 @@ export default function Lab() {
               says "Reset view", a click or Enter puts the framing back. The
               view's own reset button stays in the DOM (renderers bind it by id)
               and this presses it — see resetView(). */}
-          {/* THE STEPS EITHER SIDE OF THE YEAR (runningreality's bar): back on the
-              left, forward on the right, sized to where the bar is (railRungs,
-              labels written by syncRail). They move through scrubTo like a click. */}
-          <div className="tl-railsteps" data-side="back" role="group" aria-label="Step back in time">
-            {RAIL_STEPS.filter(([d]) => d < 0).map(([d, r]) => (
-              <button key={r} type="button" className="tl-railstep" data-dir={d} data-rung={r} onClick={() => railStep(d, r)}>
-                {I.prev}<span className="tl-railstep__n" />
-              </button>
-            ))}
+          {/* THE TIME CONTROLS (Dec 2026): "the play button and the year jumps
+              could be on the left, right above the year." So the bar itself is
+              only the year and the ruler, the same on every view, and ‹ ▶ ›
+              float in a small pill just above the year (on a phone they sit in
+              the bar, between the year and the ruler). ‹ › step by the zoom and
+              go faster held (railStep / holdStart); play is the view's own
+              clock — map.ts binds #btnPlay, population.ts #popPlay — or, on a
+              window view, the window gliding forward (#spanPlay). */}
+          <div className="tl-timectl" role="group" aria-label="Move through time">
+            <button type="button" className="tl-timectl__btn" id="railBack" aria-label="Step back" {...ctlBtn(-1)}>{I.prev}</button>
+            <span className="tl-railplay">
+              <button type="button" className="tl-iconbtn tl-play" id="btnPlay" hidden={view !== 'map'}
+                aria-label="Play through time" title="Play / pause  Space" aria-pressed="false">{I.play}{I.pause}</button>
+              <button type="button" className="tl-iconbtn tl-play" id="popPlay" hidden={view !== 'pop'}
+                aria-label="Play through time" title="Play / pause  Space" aria-pressed="false">{I.play}{I.pause}</button>
+              <button type="button" className="tl-iconbtn tl-play" id="spanPlay" hidden={meta.rail !== 'span'}
+                aria-label="Play through time" title="Play / pause  Space" aria-pressed="false"
+                onClick={toggleSpanPlay}>{I.play}{I.pause}</button>
+            </span>
+            <button type="button" className="tl-timectl__btn" id="railFwd" aria-label="Step forward" {...ctlBtn(1)}>{I.next}</button>
+            <span className="tl-timectl__step" id="timectlStep" aria-hidden="true" />
           </div>
           <div className="tl-timerail__year" data-legend={String(meta.rail === 'legend')}
             data-range={String(meta.rail === 'span')}
@@ -5091,23 +5214,6 @@ export default function Lab() {
               </span>
             )}
           </div>
-          <div className="tl-railsteps" data-side="fwd" role="group" aria-label="Step forward in time">
-            {RAIL_STEPS.filter(([d]) => d > 0).map(([d, r]) => (
-              <button key={r} type="button" className="tl-railstep" data-dir={d} data-rung={r} onClick={() => railStep(d, r)}>
-                <span className="tl-railstep__n" />{I.next}
-              </button>
-            ))}
-            {/* PLAY IS ON THE BAR, and it is the one button: map.ts binds #btnPlay
-                and population.ts #popPlay, and Space presses the same clock. The
-                slot keeps its width on views without one, so the scale never moves. */}
-            <span className="tl-railplay">
-              <button type="button" className="tl-iconbtn tl-play" id="btnPlay" hidden={view !== 'map'}
-                aria-label="Play through time" title="Play / pause  Space" aria-pressed="false">{I.play}{I.pause}</button>
-              <button type="button" className="tl-iconbtn tl-play" id="popPlay" hidden={view !== 'pop'}
-                aria-label="Play through time" title="Play / pause  Space" aria-pressed="false">{I.play}{I.pause}</button>
-            </span>
-          </div>
-
           {/* THE DRAG SURFACE. The pointer gesture is handled here, not by the
               range inputs stacked on top of it — see scrubTo() above. They keep
               the keyboard; app.css takes their pointer events away. */}
