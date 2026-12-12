@@ -53,11 +53,13 @@ const HUE: Record<string, number> = {
   dinosaurs: 352, flowers: 322, mammals: 62, hominins: 40, erectus: 262, sapiens: -1,
 };
 /** how fast a group fades out at its end, in Ma (an extinction is abrupt) */
-const FADE_OUT: Record<string, number> = { dinosaurs: 0.7, ediacaran: 3, sapiens: 0.0015, coal: 3 };
+const FADE_OUT: Record<string, number> = { dinosaurs: 0.7, ediacaran: 3, sapiens: 0.0015, coal: 3, mammals: 1.1, hominins: 0.25, erectus: 0.015 };
 /** Homo sapiens hands over to Habitation between these ages (Ma). */
 export const HANDOFF: [number, number] = [0.012, 0.009];
 const sstep = (a: number, b: number, x: number) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
 const D = Math.PI / 180;
+/** a fossil cluster's spread is where finds are, not where the group lived: drawn wider */
+const R_GAIN = 1.55;
 const wrap180 = (x: number) => ((x + 180) % 360 + 360) % 360 - 180;
 
 let DATA: LifeData | null = null;
@@ -206,15 +208,17 @@ export const Life = {
       const wMax = cs[0][2];
       if (wMax < 0.02) continue;
       const col = groupColor(g, T, light);
-      const a = 0.34 * e * (1 - 0.6 * ex.k) * Math.min(1, 0.4 + wMax);
-      const blobs = cs.map(([lon, lat, w, r]) => [X(lon), fr.py(lat), Math.max(1.5, r * wpk), 1 / Math.max(0.35, Math.cos(lat * D)), clamp(w / wMax, 0, 1)]);
+      // Homo sapiens wears Habitation's dark ink: a step lighter, so it reads as people, not a stain
+      const a = (g.id === 'sapiens' ? 0.3 : 0.46) * e * (1 - 0.45 * ex.k) * Math.min(1, 0.4 + wMax);
+      const blobs = cs.map(([lon, lat, w, r]) => [X(lon), fr.py(lat), Math.max(1.5, R_GAIN * r * wpk), 1 / Math.max(0.35, Math.cos(lat * D)), clamp(w / wMax, 0, 1)]);
       const [x, y, r, sx] = blobs[0];
       const field = { it: { id: 'life:' + g.id, r: 1000 }, x, y, r, sx, col, a, trail: blobs.slice(1) };
       (g.where === 'margin' ? sea : land).push(field);
       this._drawn.push({ g, col, a: e, blobs });
     }
     // ── the colonies: one world picture per age (play rebuilds it per frame), stretched by a pan
-    const nx = 540, ny = Math.round(nx * fr.MH / fr.MW);
+    // finer than the Ideas/Tech world grid (540): with no sharp pass the rings must not alias into dots
+    const nx = 1080, ny = Math.round(nx * fr.MH / fr.MW);
     const key = `${fr.t.toFixed(5)}|${fr.rot.toFixed(3)}|${fr.MW}x${fr.MH}|${light}|${T.bg}|${land.length}|${sea.length}|${ex.k.toFixed(3)}`;
     if (!this._cache || this._cache.key !== key) {
       const old = this._cache;
@@ -223,7 +227,8 @@ export const Life = {
         const src = colonyRender(slot, fs, nx, ny, 0, 0, fr.MW / nx, fr.MH / ny, fr.MW, fr.MH);
         const cv = prev && prev.width === nx && prev.height === ny ? prev : document.createElement('canvas');
         cv.width = nx; cv.height = ny;
-        cv.getContext('2d')!.drawImage(src, 0, 0);
+        // a cell-and-a-bit of blur: the contour rings are about a cell wide and would alias into dots
+        const g = cv.getContext('2d')!; g.clearRect(0, 0, nx, ny); g.filter = 'blur(1.1px)'; g.drawImage(src, 0, 0); g.filter = 'none';
         return cv;
       };
       this._cache = { key, land: reuse(old?.land || null, 'life', land), sea: reuse(old?.sea || null, 'lifeM', sea) };

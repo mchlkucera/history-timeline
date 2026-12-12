@@ -333,6 +333,8 @@ const PALEO_RETRY_MS = 10000;
 const FADE_MS = 280;
 const failedRecently = (ma: number) => { const t = _paleoFail.get(ma); return t !== undefined && performance.now() - t < PALEO_RETRY_MS; };
 const PALEO_W = 1000, PALEO_H = 500;
+/** each drawn age's coasts as one clip for Life (life.ts), built once per frame's path */
+const _lifeLand = new WeakMap<Path2D, Path2D>();
 
 /**
  * ONE RECONSTRUCTION AS ONE PATH, the way the globe rasterises it: each ring is
@@ -1021,7 +1023,12 @@ export const WorldMap = {
       paintPlain(ctx, [{ p: solid, alpha: 1 }, ...fade], scale, T, lightGround, ice);
       ctx.filter = 'none'; ctx.globalAlpha = 1;
       ctx.restore();
-      this.paintLife(ctx, scale, T, lightGround, t, centreAt(t), solid);
+      if (Life.isOn(t)) {
+        // the colonies clip to every coast drawn, the fading terranes too
+        let land = _lifeLand.get(solid);
+        if (!land) { land = new Path2D(solid); for (const f of fade) land.addPath(f.p); _lifeLand.set(solid, land); }
+        this.paintLife(ctx, scale, T, lightGround, t, centreAt(t), land);
+      }
       if (drawn && gone < 0.5) this.deepLabels(ctx, ma, s0, T, false, moving ? Math.min(t, 1000) : ma);
     }
     ctx.restore(); ctx.textAlign = 'left';
