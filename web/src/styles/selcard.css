@@ -1316,29 +1316,37 @@ button.tl-selcard__ctxbtn:active { background: var(--tl-press, var(--tl-surface-
   border-radius: var(--tl-radius-control);
   background: var(--tl-surface);
 }
+/* a row is the badge's row: 30px, body type, and with the menu's 2px inset a
+   6px pad puts the tick or icon in the badge's 14px slot and the text on its text */
 .tl-selcard__ctxitem {
   appearance: none;
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 32px;
-  padding: 0 8px;
+  height: 30px;
+  padding: 0 8px 0 6px;
   border: 0;
   border-radius: var(--tl-radius-control);
   background: transparent;
-  font: var(--tl-w-medium) var(--tl-text-meta)/1 var(--tl-font-ui);
+  font: var(--tl-w-regular) var(--tl-text-body)/var(--tl-lh-ui) var(--tl-font-ui);
   color: var(--tl-ink-2);
   text-align: left;
   cursor: pointer;
 }
 .tl-selcard__ctxitem:hover,
 .tl-selcard__ctxitem:focus-visible { background: var(--tl-hover); color: var(--tl-ink); outline: none; }
-.tl-selcard__ctxitem[aria-checked="true"] { color: var(--tl-ink); font-weight: var(--tl-w-semi); }
-.tl-selcard__ctxtick { flex: none; visibility: hidden; color: var(--tl-ink); }
+.tl-selcard__ctxitem[aria-checked="true"] { color: var(--tl-ink); }
+.tl-selcard__ctxtick, .tl-selcard__ctxicon {
+  flex: none;
+  width: var(--tl-icon); height: var(--tl-icon);
+  fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round;
+}
+.tl-selcard__ctxtick { stroke-width: 1.5; visibility: hidden; color: var(--tl-ink); }
 .tl-selcard__ctxitem[aria-checked="true"] .tl-selcard__ctxtick { visibility: visible; }
+.tl-selcard__ctxicon { stroke-width: 1.4; color: var(--tl-ink-3); }
+.tl-selcard__ctxitem:hover .tl-selcard__ctxicon { color: var(--tl-ink); }
 .tl-selcard__ctxname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tl-selcard__ctxhint { flex: none; color: var(--tl-ink-3); font-weight: var(--tl-w-regular); }
-.tl-selcard__ctxitem[data-own] { border-top: var(--tl-border) solid var(--tl-rule-soft); border-radius: 0 0 var(--tl-radius-control) var(--tl-radius-control); }
+.tl-selcard__ctxrule { height: var(--tl-border); margin: 2px 0; background: var(--tl-rule-soft); }
 @media (max-width: 759px) {
   .tl-selcard__ctxitem { height: 40px; }
 }

@@ -145,7 +145,7 @@ import { FOLD, roleWord } from './fold';
 // about the canvas. See "THIS FILE IMPORTS NO RENDERER" above.
 // Layers/lanesOf/pickLane feed the Timeline disclosure: the ranked lanes a
 // subject belongs to, which of them are on the board, and the reader's pick.
-import { Layers, contextsOf, lanesOf, layerDef, ownLaneId, pickLane, pickedLane, planReveal, reveal, type LaneCtx } from './layers';
+import { Layers, contextsOf, isOwnLane, lanesOf, layerDef, ownLaneId, pickLane, pickedLane, planReveal, reveal, type LaneCtx } from './layers';
 // The card's picture — a glyph per kind of thing, a Wikipedia thumbnail over
 // it when there is one. See selcard-icons.ts.
 import { glyphFor, glyphKey, thumbFailed, thumbFor, thumbKnown } from './selcard-icons';
@@ -485,6 +485,8 @@ export const SelCard = {
       const cx = t?.closest?.('[data-ctx]') as HTMLElement | null;
       // e.detail is 0 for a click synthesised from Enter/Space: a keyboard pick
       if (cx) { e.preventDefault(); this.pickCtx(Number(cx.dataset.ctx), e.detail === 0); return; }
+      const un = t?.closest?.('[data-unpin]') as HTMLElement | null;
+      if (un) { e.preventDefault(); this.unpinCtx(Number(un.dataset.unpin), e.detail === 0); return; }
       // A row in the Timeline disclosure — see chooseLane().
       const lane = t?.closest?.('[data-lane]') as HTMLElement | null;
       if (lane) { e.preventDefault(); this.chooseLane(lane.dataset.lane!); return; }
@@ -1136,20 +1138,40 @@ export const SelCard = {
     return lane;
   },
 
-  /** THE CONTEXT MENU: every lane it can be drawn in, the current one checked, Own lane last. */
+  /** THE CONTEXT MENU: the lanes it can be seen in (the usual one first, the current
+   *  one ticked), then, after a rule, the one action — pin it to its own lane, or
+   *  unpin it when that is where it is. Places are choices; the action reads as a verb. */
   ctxMenu(s: Subject, ctxs: LaneCtx[], lane: string): string {
+    const TICK = `<svg class="tl-selcard__ctxtick" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg>`;
+    const PIN = `<svg class="tl-selcard__ctxicon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5h4M7 2.5v3.5L4.5 9.5h7L9 6V2.5M8 9.5v4"/></svg>`;
+    const UNPIN = `<svg class="tl-selcard__ctxicon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>`;
     let html = `<div class="tl-selcard__ctxmenu" role="menu" aria-label="${attr('Where to see ' + s.name)}">`;
+    let own = -1;
     ctxs.forEach((c, i) => {
-      const on = c.lane === lane;
-      const label = c.kind === 'own' ? 'Own lane' : c.name;
-      const hint = c.kind === 'own' ? (Layers.has(c.lane) ? '' : 'at the top') : c.kind === 'home' ? 'home' : '';
-      html += `<button type="button" class="tl-selcard__ctxitem" role="menuitemradio" aria-checked="${on}" data-ctx="${i}"` +
-        `${c.kind === 'own' ? ' data-own=""' : ''}>` +
-        `<svg class="tl-selcard__ctxtick" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>` +
-        `<span class="tl-selcard__ctxname">${c.kind === 'own' ? esc(label) : steps(label)}</span>` +
-        (hint ? `<span class="tl-selcard__ctxhint">${esc(hint)}</span>` : '') + `</button>`;
+      if (c.kind === 'own') { own = i; return; }
+      html += `<button type="button" class="tl-selcard__ctxitem" role="menuitemradio" aria-checked="${c.lane === lane}" data-ctx="${i}">` +
+        TICK + `<span class="tl-selcard__ctxname">${steps(c.name)}</span></button>`;
     });
+    if (own >= 0) {
+      const c = ctxs[own], pinned = c.lane === lane;
+      // unpinning needs somewhere to go back to: the usual place
+      const back = ctxs.findIndex(x => x.kind !== 'own');
+      if (!pinned || back >= 0) {
+        html += `<div class="tl-selcard__ctxrule" role="separator"></div>` +
+          `<button type="button" class="tl-selcard__ctxitem" role="menuitem" ${pinned ? `data-unpin="${back}"` : `data-ctx="${own}"`}>` +
+          (pinned ? UNPIN : PIN) +
+          `<span class="tl-selcard__ctxname">${pinned ? 'Remove its own lane' : Layers.has(c.lane) ? 'Move into its own lane' : 'Pin to its own lane at the top'}</span></button>`;
+      }
+    }
     return html + `</div>`;
+  },
+  /** Unpin: land it back in its usual lane, then take its own lane off the board. */
+  unpinCtx(back: number, kbd = false) {
+    const s = describe(SelStore.id); if (!s) return;
+    const own = ownLaneId(s.id);
+    this.pickCtx(back, kbd);
+    // a minted or temporary lane goes; a lane the reader put on the board stays
+    if (Layers.has(own) && (isOwnLane(own) || Layers.temp.get(own) === 'add')) Layers.remove(own);
   },
   /** A pick from the context menu: Lab lands it there; the line follows the pick. */
   pickCtx(i: number, kbd = false) {
