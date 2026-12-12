@@ -11,6 +11,7 @@ import { REGION_NAME } from './layers';
 import {
   bindPinch, slopFor, armSafariGestureGuard, refuseSafariGestures,
 } from './gesture';
+import { onThumbsReady, thumbImage, thumbInfo } from './thumbs';
 
 /** A polity's weight at one year: linear between the curve's control points, 0 outside
  *  its span, 1 for anything that carries no curve at all. Module-level because the
@@ -959,6 +960,7 @@ export function Ribbons(cfg: RibbonCfg) {
         nm.className = 'flow-lineage__nm';
         nm.textContent = p.name;
         b.append(sw, nm);
+        this.chipFlag(b, id);
         return b;
       };
       const word = (t: string, title?: string) => {
@@ -999,6 +1001,31 @@ export function Ribbons(cfg: RibbonCfg) {
       // a chip click rebuilds the strip under the keyboard's focus — hand it to the new
       // selection's chip so a keyboard walk can keep going
       if (hadFocus) mid.focus({ preventScroll: true });
+    },
+    /** THE STATE'S OWN MARK BESIDE ITS COLOUR: the Timeline bars' flag or coat of arms
+     *  (thumbs.ts, same manifest, loads and cache), drawn into a small canvas after the
+     *  swatch. Nothing is added until the picture is ready, so a chip without one keeps no
+     *  gap; one still loading is marked and filled in when it lands (mountStrip). */
+    chipFlag(b: HTMLElement, id: string) {
+      const tid = 'polity:' + id, inf = thumbInfo(tid);
+      if (inf === null || (inf && inf.kind !== 'flag' && inf.kind !== 'coa')) { delete b.dataset.flag; return false; }
+      const img = thumbImage(tid) as (ImageBitmap | HTMLImageElement | null);
+      if (!img || !inf) { b.dataset.flag = 'wait'; return false; }
+      const w = (img as ImageBitmap).width || (img as HTMLImageElement).naturalWidth;
+      const h = (img as ImageBitmap).height || (img as HTMLImageElement).naturalHeight;
+      if (!w || !h) { delete b.dataset.flag; return false; }
+      const c = document.createElement('canvas');
+      c.className = 'flow-lineage__flag'; c.setAttribute('aria-hidden', 'true');
+      const CW = 42, CH = 28; c.width = CW; c.height = CH;
+      const x = c.getContext('2d');
+      if (!x) { delete b.dataset.flag; return false; }
+      // a flag fills its 3:2 tile; arms are a shape, so they are fitted whole
+      const k = inf.kind === 'flag' ? Math.max(CW / w, CH / h) : Math.min(CW / w, CH / h);
+      x.drawImage(img, (CW - w * k) / 2, (CH - h * k) / 2, w * k, h * k);
+      if (inf.kind === 'coa') c.dataset.kind = 'coa';
+      b.querySelector('.flow-lineage__sw')?.after(c);
+      delete b.dataset.flag;
+      return true;
     },
     /** Where every chip of the standing tree is on screen, and the box — the FIRST of a
      *  FLIP. Read off the screen, transforms included, so a walk that interrupts a walk
@@ -1195,6 +1222,9 @@ export function Ribbons(cfg: RibbonCfg) {
         g.removeAttribute('data-id'); g.removeAttribute('aria-current');
         g.setAttribute('aria-hidden', 'true'); g.setAttribute('inert', '');
         g.classList.add('flow-lineage__ghost');
+        // a cloned canvas comes back blank: the fading chip keeps its flag
+        const sc = src.querySelectorAll('canvas'), gc = g.querySelectorAll('canvas');
+        sc.forEach((c, i) => gc[i]?.getContext('2d')?.drawImage(c, 0, 0));
         g.style.left = px(r.left - f.box.left - s.clientLeft + s.scrollLeft);
         g.style.top = px(r.top - f.box.top - s.clientTop + s.scrollTop);
         g.style.width = px(r.width); g.style.height = px(r.height);
@@ -1302,6 +1332,15 @@ export function Ribbons(cfg: RibbonCfg) {
         card.addEventListener('animationend', follow);
       }
       addEventListener('resize', follow);
+      // flags that were still loading when the tree was built: in, then measure again
+      onThumbsReady(() => {
+        if (s.style.display === 'none') return;
+        let added = false;
+        s.querySelectorAll<HTMLElement>('.flow-lineage__chip[data-flag="wait"]').forEach(b => {
+          if (this.chipFlag(b, b.dataset.id!)) added = true;
+        });
+        if (added) { this.stripLay = ''; this.stripFitK = ''; follow(); }
+      });
     },
     init() {
       const cv = this.cv = $<HTMLCanvasElement>(cfg.canvas)!;
