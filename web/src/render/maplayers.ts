@@ -31,7 +31,7 @@
 // hover tip, the region veil — lives in this file.
 import '../styles/maplayers.css';
 import {
-  EVENTS, POLITIES, SelStore, TimeStore, catColor, clamp, evId, fmtRange, fontUI, hexOklch, hideTip,
+  EVENTS, POLITIES, SelStore, TimeStore, catColor, clamp, evId, fmtRange, fmtYear, fontUI, hexOklch, hideTip,
   maxChroma, mix, oklchHex, showTip, textW, tokens, type Tokens,
 } from './shared';
 import { anyRegionOff, regionOfPolity, regionOn, regionsOff, subscribeRegions, type RegionKey } from './regions';
@@ -327,12 +327,15 @@ const glowStyle: FieldStyle = (g, fields) => {
 /** The look in use. Swap here. */
 const FIELD_STYLE: FieldStyle = glowStyle;
 
-/** What the Ideas / Tech & trade key says the fields are. */
+/** What the Ideas / Tech & trade key calls the fields, and its ⓘ line. */
 const FIELD_WHAT: Record<'ideas' | 'tech' | 'both', [string, string]> = {
-  tech: ['Tech & trade · modelled', 'Spread of key technologies and trade networks'],
-  ideas: ['Ideas · modelled', 'Spread of movements in belief, thought and the arts'],
-  both: ['Ideas, tech & trade · modelled', 'Spread of ideas, key technologies and trade'],
+  tech: ['Tech & trade', 'Where each technology began and how far it had spread by this year. Modelled.'],
+  ideas: ['Ideas', 'Where each idea began and how far it had spread by this year. Modelled.'],
+  both: ['Ideas, tech & trade', 'Where each idea and technology began and how far it had spread by this year. Modelled.'],
 };
+/** The key card: at most this wide, this many entries, this far in from the right
+ *  (population.ts LEGEND_R, so it lines up with Habitation's and clears the zoom buttons). */
+const KEY_W = 220, KEY_N = 6, KEY_R = 58;
 
 export const MapLayers = {
   on: { ...DEFAULT } as Record<LayerId, boolean>,
@@ -953,55 +956,86 @@ export const MapLayers = {
     ctx.textAlign = 'left';
   },
 
-  /** Keys on top of everything: Habitation's ramp, and above it the fields' key. */
+  /** Keys on top of everything: Habitation's ramp and the fields' swatches, as
+   *  sections of ONE card when both are on. */
   paintKeys(ctx: CanvasRenderingContext2D, dim: Dim) {
-    const heat = this.wash() === 'pop' && this._heat;
-    if (heat) Pop.legendHeat(ctx, dim.cw, dim.ch, tokens(), this._heat!.lut);
-    this.legendFields(ctx, dim, heat ? 52 + 8 : 0);
+    const heat = this.wash() === 'pop' && this._heat ? this._heat : null;
+    if (!this.legendFields(ctx, dim, heat) && heat) Pop.legendHeat(ctx, dim.cw, dim.ch, tokens(), heat.lut);
   },
 
   /**
-   * THE FIELDS' KEY ("it misses some explanation", owner 12. 12. 2026): what the
-   * colours are — the biggest fields drawn in this year, each with its swatch —
-   * and one line on what the layer is. One key for Ideas and Tech & trade both,
-   * in Habitation's corner and style; `lift` stacks it above Habitation's ramp.
+   * THE FIELDS' KEY. "Keep this window here professional and condensed" (owner,
+   * 12. 12. 2026): a small caps title with the year, the biggest fields drawn in
+   * this year as a tight swatch list (two columns past four), and the one line on
+   * what it is behind an ⓘ (hover, or a tap). Fits its content, at most KEY_W;
+   * Habitation's corner, type scale and tokens. With Habitation on, its ramp is
+   * the card's first section. Returns false when there is nothing to key.
    */
-  legendFields(ctx: CanvasRenderingContext2D, dim: Dim, lift: number) {
+  legendFields(ctx: CanvasRenderingContext2D, dim: Dim, heat: { lut: Uint8ClampedArray } | null): boolean {
     const host = this.host;
-    if (!host || host.deep() || !(this.on.ideas || this.on.tech)) return;
+    if (!host || host.deep() || !(this.on.ideas || this.on.tech)) return false;
     const shown = this._fields.filter(f => this.on[f.it.layer] && f.a >= 0.04);
-    if (!shown.length) return;
+    if (!shown.length) return false;
     const T = tokens();
     const which = this.on.ideas && this.on.tech ? 'both' : this.on.tech ? 'tech' : 'ideas';
-    const [head, what] = FIELD_WHAT[which];
-    const narrow = dim.cw < 560;
-    const R = narrow ? 12 : 58;                      // population.ts LEGEND_R on a wide plate
-    const max = narrow ? 3 : 5;
-    // the biggest on the ground first: reach times strength, one row per name
+    const [name, info] = FIELD_WHAT[which];
+    const head = `${name} · ${fmtYear(TimeStore.year)}`.toUpperCase();
+    // the biggest on the ground first: reach times strength, one entry per name
     const seen = new Set<string>();
     const rows = [...shown].sort((p, q) => q.a * q.r - p.a * p.r)
       .filter(f => !seen.has(f.it.label) && (seen.add(f.it.label), true));
-    const more = Math.max(0, rows.length - max), list = rows.slice(0, max);
-    const w = narrow ? Math.min(240, dim.cw - 2 * R) : 268, lh = 17;
-    const h = 40 + list.length * lh + (more ? lh - 2 : 0) + 6;
-    const x = dim.cw - w - R, y = dim.ch - h - 12 - lift;
+    const list = rows.slice(0, KEY_N), more = rows.length - list.length;
+    const cols = list.length > 4 ? 2 : 1, perCol = Math.ceil(list.length / cols);
+    const P = 11, SW = 14, GAP = 10, LH = 16;
+    // width from the content: the title, or the widest entry per column, capped
     ctx.save();
+    ctx.font = fontUI(11, 650); (ctx as any).letterSpacing = '0.6px';
+    const headW = ctx.measureText(head).width + 18;          // + the ⓘ
+    (ctx as any).letterSpacing = '0px';
+    ctx.font = fontUI(12);
+    const labW = Math.max(...list.map(f => ctx.measureText(f.it.label.replace(/^The /, '')).width));
+    const w = Math.min(KEY_W, Math.max(headW, cols * (SW + labW) + (cols - 1) * GAP, heat ? 196 : 0) + 2 * P);
+    const colW = (w - 2 * P - (cols - 1) * GAP) / cols;
+    const hHeat = heat ? 52 : 0;
+    const hF = 24 + perCol * LH + (more ? 14 : 0) + 6;
+    const h = hHeat + hF;
+    const x = dim.cw - w - KEY_R, y = dim.ch - h - 12;
     ctx.fillStyle = T.panel; ctx.globalAlpha = .93; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1;
     ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.strokeRect(x + .5, y + .5, w - 1, h - 1);
-    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = T.ink2; ctx.font = fontUI(12, 600);
-    ctx.fillText(head, x + 11, y + 16);
-    ctx.fillStyle = T.ink3; ctx.font = fontUI(11.5);
-    ctx.fillText(fitText(ctx, what, w - 22), x + 11, y + 32);
-    let ry = y + 40;
-    for (const f of list) {
-      ctx.fillStyle = f.col;
-      ctx.beginPath(); ctx.arc(x + 17, ry + 8, 5.5, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = T.ink; ctx.font = 'italic ' + fontUI(12, 500);
-      ctx.fillText(fitText(ctx, f.it.label, w - 40), x + 29, ry + 12);
-      ry += lh;
+    if (heat) {
+      Pop.heatKeyBody(ctx, x, y, w, T, heat.lut);
+      ctx.strokeStyle = T.line; ctx.beginPath(); ctx.moveTo(x + P, y + hHeat + .5); ctx.lineTo(x + w - P, y + hHeat + .5); ctx.stroke();
     }
-    if (more) { ctx.fillStyle = T.ink3; ctx.font = fontUI(11.5); ctx.fillText(`+ ${more} more on the map`, x + 29, ry + 11); }
+    const fy = y + hHeat;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = T.ink2; ctx.font = fontUI(11, 650); (ctx as any).letterSpacing = '0.6px';
+    const ht = fitText(ctx, head, w - 2 * P - 18);
+    ctx.fillText(ht, x + P, fy + 16);
+    const tw = ctx.measureText(ht).width;
+    (ctx as any).letterSpacing = '0px';
+    // the ⓘ: what the layer is, on hover or a tap
+    const ix = x + P + tw + 10, iy = fy + 12;
+    ctx.strokeStyle = T.ink3; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(ix, iy, 5.5, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = T.ink3; ctx.font = fontUI(9, 700); ctx.textAlign = 'center';
+    ctx.fillText('i', ix, iy + 3.2);
+    ctx.textAlign = 'left';
+    const tip = `<div class=t>${name}</div><div class=m>${info}</div>`;
+    this._hits.push({ id: 'key:fields', b: [ix - 8, iy - 8, ix + 8, iy + 8], tip, act: at => showTip(at.x + at.width / 2, at.y + at.height / 2, tip) });
+    ctx.font = fontUI(12);
+    list.forEach((f, i) => {
+      const c = Math.floor(i / perCol), r = i % perCol;
+      const cx = x + P + c * (colW + GAP), cy = fy + 24 + r * LH;
+      ctx.fillStyle = f.col;
+      ctx.beginPath(); ctx.arc(cx + 4, cy + 7, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = T.ink2;
+      const lab = f.it.label.replace(/^The /, '');               // "The" buys nothing in a key
+      ctx.fillText(fitText(ctx, lab, colW - SW), cx + SW, cy + 11);
+      // a cut name gives its whole self on hover
+      this._hits.push({ id: 'key:' + f.it.id, b: [cx, cy, cx + colW, cy + LH], tip: `<div class=t>${f.it.label}</div>` });
+    });
+    if (more) { ctx.fillStyle = T.ink3; ctx.font = fontUI(11); ctx.fillText(`+${more} more on the map`, x + P, fy + 24 + perCol * LH + 9); }
     ctx.restore();
+    return true;
   },
 };
