@@ -147,7 +147,7 @@
 /* The "?" button pings once when the welcome is put away. ::after is the
    unread dot, so the ring is ::before. Accent, because it is the same signal
    as the dot: "something here for you". */
-#notesBtn[data-ping]::before {
+#appMenuBtn[data-ping]::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -163,6 +163,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #notesBtn[data-ping]::before { animation-duration: 0.01ms !important; }
+  #appMenuBtn[data-ping]::before { animation-duration: 0.01ms !important; }
   .tl-tip[data-state] { animation: none; }
 }

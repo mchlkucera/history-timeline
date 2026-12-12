@@ -427,8 +427,8 @@ export function Hints({ view, ready }: { view: string; ready: boolean }) {
     s.current.off = true;
     try { localStorage.setItem(TIPS_OFF, '1'); } catch { /* ignore */ }
     hide();
-    // Help still lives behind "?": ping it once as the tips leave.
-    const b = document.getElementById('notesBtn');
+    // Help lives in the globe menu: ping it once as the tips leave.
+    const b = document.getElementById('appMenuBtn');
     if (b) { b.removeAttribute('data-ping'); void b.offsetWidth; b.setAttribute('data-ping', ''); setTimeout(() => b.removeAttribute('data-ping'), 2200); }
   }, [hide]);
 

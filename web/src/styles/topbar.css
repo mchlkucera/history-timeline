@@ -29,7 +29,7 @@
 .tl-rail__mid { gap: 10px; }
 .tl-rail > .tl-rail__end { gap: 2px; padding-right: 0; }
 
-/* ── The mark: brand only ─────────────────────────────────────────────────── */
+/* ── The mark: the globe that opens the app menu ──────────────────────────── */
 .tl-rail > .tl-mark {
   display: inline-grid;
   place-items: center;
@@ -38,7 +38,9 @@
   padding: 0;
   color: var(--tl-ink-2);
 }
-.tl-mark > svg { display: block; width: 20px; height: 20px; }
+.tl-rail > .tl-mark > svg { display: block; width: 20px; height: 20px; }
+.tl-rail > .tl-mark { border-radius: var(--tl-radius-full); cursor: pointer; }
+.tl-rail > .tl-mark[data-unread="true"]::after { top: 2px; right: 2px; }
 
 /* ── Tabs: the switcher and the modes are one control ─────────────────────── */
 .tl-tabs {
@@ -169,7 +171,6 @@
 .tl-rail[data-fit~="f6"] .tl-subview { width: var(--tl-tap); padding: 0; justify-content: center; }
 .tl-rail[data-fit~="f6"] .tl-subview__label { display: none; }
 .tl-rail[data-fit~="f7"] .tl-switch .tl-tabs__item { padding: 0 9px; }
-.tl-rail[data-fit~="f8"] #notesBtn { display: none; }
 
 /* f5 — no room for a field: the icon, which opens the palette */
 .tl-rail[data-fit~="f5"] .tl-search { width: var(--tl-tap); height: var(--tl-tap); }

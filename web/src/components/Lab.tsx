@@ -547,7 +547,7 @@ const cycleTheme = () => setTheme(THEMES[(THEMES.indexOf(readTheme()) + 1) % THE
 // ships with the dot on, which is both correct for a first visit and identical
 // on the server, and this corrects it once localStorage has been consulted.
 function paintUnread(seen: Set<string>, view: string) {
-  const b = document.getElementById('notesBtn'); if (!b) return;
+  const b = document.getElementById('appMenuBtn'); if (!b) return;
   if (seen.has(view)) b.removeAttribute('data-unread');
   else b.setAttribute('data-unread', 'true');
 }
@@ -3754,7 +3754,7 @@ export default function Lab() {
          back to whatever was pressed to open it, in both cases. */
       if (e.key === 'Escape') {
         if (menu) closeMenu(true);
-        else if (notesOpen) { setNotesOpen(false); document.getElementById('notesBtn')?.focus(); }
+        else if (notesOpen) { setNotesOpen(false); document.getElementById('appMenuBtn')?.focus(); }
         return;
       }
       if (typing) return;
@@ -3925,7 +3925,7 @@ export default function Lab() {
     const kbd = (k: string) => <kbd className="tl-kbd tl-menu__kbd">{k}</kbd>;
     const sources = [...new Set(Object.values(VIEW_NOTES).map(n => n.src).filter(Boolean))];
     return (
-      <AnchoredMenu key={menuPage} open={menu === 'app'} anchorId="appMenuBtn" align="end" width={248}
+      <AnchoredMenu key={menuPage} open={menu === 'app'} anchorId="appMenuBtn" align="start" width={248}
         id="appMenu" label="Menu" onClose={closeMenu}>
         {menuPage === 'main' && (
           <>
@@ -3946,7 +3946,7 @@ export default function Lab() {
               </span>
             </div>
             <div className="tl-menu__sep" role="separator" />
-            {row(I.help, 'Notes for this view', () => { closeMenu(false); openNotes(true); }, kbd('?'))}
+            {row(I.help, 'Help for this view', () => { closeMenu(false); openNotes(true); }, kbd('?'))}
             {row(I.book, 'Sources & credits', () => setMenuPage('sources'),
               <span className="tl-menu__go" aria-hidden="true">{I.next}</span>)}
             <div className="tl-menu__sep" role="separator" />
@@ -4133,13 +4133,14 @@ export default function Lab() {
 
         {/* ══ TOP RAIL ═════════════════════════════════════════════════════ */}
         <header className="tl-rail" ref={railRef}>
-          {/* THE MARK IS THE BRAND AND NOTHING ELSE (round 3, Dec 2026). The menu
-              that used to hang off it is the app menu on the right now; the globe
-              is identity, not a control. */}
-          <span className="tl-mark" role="img" aria-label="Timeline — a visual atlas of history"
-            title="Timeline — a visual atlas of history">
+          {/* The globe opens the app menu: help, appearance, sources, reset, keys.
+              Its dot means this view's notes are unread. */}
+          <button type="button" className="tl-mark tl-iconbtn" id="appMenuBtn" data-unread="true"
+            aria-haspopup="menu" aria-expanded={menu === 'app'} aria-controls="appMenu"
+            aria-label="Menu: help, appearance, sources" title="Help & menu"
+            onClick={() => { setMenuPage('main'); setMenu(m => m === 'app' ? null : 'app'); }}>
             {I.mark}
-          </span>
+          </button>
 
           <div className="tl-rail__mid" ref={midRef} data-ovf={ovf || undefined}>
             {/* THE SWITCHER: three tabs, icon + label, one thumb that slides
@@ -4271,19 +4272,6 @@ export default function Lab() {
                 : <kbd className="tl-kbd">⌘K</kbd>}
             </div>
             </div>
-            <button className="tl-iconbtn" id="notesBtn" aria-expanded={notesOpen} aria-controls="fieldNotes"
-              aria-label="Field notes for this view" title="Field notes  ?"
-              data-unread="true"
-              onClick={() => openNotes(!notesOpen)}>
-              {I.help}
-            </button>
-            {/* THE APP MENU: appearance, notes, sources, reset, shortcuts. */}
-            <button type="button" className="tl-iconbtn" id="appMenuBtn"
-              aria-haspopup="menu" aria-expanded={menu === 'app'} aria-controls="appMenu"
-              aria-label="Menu" title="Menu"
-              onClick={() => { setMenuPage('main'); setMenu(m => m === 'app' ? null : 'app'); }}>
-              {I.more}
-            </button>
           </div>
         </header>
 
@@ -4922,8 +4910,8 @@ export default function Lab() {
           {/* ══ FIELD NOTES ═══════════════════════════════════════════════ */}
           <aside className="tl-pop" id="fieldNotes" role="dialog" aria-label="Field notes"
             hidden={!notesVis} data-anim={notesOpen ? 'in' : 'out'}
-            onAnimationEnd={onNotesAnimEnd} style={{ top: 12, right: 12 }}>
-            <span className="tl-pop__arrow" style={{ right: 48 }} aria-hidden="true" />
+            onAnimationEnd={onNotesAnimEnd} style={{ top: 12, left: 12 }}>
+            <span className="tl-pop__arrow" style={{ left: 14 }} aria-hidden="true" />
             <div className="tl-pop__hd">
               <h2 className="tl-pop__title" style={{ flex: 1, minWidth: 0 }}>{meta.name}</h2>
               <button type="button" className="tl-btn tl-btn--quiet tl-ob-basics"
@@ -4940,7 +4928,7 @@ export default function Lab() {
                 </button>
               )}
               <button className="tl-iconbtn" id="notesClose" aria-label="Close field notes"
-                onClick={() => { setNotesOpen(false); document.getElementById('notesBtn')?.focus(); }}>
+                onClick={() => { setNotesOpen(false); document.getElementById('appMenuBtn')?.focus(); }}>
                 {I.close}
               </button>
             </div>
