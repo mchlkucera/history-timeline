@@ -67,7 +67,8 @@
    Hints (Onboarding.tsx) positions it with a transform every frame, clear of
    the card, both bars and search; it lets pointer events through except on ×. */
 /* the live region holds no space: .tl-app is a grid and would give it a row */
-.tl-tips { position: fixed; top: 0; left: 0; width: 0; height: 0; }
+/* fixed makes it a stacking context, so the tip's layer is set here */
+.tl-tips { position: fixed; top: 0; left: 0; width: 0; height: 0; z-index: var(--tl-z-tip); }
 .tl-tip {
   position: fixed;
   left: 0; top: 0;
