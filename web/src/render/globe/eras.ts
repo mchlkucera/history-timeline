@@ -128,6 +128,10 @@ export const MARKS: { ma: number; name: string; rank: number }[] = [
   { ma: 252, name: 'Great Dying', rank: 6 },
   { ma: momentMa('Dinosaurs end', 66), name: 'Dinosaurs out', rank: 1 },
   { ma: 2.8, name: 'First Homo', rank: 10 },
+  // the other three of the big five mass extinctions (life.ts pulses the map at each)
+  { ma: 445, name: 'Ordovician extinction', rank: 12 },
+  { ma: 372, name: 'Devonian extinction', rank: 13 },
+  { ma: 201, name: 'Triassic extinction', rank: 11 },
 ];
 
 /** The moment a flat map standing at `ma` is at: the nearest one within 6% of

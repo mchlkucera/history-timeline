@@ -125,3 +125,21 @@ export function motionAt(ma: number): MotionFrame | null {
   if (onlyB.length) fade.push({ rings: onlyB, alpha: Math.min(1, 2 * f) });
   return { solid, fade };
 }
+
+/**
+ * ONE PLATE'S TURN AT AN AGE, for anything else that rides the plates (life.ts:
+ * a fossil site kept in today's coordinates and the index of the plate under
+ * it). The same slerp the coastlines get, as a 3×3 rotation matrix (a fresh
+ * copy), or null when the plate does not exist at either neighbouring age.
+ */
+export function plateMatrixAt(plate: number, ma: number): Float32Array | null {
+  const M = _m; if (!M) return null;
+  const q = M.q[plate]; if (!q) return null;
+  const A = M.ages, last = A.length - 1;
+  ma = Math.max(A[0], Math.min(A[last], ma));
+  let k = 0; while (k < last - 1 && A[k + 1] <= ma) k++;
+  const f = last === 0 ? 0 : Math.max(0, Math.min(1, (ma - A[k]) / (A[k + 1] - A[k])));
+  const hasA = q[4 * k] !== 0 || q[4 * k + 1] !== 0, hasB = k + 1 < A.length && (q[4 * k + 4] !== 0 || q[4 * k + 5] !== 0);
+  if (!hasA && !hasB) return null;
+  return Float32Array.from(plateMatrix(q, k, f, hasA || !hasB, hasB));
+}
