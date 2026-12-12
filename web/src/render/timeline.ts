@@ -8,7 +8,7 @@
 // old spreadsheets, live. One piecewise C1 scale (shared.ts tv/ty) runs the wheel from
 // a decade to the Big Bang with no mode switch; the old log toggle is dead.
 import {
-  $, BELIEFS, EVENTS, POLITIES, catColor, clamp, fitCanvas, fmtRange, fmtSpan, fmtYear, fontUI,
+  $, BELIEFS, EVENTS, POLITIES, canvasDpr, catColor, clamp, fmtRange, fmtSpan, fmtYear, fontUI,
   hideTip, reduceMotion, repaintOnFonts, showTip, tokens,
   tv, ty, VFULL, axisTicks, withA, hexHsl, varyColor, inkFor, clampV, clampDomain, mix, contrast,
   TimeStore, SelStore, evId, LANES, sharpnessOf,
@@ -41,6 +41,14 @@ import {
 import { beliefLifeEnd } from './subject';
 import { regionOn, subscribeRegions } from './regions';
 /** A region group's name in the gutter (layers.ts REGION_NAME) → its filter key. */
+/** One row of the arrangement as laneDefs() hands it to layout(). */
+type LaneDef = {
+  key: string; label: string; si: number | null; kind: 'group' | 'region' | 'movements' | 'person';
+  isCur: boolean; isRegion: boolean; dying?: boolean; layerId: string | null;
+  detail: Detail; hidden: boolean; grp: GNode | null; fold: string; temp: boolean;
+};
+/** Sheet px painted above and below the window (see THE SHEET AND THE PAINT). */
+const PAINT_OVERSCAN = 240;
 const REGION_KEY_OF: Record<string, string> = Object.fromEntries(
   Object.entries(REGION_NAME).filter(([k]) => k !== 'CO').map(([k, n]) => [n, k]));
 import {
@@ -1259,11 +1267,7 @@ export const TL = {
   // its group, `at` the old index — the order to re-insert in, and the
   // fallback when the neighbour has gone too.
   dying: new Map<string, { at: number; prev: string | null; gid: string | null }>(),
-  laneDefs(): {
-    key: string; label: string; si: number | null; kind: 'group' | 'region' | 'movements' | 'person';
-    isCur: boolean; isRegion: boolean; dying?: boolean; layerId: string | null;
-    detail: Detail; hidden: boolean; grp: GNode | null; fold: string; temp: boolean;
-  }[] {
+  laneDefs(): LaneDef[] {
     const out: any[] = [];
     // A NEW SELECTION WHOSE HOME LANE IS FOLDED OPENS IT, as a region does (below)
     const selS = SelStore.id;
@@ -1865,11 +1869,11 @@ export const TL = {
      the board, with the SAME admission test PHASE A gives a bar (the dial,
      the window, the rung, the selection) — keep the two in step. Keyed by
      lane key; a region's lanes share one entry. */
-  regionBars(byLane: Map<string, SpreadItem[]>, sel: string | null, rels: ReturnType<typeof relOf> | null, q: string) {
+  regionBars(defs: LaneDef[], byLane: Map<string, SpreadItem[]>, sel: string | null, rels: ReturnType<typeof relOf> | null, q: string) {
     type RB = { bars: Set<string>; essNames: Set<string>; matched: Set<string> };
     const byRegion = new Map<string, RB>();
     const out = new Map<string, { rb: RB; ess: boolean }>();
-    for (const def of this.laneDefs()) {
+    for (const def of defs) {
       if (def.kind === 'group' || def.hidden || !def.layerId) continue;
       const ld = layerDef(def.layerId);
       if (!ld || !['EU', 'ME', 'AS', 'AM'].includes(ld.subject) || ld.facet === 'all') continue;
@@ -2211,10 +2215,15 @@ export const TL = {
       capS: number; capE: number;
     }
     const drafts: Draft[] = [];
-    const region = this.regionBars(byLane, sel, rels, q);   // the fold and Essentials' claim, across lanes
+    // ONE laneDefs() PER LAYOUT. regionBars and phase A used to call it once each —
+    // it walks every layer and group, and the phone pan profile had the second walk
+    // as the hottest self-time inside layout(). Its side effects (opening a newly
+    // selected lane) are idempotent, so the second walk only ever returned the same rows.
+    const defs = this.laneDefs();
+    const region = this.regionBars(defs, byLane, sel, rels, q);   // the fold and Essentials' claim, across lanes
 
     // ══ PHASE A — what is visible, and how much height each row ASKS for ═════
-    for (const def of this.laneDefs()) {
+    for (const def of defs) {
       const laneId = def.key;
       const isCur = def.isCur;
       const dying = !!def.dying;
@@ -2912,8 +2921,63 @@ export const TL = {
     // last band is the same film the panel is painted on, which is what makes
     // "no visible join" true at every arrangement rather than only at tall ones.
     lay.H = Math.max(lay.H, this.HMAX);
-    const d = fitCanvas(this.cv, lay.H);
-    return d ? { cw: d.cw, H: lay.H, ctx: d.ctx, lay } : null;
+    const ctx = this.fitSheet(cw, lay.H);
+    return ctx ? { cw, H: lay.H, ctx, lay } : null;
+  },
+  /* ══ THE SHEET AND THE PAINT ═════════════════════════════════════════════
+     The phone audit: the plot was ONE canvas as tall as the whole board —
+     1170×3607 backing pixels at DPR 3 on first load, up to 7.6 MP zoomed in —
+     and every frame cleared, drew and composited all of it to show 844px.
+
+     So the two jobs that canvas did are now two elements. #zoomCanvas is still
+     the SHEET: board-tall in CSS, the thing the pointer lands on, the box every
+     `clientY - cv.getBoundingClientRect().top` in this file and in
+     layerpanel.ts measures from, and what gives .tl-view its scroll height. It
+     has a 1×1 backing store and draws nothing. The PAINT is a second canvas laid
+     over it (pointer-events: none), only as tall as the window plus OVERSCAN
+     above and below, moved down the sheet with a transform, and drawn through a
+     translated transform — so every draw call keeps working in sheet
+     coordinates and nothing upstream had to learn a second y.
+
+     Why overscan rather than sticky: the paint scrolls WITH the sheet between
+     repaints (the compositor moves it, as it moved the tall canvas), and every
+     real scroll repaints anyway (onScroll — the masthead is pinned to the window).
+     So a fling only shows ground if one frame scrolls further than OVERSCAN. */
+  _paint: null as HTMLCanvasElement | null,
+  _drawTop: 0,
+  _drawH: 0,
+  fitSheet(cw: number, H: number): CanvasRenderingContext2D | null {
+    const cv = this.cv; if (!cv || !cw) return null;
+    const hpx = H + 'px';
+    if (cv.style.height !== hpx) cv.style.height = hpx;
+    if (cv.width !== 1 || cv.height !== 1) { cv.width = 1; cv.height = 1; }
+    let pc = this._paint;
+    if (!pc || pc.parentElement !== cv.parentElement) {
+      pc = this._paint = pc || document.createElement('canvas');
+      pc.id = 'zoomPaint';
+      pc.setAttribute('aria-hidden', 'true');
+      Object.assign(pc.style, { position: 'absolute', left: '0', top: '0', width: '100%', pointerEvents: 'none', willChange: 'transform' });
+      cv.parentElement?.appendChild(pc);
+    }
+    const sc = this.scroller();
+    const view = sc && sc.clientHeight ? sc.clientHeight : H;
+    const top = sc ? sc.scrollTop : 0;
+    const ch = Math.min(H, Math.ceil(view + 2 * PAINT_OVERSCAN));
+    const t0 = Math.max(0, Math.min(H - ch, Math.round(top - PAINT_OVERSCAN)));
+    const dpr = canvasDpr();
+    const bw = Math.round(cw * dpr), bh = Math.round(ch * dpr);
+    if (pc.width !== bw || pc.height !== bh) { pc.width = bw; pc.height = bh; pc.style.height = ch + 'px'; }
+    const tf = `translateY(${t0}px)`;
+    if (pc.style.transform !== tf) pc.style.transform = tf;
+    this._drawTop = t0; this._drawH = ch;
+    const ctx = pc.getContext('2d')!;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, -t0 * dpr);
+    return ctx;
+  },
+  /** The window has left the painted strip (an anchor's echo that no paint follows). */
+  paintStale(): boolean {
+    const sc = this.scroller(); if (!sc || !this._paint) return false;
+    return sc.scrollTop < this._drawTop || sc.scrollTop + sc.clientHeight > this._drawTop + this._drawH;
   },
   boxes: [] as any[],
   /**
@@ -3366,8 +3430,10 @@ export const TL = {
     if (!this._cueDone) { try { this._cueDone = localStorage.getItem(CUE_KEY) === '1'; } catch { /* private mode */ } }
     const done = () => { this._cueDone = true; try { localStorage.setItem(CUE_KEY, '1'); } catch { /* private mode */ } };
     if (st.top >= 8 && !this._cueDone && this._cueT) done();
-    const over = !!document.querySelector('#fieldNotes:not([hidden]), .tl-menu--at:not([hidden]), #searchSugg:not([hidden])');
-    const cueOn = st.top < 8 && !this._cueDone && !over;
+    // the selector runs only while the cue could still show: once it is done (or
+    // the sheet is scrolled) the answer cannot change anything, and this runs every frame
+    const cueOn = st.top < 8 && !this._cueDone
+      && !document.querySelector('#fieldNotes:not([hidden]), .tl-menu--at:not([hidden]), #searchSugg:not([hidden])');
     if (cueOn && !this._cueT) this._cueT = window.setTimeout(() => { done(); if (this._cue) this._cue.style.opacity = '0'; }, 3500);
     this._cue!.style.opacity = cueOn ? '1' : '0';
     // CLEAR OF CONTROLS. The panel shares this bottom-right corner, and the cue
@@ -3401,6 +3467,8 @@ export const TL = {
     this._yEcho = -1;
     // the rail now, only when no paint follows: render() places it itself
     if (echo) this.updateRail();
+    // …unless the echo carried the window off the painted strip (see THE SHEET AND THE PAINT)
+    if (echo && this.paintStale()) { this.schedule(false); return; }
     // THE SELECTION RIDES THE WINDOW TOO (see drawDock), so a scroll with
     // something selected is a repaint even when the pointer is not over the plot.
     // …and THE MASTHEAD is pinned to the window (drawMast), so every real
@@ -3714,8 +3782,9 @@ export const TL = {
   _dockSnap: null as null | { c: HTMLCanvasElement; x: number; y: number; w: number; h: number; id: string },
   grabDock(G: number, cw: number) {
     const id = SelStore.id, real = id ? this.markBox(id) : null;
-    if (!id || !real || real.kind !== 'spread' || !this.cv) { if (this._dockSnap) this._dockSnap.id = ''; return; }
-    const k = this.cv.width / (this.cv.clientWidth || 1);
+    const pc = this._paint;
+    if (!id || !real || real.kind !== 'spread' || !pc) { if (this._dockSnap) this._dockSnap.id = ''; return; }
+    const k = pc.width / (pc.clientWidth || 1);
     const x = Math.max(G, real.x - 2), x1 = Math.min(cw, real.x + real.w + 2), y = real.y - 2, h = real.h + 4;
     if (x1 <= x || h <= 0) { if (this._dockSnap) this._dockSnap.id = ''; return; }
     const c = this._dockSnap?.c || document.createElement('canvas');
@@ -3723,7 +3792,7 @@ export const TL = {
     if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; }
     const g = c.getContext('2d'); if (!g) return;
     g.clearRect(0, 0, pw, ph);
-    g.drawImage(this.cv, x * k, y * k, pw, ph, 0, 0, pw, ph);
+    g.drawImage(pc, x * k, (y - this._drawTop) * k, pw, ph, 0, 0, pw, ph);   // paint y = sheet y − its top
     this._dockSnap = { c, x, y, w: pw / k, h: ph / k, id };
   },
   /** Back to its row: the sheet scrolls until the real mark sits mid-window. */
@@ -3753,7 +3822,7 @@ export const TL = {
     const sst = this.scrollState();
     // the window onto the sheet, for what may ask for a picture (thumbnails)
     const vTop = sst.view ? sst.top : 0, vBot = sst.view ? sst.top + sst.view : H;
-    const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+    const dpr = canvasDpr();                         // the paint's own scale (capped, shared.ts)
     ctx.fillStyle = T.panel; ctx.fillRect(0, 0, cw, H);
     const { G, Wp, lanes, sel, rels, q } = lay;
     this.boxes = [];

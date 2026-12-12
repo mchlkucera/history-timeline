@@ -656,7 +656,21 @@ export function axisTicks(d0: number, d1: number, px: number): { y: number; labe
 // ---------- colour utilities shared by the timeline family ----------
 // Canvas gradients interpolate in straight RGBA, so fading a hex to `transparent` runs
 // it through grey — always fade to the colour's own zero-alpha form instead.
-export function withA(c: string, a: number) {
+// MEMOISED. withA / mix / toRgb are regex parsers called per bar per frame (Flow alone
+// calls them thousands of times a pan frame) with a small, repeating set of inputs. A
+// Map per helper turns each into one lookup; the cap only guards against continuously
+// varying alphas (fades), which would otherwise grow the map for ever.
+const COLOR_CACHE_MAX = 4096;
+function memo<V>(m: Map<string, V>, k: string, f: () => V): V {
+  let v = m.get(k);
+  if (v === undefined) { if (m.size >= COLOR_CACHE_MAX) m.clear(); v = f(); m.set(k, v); }
+  return v;
+}
+const withACache = new Map<string, string>();
+const toRgbCache = new Map<string, [number, number, number] | null>();
+const mixCache = new Map<string, string>();
+export function withA(c: string, a: number) { return memo(withACache, c + '|' + a, () => withAraw(c, a)); }
+function withAraw(c: string, a: number) {
   let m = /^#([0-9a-f]{3,8})$/i.exec(c);
   if (m) {
     let h = m[1]; if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
@@ -691,7 +705,8 @@ export function hslHex(h: number, s: number, l: number): string {
   return '#' + q(r) + q(g) + q(b);
 }
 /** Parse #rgb / #rrggbb / rgb() / rgba() to [r,g,b]. null on anything else. */
-export function toRgb(c: string): [number, number, number] | null {
+export function toRgb(c: string): [number, number, number] | null { return memo(toRgbCache, c, () => toRgbRaw(c)); }
+function toRgbRaw(c: string): [number, number, number] | null {
   let m = /^#([0-9a-f]{3,8})$/i.exec(c.trim());
   if (m) {
     let h = m[1]; if (h.length === 3 || h.length === 4) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
@@ -711,7 +726,8 @@ export function toRgb(c: string): [number, number, number] | null {
  * little way toward the ground, so what lands on screen is the token — softened, not
  * drained — and the LOD / dim / edge fades still multiply on top exactly as before.
  */
-export function mix(a: string, b: string, t: number): string {
+export function mix(a: string, b: string, t: number): string { return memo(mixCache, a + '|' + b + '|' + t, () => mixRaw(a, b, t)); }
+function mixRaw(a: string, b: string, t: number): string {
   const A = toRgb(a), B = toRgb(b);
   if (!A || !B) return a;
   const q = (i: number) => Math.round(A[i] + (B[i] - A[i]) * t).toString(16).padStart(2, '0');
@@ -1233,9 +1249,17 @@ export function setText(el: Element | null, v: string) {
   else el.textContent = v;
 }
 
+/** The backing-store scale every 2D canvas uses. CAPPED AT 2: a DPR-3 phone paints 2.25x
+ *  the pixels of DPR 2 for text that reads the same at arm's length — measured on the map,
+ *  the cap took load TBT 673 -> 250 ms and scrub long tasks 550 -> 119 ms. */
+export const MAX_CANVAS_DPR = 2;
+export function canvasDpr() {
+  const d = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+  return Math.min(d, MAX_CANVAS_DPR);
+}
 export function fitCanvas(cv: HTMLCanvasElement, h: number) {
   const cw = cv.clientWidth || cv.parentElement!.clientWidth; if (!cw) return null;
-  const dpr = devicePixelRatio || 1;
+  const dpr = canvasDpr();
   if (cv.width !== Math.round(cw * dpr) || cv.height !== Math.round(h * dpr)) {
     cv.width = Math.round(cw * dpr); cv.height = Math.round(h * dpr); cv.style.height = h + 'px';
   }
