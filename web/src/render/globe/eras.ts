@@ -55,6 +55,29 @@ export const ERAS: { name: string; from: number; to: number; tone: number }[] = 
   { name: 'Cenozoic', from: 66, to: 0, tone: 5 },
 ];
 export const eraAt = (ma: number) => ERAS.find(e => ma <= e.from && ma >= e.to) ?? ERAS[ERAS.length - 1];
+/** The tones as canvas colours (globe.css paints the same six as rgba). */
+export const ERA_RGB: [number, number, number][] = [
+  [196, 72, 40], [214, 128, 60], [120, 140, 110], [70, 130, 140], [90, 140, 80], [200, 170, 70],
+];
+/** One rung below ERAS, oldest first (ICS 2023/09): the Phanerozoic and Proterozoic
+ *  periods, and for the Archean, which has no periods, its four eras. The Hadean
+ *  has no subdivision, so it has no row. */
+export const PERIODS: { name: string; from: number; to: number }[] = [
+  { name: 'Eoarchean', from: 4000, to: 3600 }, { name: 'Paleoarchean', from: 3600, to: 3200 },
+  { name: 'Mesoarchean', from: 3200, to: 2800 }, { name: 'Neoarchean', from: 2800, to: 2500 },
+  { name: 'Siderian', from: 2500, to: 2300 }, { name: 'Rhyacian', from: 2300, to: 2050 },
+  { name: 'Orosirian', from: 2050, to: 1800 }, { name: 'Statherian', from: 1800, to: 1600 },
+  { name: 'Calymmian', from: 1600, to: 1400 }, { name: 'Ectasian', from: 1400, to: 1200 },
+  { name: 'Stenian', from: 1200, to: 1000 }, { name: 'Tonian', from: 1000, to: 720 },
+  { name: 'Cryogenian', from: 720, to: 635 }, { name: 'Ediacaran', from: 635, to: 538.8 },
+  { name: 'Cambrian', from: 538.8, to: 485.4 }, { name: 'Ordovician', from: 485.4, to: 443.8 },
+  { name: 'Silurian', from: 443.8, to: 419.2 }, { name: 'Devonian', from: 419.2, to: 358.9 },
+  { name: 'Carboniferous', from: 358.9, to: 298.9 }, { name: 'Permian', from: 298.9, to: 251.9 },
+  { name: 'Triassic', from: 251.9, to: 201.4 }, { name: 'Jurassic', from: 201.4, to: 145 },
+  { name: 'Cretaceous', from: 145, to: 66 }, { name: 'Paleogene', from: 66, to: 23.03 },
+  { name: 'Neogene', from: 23.03, to: 2.58 }, { name: 'Quaternary', from: 2.58, to: 0 },
+];
+export const periodAt = (ma: number) => PERIODS.find(p => ma <= p.from && ma >= p.to) ?? null;
 
 /**
  * THE NAMED MOMENTS — the ticks on the slider and the caption that appears when
@@ -76,6 +99,14 @@ export const MOMENTS: Moment[] = [
   { ma: 66, label: 'Dinosaurs end', note: 'An asteroid hits Chicxulub, Mexico. The non-bird dinosaurs go; mammals inherit the continents.' },
   { ma: 0, label: 'Today', note: 'The continents as we draw them — still moving, a few centimetres a year.' },
 ];
+
+/** The moment a flat map standing at `ma` is at: the nearest one within 6% of
+ *  the age, so 650 Ma is still Snowball Earth and 10 Ma is not "Today". */
+export function momentAt(ma: number): Moment | null {
+  let best: Moment | null = null, bd = Infinity;
+  for (const m of MOMENTS) { const d = Math.abs(m.ma - ma); if (d <= 0.06 * ma && d < bd) { bd = d; best = m; } }
+  return best;
+}
 
 export function momentNear(ma: number): Moment | null {
   const p = posOf(ma);
