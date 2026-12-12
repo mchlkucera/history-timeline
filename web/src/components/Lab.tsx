@@ -24,7 +24,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   catColor, clampDomain, fmtBig, fmtRange, fmtSpan, fmtYear, GEO, hideTip, initData, onAtlas, setGotoTab, setHidden, setLanes, setText, setVar, SelStore,
-  TimeStore, tokens, tv, ty, warmAtlas, YMAX, YMIN, YREF,
+  TimeStore, tokens, tv, ty, warmAtlas, YMAX, YMIN, YNOW, YREF,
   type Datasets,
 } from '@/render/shared';
 import { buildRelIndex } from '@/render/relations';
@@ -1230,7 +1230,7 @@ function readUrl(): UrlState {
     return {
       v: rv && isLegacyMap(rv) ? 'map' : rv && (ORDER as string[]).includes(rv) ? rv as ViewId : null,
       layer: rv && isLegacyMap(rv) ? LEGACY_MAP[rv] : null,
-      y: Number.isFinite(y) && y >= YMIN && y <= YMAX ? Math.round(y) : null,
+      y: Number.isFinite(y) && y >= YMIN ? Math.min(Math.round(y), YNOW) : null,   // ?y= past today lands on today
       s: Number.isFinite(sp) && sp > 0 ? sp : null,
       sel: (q.get('sel') || '').slice(0, 200) || null,
     };
@@ -1864,7 +1864,7 @@ export default function Lab() {
   const railStep = (dir: number, r = ctlStep()) => {
     const here = railNow(); if (!here) return;
     stopSpanPlay();
-    scrubTo(Math.max(YMIN, Math.min(YMAX, here.year + dir * r)), true);
+    scrubTo(Math.max(YMIN, Math.min(YNOW, here.year + dir * r)), true);
   };
 
   /* THE STEP LABEL: "+100 y" by the pill while stepping, gone LABEL_MS after
@@ -1945,7 +1945,7 @@ export default function Lab() {
       if (Math.abs(cur.year - p.at) > r) p.at = cur.year;      // a wheel or drag moved it: go on from there
       const dt = Math.min(0.1, (now - p.t) / 1000); p.t = now;
       const want = p.at + r * PLAY_STEPS_PER_S * dt;
-      scrubTo(Math.min(YMAX, want), true);
+      scrubTo(Math.min(YNOW, want), true);
       const got = railNow()?.year ?? want;
       if (got < want - r / 2) { stopSpanPlay(); return; }     // the window is up against today
       p.at = want;
@@ -2476,6 +2476,7 @@ export default function Lab() {
    */
   const scrubTo = (y: number, live: boolean) => {
     const v = viewRef.current;
+    y = Math.min(y, YNOW);                 // no view stands past today (shared.ts YNOW)
     if (v === 'map') { WorldMap.stop(); WorldMap.goYear(y); return; }   // the year, not the nearest snapshot's
     if (v === 'pop') {
       if (!Pop.slices().length) return;
@@ -2529,7 +2530,7 @@ export default function Lab() {
     const y = parseYear(yearEdit.text, YREF);
     if (y === null) { setYearEdit({ text: yearEdit.text, bad: yearEdit.bad + 1 }); return; }
     closeYearEdit(false);
-    scrubTo(Math.max(YMIN, Math.min(YMAX, y)), false);
+    scrubTo(Math.max(YMIN, Math.min(YNOW, y)), false);
   };
 
   /* ═══ THE SEARCH DROPDOWN ════════════════════════════════════════════════

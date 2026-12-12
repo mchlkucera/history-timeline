@@ -31,7 +31,7 @@
 // hover tip, the region veil — lives in this file.
 import '../styles/maplayers.css';
 import {
-  EVENTS, POLITIES, SelStore, TimeStore, catColor, clamp, evId, fmtRange, fontUI, hexOklch, hideTip,
+  EVENTS, POLITIES, SelStore, TimeStore, catColor, clamp, evId, fmtRange, fmtYear, fontUI, hexOklch, hideTip,
   maxChroma, mix, oklchHex, showTip, textW, tokens, type Tokens,
 } from './shared';
 import { anyRegionOff, regionOfPolity, regionOn, regionsOff, subscribeRegions, type RegionKey } from './regions';
@@ -245,6 +245,13 @@ function rgba(hex: string, a: number): string {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
 
+/** `t` cut with an ellipsis to fit `w` px in the context's current font. */
+function fitText(ctx: CanvasRenderingContext2D, t: string, w: number): string {
+  if (ctx.measureText(t).width <= w) return t;
+  while (t.length > 1 && ctx.measureText(t + '…').width > w) t = t.slice(0, -1);
+  return t.trimEnd() + '…';
+}
+
 /** The land with no borders on it: the atlas's own "nobody named" ground
  *  (map.ts TINT.neutral, NEUTRAL_C), so switching Borders off reads as the same
  *  world with the claims lifted, not as a different map. */
@@ -266,9 +273,11 @@ export function plainLand(T: Tokens, light: boolean): string {
 interface Field { it: Item; x: number; y: number; r: number; sx: number; col: string; a: number; trail: number[][] }
 const FIELD_HUES = [28, 62, 100, 148, 186, 220, 256, 290, 322, 352];
 const hashOf = (t: string) => { let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619) >>> 0; return h; };
-function fieldColor(id: string, light: boolean): string {
-  const h = FIELD_HUES[hashOf(id) % FIELD_HUES.length], L = light ? 0.64 : 0.72;
-  return oklchHex(L, Math.min(0.12, maxChroma(L, h) * 0.95), h);
+function fieldColor(id: string, light: boolean, hi = hashOf(id) % FIELD_HUES.length): string {
+  // a step deeper and more saturated than before (owner, 12. 12. 2026: "very hard
+  // to see"): on the pale light ground a 0.64 wash read as grey
+  const h = FIELD_HUES[hi % FIELD_HUES.length], L = light ? 0.60 : 0.74;
+  return oklchHex(L, Math.min(0.15, maxChroma(L, h) * 0.95), h);
 }
 const FQ = 1.25;                                   // offscreen pixels per world unit
 const FK = 1.6;                                    // alpha headroom: faint wide fields band in 8 bits
@@ -276,6 +285,57 @@ let _fcv: { cv: HTMLCanvasElement; key: string; fields: Field[] } | null = null;
 /** Habitation clipped to the land, in world units: a pan redraws one image, not a clip */
 let _pcv: { cv: HTMLCanvasElement; key: string } | null = null;
 let _ftmp: HTMLCanvasElement | null = null;
+let _fmask: HTMLCanvasElement | null = null;
+/** How strongly the field picture is laid on the land: the modest contrast bump
+ *  that came with the land clip (the sea no longer takes a share of the wash). */
+const FIELD_GAIN = 1.45;
+/** How far past the coast a field may reach, in degrees: a thin allowance so a
+ *  port's glow does not stop dead at the waterline. */
+const COAST_DEG = 0.2;
+
+/* THE FIELD STYLES. One function per look, each painting every field into a
+   world-unit canvas (already scaled by FQ). paintFields owns everything around
+   it — the cache, the land clip, the blur, the key — so a new look (from the
+   design variants the owner is choosing between) is one more function here and
+   one line in FIELD_STYLE. Alpha is in FK headroom units: drawn at 1/FK later. */
+type FieldStyle = (g: CanvasRenderingContext2D, fields: Field[]) => void;
+
+/** GLOW: a few overlapping soft lobes per field, an organic edge seeded per item;
+ *  a spread's earlier footprint stays as a fainter trail. */
+const glowStyle: FieldStyle = (g, fields) => {
+  const blob = (x: number, y: number, r: number, sx: number, col: string, a: number, seed: number) => {
+    g.save(); g.translate(x, y); g.scale(sx, 1);
+    const lobes: number[][] = [[0, 0, r * 0.85, a]];
+    for (let i = 0; i < 5; i++) {
+      const t = (seed % 628) / 100 + i * 1.2566, rnd = ((seed >>> (i * 3)) & 7) / 7;
+      lobes.push([Math.cos(t) * r * 0.42, Math.sin(t) * r * 0.42, r * (0.48 + 0.25 * rnd), a * 0.55]);
+    }
+    for (const [ox, oy, rr, aa] of lobes) {
+      const gr = g.createRadialGradient(ox, oy, 0, ox, oy, rr);
+      const ak = Math.min(1, aa * FK);
+      gr.addColorStop(0, rgba(col, ak)); gr.addColorStop(0.45, rgba(col, ak * 0.7)); gr.addColorStop(1, rgba(col, 0));
+      g.fillStyle = gr; g.fillRect(ox - rr, oy - rr, rr * 2, rr * 2);
+    }
+    g.restore();
+  };
+  for (const f of fields) {
+    const seed = hashOf(f.it.id);
+    for (const [x, y, r, sx] of f.trail) blob(x, y, Math.max(r, 1.5), sx, f.col, f.a * 0.3, seed);
+    blob(f.x, f.y, Math.max(f.r, 1.5), f.sx, f.col, f.a, seed);
+  }
+};
+/** The look in use. Swap here. */
+const FIELD_STYLE: FieldStyle = glowStyle;
+
+/** What the Ideas / Tech & trade key calls the fields, and its ⓘ line. */
+const FIELD_WHAT: Record<'ideas' | 'tech' | 'both', [string, string]> = {
+  tech: ['Tech & trade', 'Where each technology began and how far it had spread by this year. Modelled.'],
+  ideas: ['Ideas', 'Where each idea began and how far it had spread by this year. Modelled.'],
+  both: ['Ideas, tech & trade', 'Where each idea and technology began and how far it had spread by this year. Modelled.'],
+};
+/** The key card: at most this wide, this many entries, this far in from the right
+ *  (population.ts LEGEND_R, so it lines up with Habitation's and clears the zoom buttons). */
+const KEY_W = 220, KEY_N = 6, KEY_R = 58;
 
 export const MapLayers = {
   on: { ...DEFAULT } as Record<LayerId, boolean>,
@@ -494,7 +554,7 @@ export const MapLayers = {
       if (it.kind !== 'person') {
         const fl = fieldOf.get(it.id);
         ctx.font = fontS; ctx.textAlign = 'center';
-        halo(it.label, p.cx, p.cy, mix(fl ? fl.col : hue, T.ink, 0.5));
+        halo(it.label, p.cx, p.cy, mix(fl ? fl.col : hue, T.ink, 0.62));   // the name reads first, the hue second
         if (on) { ctx.fillStyle = T.ink; ctx.fillRect(p.cx - p.w / 2, p.cy + 8, p.w, 1.5); }
         this._hits.push({ id: it.id, b: [p.cx - p.w / 2 - 3, p.cy - 9, p.cx + p.w / 2 + 3, p.cy + 9], it });
         continue;
@@ -696,8 +756,19 @@ export const MapLayers = {
       const it = { ...it0, lat, lon, r: km };
       out.push({
         it, x: host.px(lon), y: host.py(lat), r: km * wpk, sx: 1 / Math.max(0.35, Math.cos(lat * Math.PI / 180)),
-        col: dim ? mix(fieldColor(it.id, light), plainLand(tokens(), light), 0.6) : fieldColor(it.id, light), a: Math.min(a, 0.6), trail,
+        col: '', a: Math.min(a, 0.6), trail,
       });
+    }
+    // NO TWO FIELDS IN ONE YEAR SHARE A HUE while there are hues to go round, so
+    // the key's swatches can be told apart: each keeps its own (hashed) hue unless
+    // a bigger field already has it, then takes the next free one
+    const used = new Set<number>(), ground = plainLand(tokens(), light);
+    for (const f of [...out].sort((p, q) => q.a * q.r - p.a * p.r)) {
+      let hi = hashOf(f.it.id) % FIELD_HUES.length;
+      if (used.size < FIELD_HUES.length) while (used.has(hi)) hi = (hi + 1) % FIELD_HUES.length;
+      used.add(hi);
+      const c = fieldColor(f.it.id, light, hi);
+      f.col = !geoOn(f.it.lon, f.it.lat) && f.it.id !== sel ? mix(c, ground, 0.6) : c;
     }
     return out;
   },
@@ -705,7 +776,10 @@ export const MapLayers = {
   paintFields(ctx: CanvasRenderingContext2D, host: MapHost, dim: Dim, T: Tokens) {
     const light = (hexOklch(T.bg)[0] || 1) > 0.5;
     const year = host.exactYear();
-    const key = `${year.toFixed(1)}|${[...regionsOff()].join('')}|${this.on.ideas}|${this.on.tech}|${SelStore.id}|${light}|${host.MW}x${host.MH}|${EVENTS.length}|${REL.spreads.length}`;
+    // the land is in the key: at boot the atlas is not in yet, and a picture
+    // cached unclipped then would keep its sea until the year changed
+    const land = host.landPath(host.year());
+    const key = `${year.toFixed(1)}|${host.year()}|${land ? 1 : 0}|${[...regionsOff()].join('')}|${this.on.ideas}|${this.on.tech}|${SelStore.id}|${light}|${host.MW}x${host.MH}|${EVENTS.length}|${REL.spreads.length}`;
     // a pan keeps the year: the fields, and their picture, are the last ones
     this._fields = _fcv && _fcv.key === key ? _fcv.fields : this.fieldsAt(host, year, light);
     if (!this._fields.length) return;
@@ -717,38 +791,36 @@ export const MapLayers = {
       const g = tmp.getContext('2d')!;
       g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H);
       g.scale(FQ, FQ);
-      // a field is a few overlapping lobes, not a disc: an organic edge, seeded per item
-      const blob = (x: number, y: number, r: number, sx: number, col: string, a: number, seed: number) => {
-        g.save(); g.translate(x, y); g.scale(sx, 1);
-        const lobes: number[][] = [[0, 0, r * 0.85, a]];
-        for (let i = 0; i < 5; i++) {
-          const t = (seed % 628) / 100 + i * 1.2566, rnd = ((seed >>> (i * 3)) & 7) / 7;
-          lobes.push([Math.cos(t) * r * 0.42, Math.sin(t) * r * 0.42, r * (0.48 + 0.25 * rnd), a * 0.55]);
-        }
-        for (const [ox, oy, rr, aa] of lobes) {
-          const gr = g.createRadialGradient(ox, oy, 0, ox, oy, rr);
-          const ak = Math.min(1, aa * FK);
-          gr.addColorStop(0, rgba(col, ak)); gr.addColorStop(0.45, rgba(col, ak * 0.7)); gr.addColorStop(1, rgba(col, 0));
-          g.fillStyle = gr; g.fillRect(ox - rr, oy - rr, rr * 2, rr * 2);
-        }
-        g.restore();
-      };
-      for (const f of this._fields) {
-        const seed = hashOf(f.it.id);
-        for (const [x, y, r, sx] of f.trail) blob(x, y, Math.max(r, 1.5), sx, f.col, f.a * 0.3, seed);
-        blob(f.x, f.y, Math.max(f.r, 1.5), f.sx, f.col, f.a, seed);
-      }
+      FIELD_STYLE(g, this._fields);
       // one soft pass: the gradients' 8-bit dither otherwise shows as a fine grid once scaled up
       const out = cv.getContext('2d')!;
+      out.setTransform(1, 0, 0, 1, 0, 0);
+      out.globalCompositeOperation = 'source-over';
       out.clearRect(0, 0, W, H);
       out.filter = 'blur(1.5px)'; out.drawImage(tmp, 0, 0); out.filter = 'none';
+      // ON THE LAND, NOT THE SEA (owner, 12. 12. 2026: "it should mostly show up
+      // on the land"): the picture is cut to the year's land, plus a thin coast.
+      if (land) {
+        // one mask, land plus a thin coast, then kept where the mask is
+        const m = _fmask || (_fmask = document.createElement('canvas'));
+        if (m.width !== W || m.height !== H) { m.width = W; m.height = H; }
+        const mg = m.getContext('2d')!;
+        mg.setTransform(1, 0, 0, 1, 0, 0); mg.clearRect(0, 0, W, H);
+        mg.setTransform(FQ, 0, 0, FQ, 0, 0);
+        mg.fillStyle = '#000'; mg.fill(land);
+        mg.lineJoin = 'round'; mg.strokeStyle = '#000';
+        mg.lineWidth = 2 * COAST_DEG * host.MH / 145; mg.stroke(land);
+        out.globalCompositeOperation = 'destination-in';
+        out.drawImage(m, 0, 0);
+        out.globalCompositeOperation = 'source-over';
+      }
       _fcv = { cv, key, fields: this._fields };
     }
     const s = this._fs = host.k * dim.s0;
     ctx.save();
     ctx.translate(host.tx, host.ty); ctx.scale(s / FQ, s / FQ);
     ctx.imageSmoothingEnabled = true; (ctx as any).imageSmoothingQuality = 'low';   // soft pictures; 'high' costs a frame on software canvases
-    ctx.globalAlpha = 1 / FK;
+    ctx.globalAlpha = Math.min(1, FIELD_GAIN / FK);
     ctx.drawImage(_fcv.cv, 0, 0);
     ctx.restore();
     // the selected field gets its edge, so "where did it get" has an answer
@@ -883,8 +955,86 @@ export const MapLayers = {
     ctx.textAlign = 'left';
   },
 
-  /** Keys on top of everything: Habitation's ramp. */
+  /** Keys on top of everything: Habitation's ramp and the fields' swatches, as
+   *  sections of ONE card when both are on. */
   paintKeys(ctx: CanvasRenderingContext2D, dim: Dim) {
-    if (this.wash() === 'pop' && this._heat) Pop.legendHeat(ctx, dim.cw, dim.ch, tokens(), this._heat.lut);
+    const heat = this.wash() === 'pop' && this._heat ? this._heat : null;
+    if (!this.legendFields(ctx, dim, heat) && heat) Pop.legendHeat(ctx, dim.cw, dim.ch, tokens(), heat.lut);
+  },
+
+  /**
+   * THE FIELDS' KEY. "Keep this window here professional and condensed" (owner,
+   * 12. 12. 2026): a small caps title with the year, the biggest fields drawn in
+   * this year as a tight swatch list (two columns past four), and the one line on
+   * what it is behind an ⓘ (hover, or a tap). Fits its content, at most KEY_W;
+   * Habitation's corner, type scale and tokens. With Habitation on, its ramp is
+   * the card's first section. Returns false when there is nothing to key.
+   */
+  legendFields(ctx: CanvasRenderingContext2D, dim: Dim, heat: { lut: Uint8ClampedArray } | null): boolean {
+    const host = this.host;
+    if (!host || host.deep() || !(this.on.ideas || this.on.tech)) return false;
+    const shown = this._fields.filter(f => this.on[f.it.layer] && f.a >= 0.04);
+    if (!shown.length) return false;
+    const T = tokens();
+    const which = this.on.ideas && this.on.tech ? 'both' : this.on.tech ? 'tech' : 'ideas';
+    const [name, info] = FIELD_WHAT[which];
+    const head = `${name} · ${fmtYear(TimeStore.year)}`.toUpperCase();
+    // the biggest on the ground first: reach times strength, one entry per name
+    const seen = new Set<string>();
+    const rows = [...shown].sort((p, q) => q.a * q.r - p.a * p.r)
+      .filter(f => !seen.has(f.it.label) && (seen.add(f.it.label), true));
+    const list = rows.slice(0, KEY_N), more = rows.length - list.length;
+    const cols = list.length > 4 ? 2 : 1, perCol = Math.ceil(list.length / cols);
+    const P = 11, SW = 14, GAP = 10, LH = 16;
+    // width from the content: the title, or the widest entry per column, capped
+    ctx.save();
+    ctx.font = fontUI(11, 650); (ctx as any).letterSpacing = '0.6px';
+    const headW = ctx.measureText(head).width + 18;          // + the ⓘ
+    (ctx as any).letterSpacing = '0px';
+    ctx.font = fontUI(12);
+    const labW = Math.max(...list.map(f => ctx.measureText(f.it.label.replace(/^The /, '')).width));
+    const w = Math.min(KEY_W, Math.max(headW, cols * (SW + labW) + (cols - 1) * GAP, heat ? 196 : 0) + 2 * P);
+    const colW = (w - 2 * P - (cols - 1) * GAP) / cols;
+    const hHeat = heat ? 52 : 0;
+    const hF = 24 + perCol * LH + (more ? 14 : 0) + 6;
+    const h = hHeat + hF;
+    const x = dim.cw - w - KEY_R, y = dim.ch - h - 12;
+    ctx.fillStyle = T.panel; ctx.globalAlpha = .93; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1;
+    ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.strokeRect(x + .5, y + .5, w - 1, h - 1);
+    if (heat) {
+      Pop.heatKeyBody(ctx, x, y, w, T, heat.lut);
+      ctx.strokeStyle = T.line; ctx.beginPath(); ctx.moveTo(x + P, y + hHeat + .5); ctx.lineTo(x + w - P, y + hHeat + .5); ctx.stroke();
+    }
+    const fy = y + hHeat;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = T.ink2; ctx.font = fontUI(11, 650); (ctx as any).letterSpacing = '0.6px';
+    const ht = fitText(ctx, head, w - 2 * P - 18);
+    ctx.fillText(ht, x + P, fy + 16);
+    const tw = ctx.measureText(ht).width;
+    (ctx as any).letterSpacing = '0px';
+    // the ⓘ: what the layer is, on hover or a tap
+    const ix = x + P + tw + 10, iy = fy + 12;
+    ctx.strokeStyle = T.ink3; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(ix, iy, 5.5, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = T.ink3; ctx.font = fontUI(9, 700); ctx.textAlign = 'center';
+    ctx.fillText('i', ix, iy + 3.2);
+    ctx.textAlign = 'left';
+    const tip = `<div class=t>${name}</div><div class=m>${info}</div>`;
+    this._hits.push({ id: 'key:fields', b: [ix - 8, iy - 8, ix + 8, iy + 8], tip, act: at => showTip(at.x + at.width / 2, at.y + at.height / 2, tip) });
+    ctx.font = fontUI(12);
+    list.forEach((f, i) => {
+      const c = Math.floor(i / perCol), r = i % perCol;
+      const cx = x + P + c * (colW + GAP), cy = fy + 24 + r * LH;
+      ctx.fillStyle = f.col;
+      ctx.beginPath(); ctx.arc(cx + 4, cy + 7, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = T.ink2;
+      const lab = f.it.label.replace(/^The /, '');               // "The" buys nothing in a key
+      ctx.fillText(fitText(ctx, lab, colW - SW), cx + SW, cy + 11);
+      // a cut name gives its whole self on hover
+      this._hits.push({ id: 'key:' + f.it.id, b: [cx, cy, cx + colW, cy + LH], tip: `<div class=t>${f.it.label}</div>` });
+    });
+    if (more) { ctx.fillStyle = T.ink3; ctx.font = fontUI(11); ctx.fillText(`+${more} more on the map`, x + P, fy + 24 + perCol * LH + 9); }
+    ctx.restore();
+    return true;
   },
 };

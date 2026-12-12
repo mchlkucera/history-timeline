@@ -1152,6 +1152,11 @@ export const Pop = {
     const w = 196, h = 52, x = cw - w - LEGEND_R, y = H - h - 12;
     ctx.fillStyle = T.panel; ctx.globalAlpha = .93; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1;
     ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.strokeRect(x + .5, y + .5, w - 1, h - 1);
+    this.heatKeyBody(ctx, x, y, w, T, lut);
+  },
+  /** The heat key's contents (title, ramp, ticks) in a w × 52 box at x, y, with
+   *  no card: maplayers.ts stacks it as one section of a shared key card. */
+  heatKeyBody(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, T: Tokens, lut: Uint8ClampedArray) {
     ctx.fillStyle = T.ink2; ctx.font = fontUI(12, 600); ctx.textAlign = 'left';
     ctx.fillText('People per km² · modelled', x + 11, y + 16);
     const bx = x + 11, bw = w - 22, by = y + 23, bh = 9;

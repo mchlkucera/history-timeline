@@ -3,7 +3,7 @@
 // Ported from prototypes/partB.html. Only change: `cv` is resolved in init().
 import {
   $, EVENTS, GEO, YEARS, catColor, esc, fitCanvas, fmtYear, fontUI, repaintOnFonts,
-  TimeStore, tokens,
+  TimeStore, tokens, YNOW,
 } from './shared';
 import { stageHeight } from './frame';
 import { bindMapNav, PlateCam } from './mapnav';
@@ -58,7 +58,7 @@ export const Horizon = {
      early return, so a year we set ourselves cannot come back as a change. */
 
   /** The extent this view can actually stand in — the number field's own guard. */
-  clampYear(y: number) { return Math.max(-2999, Math.min(2026, Math.round(y))); },
+  clampYear(y: number) { return Math.max(-2999, Math.min(YNOW, Math.round(y))); },
 
   /** Put the year on the field, unless the reader is mid-keystroke in it — an
    *  assignment while it has focus eats the caret. */
@@ -195,7 +195,7 @@ export const Horizon = {
     // dispatches `input` on this very field — publishes the same moment.
     $('#hzYear')!.addEventListener('input', (e: any) => {
       const v = +e.target.value;
-      if (v > -3000 && v < 2027) this.setYear(v);
+      if (v > -3000 && v <= YNOW) this.setYear(v);
     });
     document.querySelectorAll<HTMLElement>('[data-hz]').forEach(
       b => b.addEventListener('click', () => this.setYear(+b.dataset.hz!)));
