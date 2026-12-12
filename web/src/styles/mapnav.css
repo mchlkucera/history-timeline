@@ -14,3 +14,16 @@
 @media (pointer: coarse) { .tl-mapnav__btn.tl-iconbtn { width: 40px; height: 40px; } }
 /* Deep time docks its own scrubber across the bottom of the same box */
 .tl-canvasbox--gl > .tl-mapnav { bottom: calc(var(--tl-rail-time, 64px) + 12px); }
+
+/* "Reset view", top centre of the map, only while the view is off its home */
+.tl-mapnav__reset {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 3;
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 10px;
+  border: 0; border-radius: 999px; cursor: pointer;
+  background: var(--tl-surface); color: var(--tl-ink);
+  box-shadow: inset 0 0 0 1px var(--tl-rule-strong), 0 2px 8px rgb(0 0 0 / .08);
+  font: var(--tl-w-medium) var(--tl-text-body)/1 var(--tl-font-ui);
+}
+.tl-mapnav__reset[hidden] { display: none; }
+.tl-mapnav__reset:hover { background: var(--tl-hover); }
+.tl-mapnav__reset svg { width: 14px; height: 14px; }

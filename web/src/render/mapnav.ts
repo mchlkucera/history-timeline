@@ -121,7 +121,24 @@ if (typeof window !== 'undefined') {
  * Wire every map input on `cv` to `t`. Call ONCE per canvas, before the mode
  * registers any pointer listener of its own (bindPinch's ordering rule).
  */
-export function bindMapNav(cv: HTMLCanvasElement, t: NavTarget, o: NavOpts = {}): MapNav {
+export function bindMapNav(cv: HTMLCanvasElement, t0: NavTarget, o: NavOpts = {}): MapNav {
+  // "away from home": set by any zoom or pan, cleared by reset — drives the Reset view pill
+  let away = false, onAway: () => void = () => {};
+  const over: Partial<NavTarget> = {
+    zoomAt: (sx, sy, f) => { away = true; t0.zoomAt(sx, sy, f); onAway(); },
+    panBy: (dx, dy) => { away = true; t0.panBy(dx, dy); onAway(); },
+    reset: () => { away = false; t0.reset(); onAway(); },
+  };
+  if (t0.pinchAt) over.pinchAt = (sx, sy, f, dx, dy) => { away = true; t0.pinchAt!(sx, sy, f, dx, dy); onAway(); };
+  // a Proxy, not a spread: some targets are class instances whose methods live on
+  // the prototype and read `this`, so everything not overridden is bound to t0
+  const t = new Proxy(t0, {
+    get(target, prop) {
+      if (prop in over) return over[prop as keyof NavTarget];
+      const v = Reflect.get(target, prop, target);
+      return typeof v === 'function' ? v.bind(target) : v;
+    },
+  }) as NavTarget;
   armSafariGestureGuard();
   refuseSafariGestures(cv);
   navs.push({ cv, t });
@@ -307,6 +324,23 @@ export function bindMapNav(cv: HTMLCanvasElement, t: NavTarget, o: NavOpts = {})
   );
   if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
   host.append(cluster);
+
+  // A LABELLED "RESET VIEW" WHEN YOU ARE AWAY FROM HOME (owner, 12. 12. 2026:
+  // "there shoudl be reset view option on the map"). The ↺ in the cluster was
+  // there but read as nothing; this pill appears at the top of the map only
+  // once you have zoomed or panned, says what it does, and goes on use.
+  const pill = document.createElement('button');
+  pill.type = 'button'; pill.className = 'tl-mapnav__reset';
+  pill.innerHTML = ICON_RESET + '<span>Reset view</span>';
+  pill.title = 'Frame the whole world again · R';
+  pill.hidden = true;
+  pill.addEventListener('click', () => { halt(); t.reset(); });
+  host.append(pill);
+  let raf = 0;
+  onAway = () => {
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => { pill.hidden = !away; });
+  };
 
   return {
     P, cluster, halt,
