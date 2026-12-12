@@ -261,11 +261,21 @@ function homeFor(v: number): [number, number] | null {
    copy and the step ‹ › takes (Lab.tsx ctlStep reads ta/tb) never see it.
 
    Not speed: a jump (a click, a typed year, a view switch) — any one move of
-   more than a quarter of the ruler; a change of the band's own width (a pinch
+   more than half the ruler, or a lone move with no second inside WIN_MS;
+   on a span view anything but a live move of the hand (railMoved); a change of the band's own width (a pinch
    or wheel zoom on the board, which is the hand's, not ours); the window
    itself sliding under a held pointer at the edge. Reduced motion: none. */
-const KMAX = 4, S0 = 0.35, GAIN = 1.4, WIN_MS = 150, HOLD_MS = 400, RISE_S = 0.12, FALL_S = 0.28;
-const Zoom = { v: NaN, point: false, bw: NaN, samples: [] as { t: number; d: number }[], raf: 0, t: 0, fastT: 0 };
+/* The curve: nothing under S0 (a slow, reading scrub stays put), then the
+   square root of the excess, so the first bit of speed already shows — a held
+   ‹ › at full rate (~0.27 widths/s) is ~1.6×, the Map's Play in deep time
+   (~0.15) ~1.35×, a flick across the bar in half a second ~3.2× — and KMAX
+   only for a throw. */
+const KMAX = 4, S0 = 0.1, GAIN = 1.6, WIN_MS = 300, HOLD_MS = 400, RISE_S = 0.12, FALL_S = 0.28;
+const Zoom = { v: NaN, point: false, bw: NaN, samples: [] as { t: number; d: number }[], raf: 0, t: 0, fastT: 0, hand: -1e9 };
+/** Lab.tsx scrubTo calls this on every live move (a drag, a held ‹ ›, span
+ *  Play): on a span view only those count, so a click's eased glide or the
+ *  board's own pan and pinch never widen the ruler. */
+export function railMoved() { Zoom.hand = performance.now(); }
 let rmq: MediaQueryList | null | undefined;
 const reduced = () => {
   if (rmq === undefined) rmq = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -279,8 +289,9 @@ function sample(mid: number, point: boolean, bw: number) {
   Zoom.v = mid; Zoom.point = point; Zoom.bw = bw;
   if (swapped || pinched) { Zoom.samples.length = 0; return; }
   if (!Number.isFinite(prev) || mid === prev || Drag.edge || reduced()) return;
+  if (!point && performance.now() - Zoom.hand > 120) return;
   const d = Math.abs(mid - prev) / (Rail.b - Rail.a);
-  if (!(d <= 0.25)) { Zoom.samples.length = 0; return; }
+  if (!(d <= 0.5)) { Zoom.samples.length = 0; return; }
   Zoom.samples.push({ t: performance.now(), d });
   if (!Zoom.raf) { Zoom.t = 0; Zoom.raf = requestAnimationFrame(zoomTick); }
 }
@@ -289,9 +300,10 @@ function zoomTick(now: number) {
   Zoom.t = now;
   const S = Zoom.samples;
   while (S.length && now - S[0].t > WIN_MS) S.shift();
+  // one move alone is a click or a single step, not speed: it takes two
   let sum = 0; for (const s of S) sum += s.d;
-  const speed = sum / (WIN_MS / 1000);              // drawn widths a second
-  const want = reduced() || Rail.dragging && Drag.edge ? 1 : Math.min(KMAX, Math.max(1, 1 + (speed - S0) * GAIN));
+  const speed = S.length < 2 ? 0 : sum / (WIN_MS / 1000);   // drawn widths a second
+  const want = reduced() || Rail.dragging && Drag.edge ? 1 : Math.min(KMAX, 1 + GAIN * Math.sqrt(Math.max(0, speed - S0)));
   const k0 = Rail.k;
   if (want >= Rail.k - 0.1) {                      // still fast: follow it out
     if (want > 1) Zoom.fastT = now;

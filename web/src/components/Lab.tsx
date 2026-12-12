@@ -48,7 +48,7 @@ import { searchCorpus, searchLayers, queryMatch, setSearchAliases, yearOf, type 
 import { Layers, chooseContext, contextsOf, layerDef, openLaneAtTop, planReveal, reveal, type LaneCtx, type RevealPlan } from '@/render/layers';
 import { kidsOf } from '@/render/pocket';
 import { describe, interiorPoint, loadDerivedPolities, perspectiveSpan, placeOf, setPolityAliases, type Subject } from '@/render/subject';
-import { bindReadingTooltip, Rail, railDragBegin, railDragEnd, railDragMove, railFollow, railPaint, railPos, railYear } from '@/render/timerail';
+import { bindReadingTooltip, Rail, railDragBegin, railDragEnd, railDragMove, railFollow, railMoved, railPaint, railPos, railWindow, railYear } from '@/render/timerail';
 import { parseYear } from '@/render/yearparse';
 import { Hints, resetTips, ViewNotes, VIEW_NOTES } from './Onboarding';
 import { AnchoredMenu } from './TopMenu';
@@ -384,7 +384,7 @@ function boot() {
   // views with no handle here, which made them the only ones a gesture probe
   // could not measure. `Braids` is the whole table — one probe reaches either
   // belief view by name. Reads only, like the rest.
-  (window as any).__tl = { TL, VT, Conn, WorldMap, Cube, Flow, Braids, TimeStore, SelStore, SelCard, Layers, LayerPanel };
+  (window as any).__tl = { TL, VT, Conn, WorldMap, Cube, Flow, Braids, TimeStore, SelStore, SelCard, Layers, LayerPanel, Rail, railWindow };
 }
 
 
@@ -2476,6 +2476,7 @@ export default function Lab() {
    */
   const scrubTo = (y: number, live: boolean) => {
     const v = viewRef.current;
+    if (live) railMoved();                 // the hand is moving the year: the rail's speed zoom may follow
     y = Math.min(y, YNOW);                 // no view stands past today (shared.ts YNOW)
     if (v === 'map') { WorldMap.stop(); WorldMap.goYear(y); return; }   // the year, not the nearest snapshot's
     if (v === 'pop') {
