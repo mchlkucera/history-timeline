@@ -12,6 +12,8 @@ import { SelCard } from './selcard';
 import { plateScale, stageHeight } from './frame';
 import { describe, featureLabel, interiorPoint, polityForFeature, registerSubject, territoryAt } from './subject';
 import { MapLayers } from './maplayers';
+import { EARLY_MA, EARLY_NAMES, EARLY_NOTE, THEIA_AT, earlyTexture, geoClock, iceLand, iceWash, isEarly, paintImpact } from './earlyearth';
+import { momentAt, stateAt } from './globe/eras';
 
 /* =============================================================================
    THE ATLAS TINT — why 1492 was a soup, and what it is now.
@@ -130,11 +132,12 @@ export const maYear = (ma: number) => YREF - ma * 1e6;
 interface MapStep { year: number; ma: number | null }
 /** The map's whole time axis: the plate reconstructions, then the atlas. */
 export const MAP_STEPS: readonly MapStep[] = Object.freeze([
+  ...EARLY_MA.map(ma => ({ year: maYear(ma), ma })),   // drawn states, no data (earlyearth.ts)
   ...PALEO_MA.map(ma => ({ year: maYear(ma), ma })),
   ...YEARS.map(y => ({ year: y, ma: null })),
 ]);
 /** Index of the first historical snapshot (3000 BCE) on MAP_STEPS. */
-export const MAP_H0 = PALEO_MA.length;
+export const MAP_H0 = EARLY_MA.length + PALEO_MA.length;
 
 /** ["300", "million years ago"] for a deep moment, null inside the last million
  *  years — where an ordinary year (fmtY) still reads better than a fraction. */
@@ -163,6 +166,10 @@ function peopleInk(f: { sov: string; name: string; area: number; bb: number[] })
   }
   return null;
 }
+/** "4.54 billion years ago" — the deep readout's words for an age in Ma. */
+const ageWords = (ma: number) => { const p = deepParts(YREF - ma * 1e6); return p ? `${p[0]} ${p[1]}` : fmtYear(YREF - ma * 1e6); };
+/** The named moment at an age (eras.ts), as the caption's first line. */
+const momentLine = (ma: number) => { const m = momentAt(ma); return m ? `<b>${m.label}</b> — ${m.note}<br>` : ''; };
 /** px the pointer must travel from a press before the hover tip returns. */
 const TIP_QUIET = 48;
 /** One moment, written the way the whole app writes it (shared.ts fmtYear,
@@ -231,6 +238,7 @@ const wrap180 = (x: number) => ((x + 180) % 360 + 360) % 360 - 180;
  */
 interface DeepName { name: string; sea?: boolean; card: string; at: Record<number, [number, number]> }
 const DEEP_NAMES: DeepName[] = [
+  ...EARLY_NAMES,
   { name: 'Rodinia', card: 'A supercontinent that came together by about a billion years ago and began to break apart about 750 million years ago. Its exact shape is still debated; this is one reconstruction.',
     at: { 1000: [126, -30], 900: [104, -44], 800: [130, -50], 750: [120, -42] } },
   { name: 'Mirovia', sea: true, card: 'The world ocean that surrounded Rodinia.',
@@ -326,6 +334,7 @@ function paleoLand(light: boolean): string {
 /** Fetch one age once; `done` repaints when it lands (or fails). A failure
  *  drops the request so a later visit can try again (see failedRecently). */
 function loadPaleo(ma: number, done: () => void): Promise<void> {
+  if (isEarly(ma)) return Promise.resolve();       // a drawn age has no file
   const had = _paleoReq.get(ma); if (had) return had;
   const req = fetch(`/data/paleo/${ma}.json`)
     .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
@@ -710,6 +719,11 @@ export const WorldMap = {
   renderDeep(ctx: CanvasRenderingContext2D, s0: number, T: any, lightGround: boolean) {
     this._lbl = [];
     const ma = this.ma()!; const y = this.year();
+    // The clock and the moment read the reader's own age while this step is the
+    // one nearest it (a rail drag to 680 Ma is Snowball Earth on the 700 Ma map).
+    const here = this.nearest(TimeStore.year) === this.ix;
+    const at = here ? (YREF - TimeStore.year) / 1e6 : ma;
+    if (isEarly(ma)) { this.renderEarly(ctx, s0, T, lightGround, ma, at, here); return; }
     const have = _paleoPath.get(ma);
     if (!have) this.prefetch();
     // a failed age draws NO land: the last age's continents under "could not
@@ -717,11 +731,14 @@ export const WorldMap = {
     const path = have || (_paleoFail.has(ma) ? null : this._lastDeep);
     if (have) this._lastDeep = have;
     if (path) {
-      const land = paleoLand(lightGround);
+      const ice = stateAt(ma, []).ice;               // Snowball Earth, 720–635 Ma
+      const land = ice ? mix(paleoLand(lightGround), iceLand(lightGround), 0.85 * ice) : paleoLand(lightGround);
       ctx.save();
       ctx.beginPath(); ctx.rect(0, 0, this.MW, this.MH); ctx.clip();
+      if (ice) iceWash(ctx, this.MW, this.MH, lightGround, ice);
       ctx.lineJoin = 'round';
-      ctx.lineWidth = 5 / (this.k * s0); ctx.strokeStyle = mix(T.sea, land, 0.4); ctx.stroke(path);
+      // iced over, the shelf halo would vanish into the ice: it is drawn in ink instead
+      ctx.lineWidth = 5 / (this.k * s0); ctx.strokeStyle = ice ? mix(T.sea, T.ink, 0.12 * ice) : mix(T.sea, land, 0.4); ctx.stroke(path);
       ctx.fillStyle = land; ctx.fill(path);
       // THE SEAMS. Neighbouring plate polygons leave hairline slivers of sea
       // between them — the globe's blur closes them; here a land-coloured
@@ -734,17 +751,46 @@ export const WorldMap = {
       if (have) this.deepLabels(ctx, ma, s0, T);
     }
     ctx.restore(); ctx.textAlign = 'left';
+    geoClock(ctx, T, this.cv.clientWidth, at, ageWords(at));
     this.readout();
     // by STEP, not by year: a deep moment and its snapshot's year are never
     // the same number to the year, and "Nearest snapshot to 250 million years
     // ago — 250 million years ago" says nothing
-    const near = this.nearest(TimeStore.year) !== this.ix ? `Nearest snapshot to <b>${fmtMapYear(TimeStore.year)}</b> — ` : '';
+    const near = !here ? `Nearest snapshot to <b>${fmtMapYear(TimeStore.year)}</b> — ` : '';
     const tail = have ? '' : _paleoFail.has(ma) ? ' <b>This reconstruction could not be loaded.</b>' : ' Drawing the continents…';
-    $('#capsule')!.innerHTML = `${near}<b>${fmtMapYear(y)}.</b> ${PALEO_NOTE[ma] || ''}${tail}`;
+    $('#capsule')!.innerHTML = `${near}${momentLine(at)}<b>${fmtMapYear(y)}.</b> ${PALEO_NOTE[ma] || ''}${tail}`;
+  },
+  /**
+   * BEFORE THE OLDEST RECONSTRUCTION: a drawn state (earlyearth.ts) laid over
+   * the same pole-to-pole frame, so the scroll from molten Earth to Rodinia
+   * never changes the map's shape. Called with the world transform up.
+   */
+  renderEarly(ctx: CanvasRenderingContext2D, s0: number, T: any, lightGround: boolean, ma: number, at: number, here: boolean) {
+    const scale = this.k * s0, molten = ma >= 4500;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, this.MW, this.MH); ctx.clip();
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(earlyTexture(ma, lightGround, T.sea, paleoLand(lightGround)), 0, 0, this.MW, this.MH);
+    if (!molten) {                                   // an ocean world is still a map: keep its graticule
+      ctx.lineWidth = 0.6 / scale; ctx.strokeStyle = T.line; ctx.globalAlpha = .3;
+      ctx.beginPath();
+      for (let lon = -180; lon <= 180; lon += 30) { ctx.moveTo(this.px(lon), 0); ctx.lineTo(this.px(lon), this.MH); }
+      for (let lat = -60; lat <= 85; lat += 30) { ctx.moveTo(0, this.py(lat)); ctx.lineTo(this.MW, this.py(lat)); }
+      ctx.stroke(); ctx.globalAlpha = 1;
+    }
+    if (ma < 4520 && molten) paintImpact(ctx, this.px(THEIA_AT[0]), this.py(THEIA_AT[1]), 150, scale);
+    ctx.restore();
+    this.deepLabels(ctx, ma, s0, T, molten);
+    ctx.restore(); ctx.textAlign = 'left';
+    geoClock(ctx, T, this.cv.clientWidth, at, ageWords(at));
+    this.readout();
+    const pre = at > 4570 ? '<b>Before the Earth.</b> The map begins when it forms.<br>'
+      : !here ? `Nearest snapshot to <b>${fmtMapYear(TimeStore.year)}</b> — ` : '';
+    $('#capsule')!.innerHTML = `${pre}${momentLine(Math.min(at, 4540))}<b>${ageWords(ma)}.</b> ${EARLY_NOTE[ma] || ''}`;
   },
   /** The deep names on the last paint, with their boxes in world units. */
   _deepLbl: [] as { n: DeepName; b: number[] }[],
-  deepLabels(ctx: CanvasRenderingContext2D, ma: number, s0: number, T: any) {
+  deepLabels(ctx: CanvasRenderingContext2D, ma: number, s0: number, T: any, glow = false) {
     const scale = this.k * s0, rot = centreOf(ma);
     const hits: { n: DeepName; b: number[] }[] = [];
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -756,9 +802,10 @@ export const WorldMap = {
       // never half a name against the frame's edge (Panthalassa on a phone)
       const x = clamp(this.px(wrap180(at[0] - rot)), m, this.MW - m), y = this.py(at[1]);
       hits.push({ n, b: [x - w / 2 - 3 / scale, y - hh, x + w / 2 + 3 / scale, y + hh] });
-      ctx.lineWidth = 3 / scale; ctx.strokeStyle = n.sea ? T.sea : T.bg; ctx.globalAlpha = .6;
+      // on a molten world the halo goes dark and the name light
+      ctx.lineWidth = 3 / scale; ctx.strokeStyle = glow ? '#2a0c06' : n.sea ? T.sea : T.bg; ctx.globalAlpha = .6;
       ctx.strokeText(n.name, x, y);
-      ctx.globalAlpha = n.sea ? .62 : .92; ctx.fillStyle = T.ink;
+      ctx.globalAlpha = n.sea ? .62 : .92; ctx.fillStyle = glow ? '#fff1e2' : T.ink;
       ctx.fillText(n.name, x, y);
     }
     ctx.globalAlpha = 1;
@@ -781,7 +828,7 @@ export const WorldMap = {
    *  from the press — the card that click opened lands right there. */
   _tipQuiet: null as { x: number; y: number } | null,
   openEraCard(n: DeepName, x: number, y: number) {
-    showTip(x, y, `<div class=t>${n.name}</div><div>${n.card}</div><div class=m>${fmtMapYear(this.year())} · reconstruction: Merdith et al. 2021</div>`);
+    showTip(x, y, `<div class=t>${n.name}</div><div>${n.card}</div><div class=m>${fmtMapYear(this.year())} · ${isEarly(this.ma() ?? 0) ? 'illustrative: no rock survives to map' : 'reconstruction: Merdith et al. 2021'}</div>`);
     this._eraPinned = true;
   },
   closeEraCard() { if (this._eraPinned) { this._eraPinned = false; hideTip(); } },
