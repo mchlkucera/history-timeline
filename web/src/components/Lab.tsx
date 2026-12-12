@@ -44,7 +44,7 @@ import { Conn, initConn, loadRelations } from '@/render/connections';
 import { searchCorpus, searchLayers, queryMatch, setSearchAliases, yearOf, type Haystack, type Hit, type LayerHit } from '@/render/search';
 import { Layers, chooseContext, contextsOf, layerDef, openLaneAtTop, planReveal, reveal, type LaneCtx, type RevealPlan } from '@/render/layers';
 import { kidsOf } from '@/render/pocket';
-import { describe, interiorPoint, perspectiveSpan, placeOf, setPolityAliases, type Subject } from '@/render/subject';
+import { describe, interiorPoint, loadDerivedPolities, perspectiveSpan, placeOf, setPolityAliases, type Subject } from '@/render/subject';
 import { bindReadingTooltip, Rail, railDragBegin, railDragEnd, railDragMove, railFollow, railPaint, railPos, railYear } from '@/render/timerail';
 import { parseYear } from '@/render/yearparse';
 import { ViewNotes, VIEW_NOTES, Welcome, type WelcomeState } from './Onboarding';
@@ -1209,13 +1209,13 @@ function frameSettled(a: number, b: number, at?: number) {
   }, 900);                                           // animTo's tween is 650ms
 }
 
-interface UrlState { v: ViewId | null; y: number | null; s: number | null }
+interface UrlState { v: ViewId | null; y: number | null; s: number | null; sel: string | null }
 
 const subNever = () => () => {};
 const readDebug = () => new URLSearchParams(location.search).has('debug');
 
 function readUrl(): UrlState {
-  const none: UrlState = { v: null, y: null, s: null };
+  const none: UrlState = { v: null, y: null, s: null, sel: null };
   if (typeof location === 'undefined') return none;
   try {
     const q = new URLSearchParams(location.search);
@@ -1226,6 +1226,7 @@ function readUrl(): UrlState {
       v: rv && (ORDER as string[]).includes(rv) ? rv as ViewId : null,
       y: Number.isFinite(y) && y >= YMIN && y <= YMAX ? Math.round(y) : null,
       s: Number.isFinite(sp) && sp > 0 ? sp : null,
+      sel: (q.get('sel') || '').slice(0, 200) || null,
     };
   } catch { return none; }
 }
@@ -1594,6 +1595,8 @@ export default function Lab() {
       p.set('y', String(Math.round(yr)));
       const span = Math.round(fw ? fw.d1 - fw.d0 : TL.d1 - TL.d0);
       if (Number.isFinite(span) && span > 0) p.set('s', String(span));
+      // the selection rides along so a shared link opens on the same card
+      if (SelStore.id) p.set('sel', SelStore.id); else p.delete('sel');
       const q = p.toString();
       if (q === urlRef.current.q) return true;                      // already the state
       const now = performance.now();
@@ -1603,6 +1606,15 @@ export default function Lab() {
       return true;
     } catch { return true; /* a URL is a convenience; it may never break the app */ }
   }, []);
+  useEffect(() => {
+    const base = document.title;
+    // the tab and the browser history name the selection; the page stays static
+    return SelStore.subscribe(() => {
+      writeUrl(true);
+      const s = describe(SelStore.id);
+      document.title = s ? `${s.name} · ${base}` : base;
+    });
+  }, [writeUrl]);
 
   // READ ONCE, DURING THE FIRST RENDER, and never again — because writeUrl()
   // starts overwriting these params from the view effect on the very same
@@ -1686,6 +1698,13 @@ export default function Lab() {
           }
           WorldMap.syncToYear(u0.y);
           TimeStore.set(u0.y, 'ui');
+        }
+        // A LINK THAT NAMES A SELECTION opens on it. Map-only peoples are known
+        // only once the derived polities load, so an unknown id waits for them.
+        if (u0.sel) {
+          const sel = u0.sel;
+          const land = () => { if (describe(sel)) { goToRef.current?.(sel); return true; } return false; };
+          setTimeout(() => { if (!land()) loadDerivedPolities().then(() => { land(); }, () => {}); }, 0);
         }
         // WHAT THE SELECTION CARD CAN DO. Lab is the only module that knows all
         // ten views, so the card's verbs are injected from here rather than
