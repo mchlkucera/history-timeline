@@ -631,7 +631,46 @@ function heatRaster(IX: number, r: number, sig: number, a: number, m: number, lu
 //      factor that is itself blurred across the region borders, so no seam shows.
 // The Population view keeps the raw heat; this is only how the Map shows it.
 const SURF_SIG = 2.6, SURF_RAW = 0.4, SURF_MIN = 0.02;
-interface Surf { n: number; w: Float32Array; reg: Int8Array; den: Float32Array; regB: Float32Array[]; rows: Float32Array[]; col: Float32Array; tmp: Float32Array; num: Float32Array }
+interface Half { nx: number; ny: number; a: Float32Array; b: Float32Array; t: Float32Array; rows: Float32Array[]; col: Float32Array }
+interface Surf { n: number; w: Float32Array; reg: Int8Array; den: Float32Array; regB: Float32Array[]; rows: Float32Array[]; col: Float32Array; tmp: Float32Array; num: Float32Array; half: Half }
+/* THE PER-YEAR BLUR AT HALF RESOLUTION (12. 12. 2026: a year step with Habitation on
+   cost ~27 ms, ~8 of them this blur). The surface is a σ = 2.6° gaussian of a 1° grid:
+   far wider than a cell, so it is taken on a 2° grid (2 × 2 means) with half the σ and
+   read back bilinearly. The 2 × 2 mean and the bilinear read widen the kernel by about
+   one cell in variance, so σ is taken that much smaller (√(σ² − 1)): the result matches
+   the full-resolution blur to well under a contour's width. The land weights' blur (den)
+   goes the same way, so the two still divide cleanly at the coasts. */
+function halfOf(nx: number, ny: number, deg: number): Half {
+  const hx = Math.ceil(nx / 2), hy = Math.ceil(ny / 2), sig = Math.sqrt(SURF_SIG * SURF_SIG / (deg * deg) - 1) / 2;
+  const rows: Float32Array[] = [];
+  for (let y = 0; y < hy; y++) rows.push(gaussW(sig / Math.max(Math.cos((85 - (2 * y + 1) * deg) * D2R), 0.3)));
+  const n = hx * hy;
+  return { nx: hx, ny: hy, a: new Float32Array(n), b: new Float32Array(n), t: new Float32Array(n), rows, col: gaussW(sig) };
+}
+/** blurGround of `src` (nx × ny) taken on the half grid, read back bilinearly into `dst`. */
+function blurHalf(src: Float32Array, dst: Float32Array, nx: number, ny: number, H: Half) {
+  const { a, b, t } = H, hx = H.nx, hy = H.ny;
+  a.fill(0);
+  for (let y = 0; y < ny; y++) {
+    const r = (y >> 1) * hx, row = y * nx;
+    for (let x = 0; x < nx; x++) a[r + (x >> 1)] += src[row + x];
+  }
+  // a short last row or column holds fewer cells: a mean, not a sum
+  for (let y = 0; y < hy; y++) {
+    const cy = Math.min(2, ny - 2 * y);
+    for (let x = 0; x < hx; x++) a[y * hx + x] /= cy * Math.min(2, nx - 2 * x);
+  }
+  blurGround(a, b, t, hx, hy, H.rows, H.col);
+  for (let y = 0; y < ny; y++) {
+    const fy = (y + 0.5) / 2 - 0.5, j0 = Math.max(0, Math.floor(fy)), j1 = Math.min(hy - 1, j0 + 1), ty = Math.max(0, Math.min(1, fy - j0));
+    const r0 = j0 * hx, r1 = j1 * hx, row = y * nx;
+    for (let x = 0; x < nx; x++) {
+      const fx = (x + 0.5) / 2 - 0.5, i0f = Math.floor(fx), tx = fx - i0f;
+      const i0 = i0f < 0 ? hx - 1 : i0f, i1 = i0f + 1 >= hx ? 0 : i0f + 1;      // longitude wraps
+      dst[row + x] = (b[r0 + i0] * (1 - tx) + b[r0 + i1] * tx) * (1 - ty) + (b[r1 + i0] * (1 - tx) + b[r1 + i1] * tx) * ty;
+    }
+  }
+}
 let SURF: Surf | null = null;
 /** Separable gaussian per row (longitude wraps, latitude clamps), row y using rows[y]. */
 function blurGround(src: Float32Array, dst: Float32Array, tmp: Float32Array, nx: number, ny: number, rows: Float32Array[], col: Float32Array) {
@@ -666,22 +705,23 @@ function surfBase(D: Float32Array, nx: number, ny: number, deg: number, r: numbe
   const rows: Float32Array[] = [];
   for (let y = 0; y < ny; y++) rows.push(gaussW(SURF_SIG / deg / Math.max(Math.cos((85 - (y + 0.5) * deg) * D2R), 0.3)));
   const col = gaussW(SURF_SIG / deg), tmp = new Float32Array(n), den = new Float32Array(n);
-  blurGround(w, den, tmp, nx, ny, rows, col);
+  const half = halfOf(nx, ny, deg);
+  blurHalf(w, den, nx, ny, half);
   const regB: Float32Array[] = [], one = new Float32Array(n);
   for (let k = 0; k < 8; k++) {
     one.fill(0);
     for (let h = 0; h < n; h++) if (reg[h] === k) one[h] = w[h];
     const b = new Float32Array(n); blurGround(one, b, tmp, nx, ny, rows, col); regB.push(b);
   }
-  return SURF = { n, w, reg, den, regB, rows, col, tmp, num: new Float32Array(n) };
+  return SURF = { n, w, reg, den, regB, rows, col, tmp, num: new Float32Array(n), half };
 }
 const SURF_LF = new Float32Array(8), SURF_P = new Float64Array(8), SURF_S = new Float64Array(8);
 /** The smoothed surface for one heat raster (people per km², defined a little way out to sea). */
 function surface(D: Float32Array, nx: number, ny: number, deg: number, r: number): Float32Array | null {
   const B = surfBase(D, nx, ny, deg, r), hg = heatGrid(r); if (!B || !hg) return null;
-  const { n, w, reg, den, num, tmp } = B, L = new Float32Array(n), out = new Float32Array(n);
+  const { n, w, reg, den, num } = B, L = new Float32Array(n), out = new Float32Array(n);
   for (let h = 0; h < n; h++) num[h] = w[h] ? w[h] * Math.log10(Math.max(D[h], SURF_MIN)) : 0;
-  blurGround(num, L, tmp, nx, ny, B.rows, B.col);
+  blurHalf(num, L, nx, ny, B.half);
   SURF_P.fill(0); SURF_S.fill(0);
   for (let h = 0; h < n; h++) {
     const dn = den[h]; if (dn < 1e-3) { L[h] = NaN; continue; }
