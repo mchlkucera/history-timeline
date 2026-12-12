@@ -31,16 +31,20 @@
 
 /* ── The mark: the globe that opens the app menu ──────────────────────────── */
 .tl-rail > .tl-mark {
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  width: auto;
+  height: 30px;
+  padding: 0 6px 0 5px;
+  border: var(--tl-border) solid var(--tl-rule);
+  border-radius: var(--tl-radius-ctl, 8px);
   color: var(--tl-ink-2);
+  cursor: pointer;
 }
-.tl-rail > .tl-mark > svg { display: block; width: 20px; height: 20px; }
-.tl-rail > .tl-mark { border-radius: var(--tl-radius-full); cursor: pointer; }
-.tl-rail > .tl-mark[data-unread="true"]::after { top: 2px; right: 2px; }
+.tl-rail > .tl-mark > svg { display: block; width: 18px; height: 18px; }
+.tl-rail > .tl-mark .tl-subview__chev { transition: transform var(--tl-dur-fast) var(--tl-ease); }
+.tl-rail > .tl-mark[aria-expanded="true"] .tl-subview__chev { transform: rotate(180deg); }
 
 /* ── Tabs: the switcher and the modes are one control ─────────────────────── */
 .tl-tabs {

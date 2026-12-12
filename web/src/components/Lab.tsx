@@ -542,15 +542,6 @@ const cycleTheme = () => setTheme(THEMES[(THEMES.indexOf(readTheme()) + 1) % THE
 // (selcard.ts, "ESC CLEARS THE SELECTION") or a click on empty canvas, both of
 // which live at the same level as the drawing they release.
 
-// The one transient minium dot: this view's field notes have not been read yet.
-// Painted imperatively so the seen-set never has to be React state — the markup
-// ships with the dot on, which is both correct for a first visit and identical
-// on the server, and this corrects it once localStorage has been consulted.
-function paintUnread(seen: Set<string>, view: string) {
-  const b = document.getElementById('appMenuBtn'); if (!b) return;
-  if (seen.has(view)) b.removeAttribute('data-unread');
-  else b.setAttribute('data-unread', 'true');
-}
 
 /* ── THE URL REMEMBERS WHICH VIEW YOU WERE ON ─────────────────────────────────
    "when I refresh keep the browser on the same tab (probably by saving to the
@@ -1453,7 +1444,6 @@ export default function Lab() {
       seen.current.add(v);
       try { localStorage.setItem('tl-notes-seen', JSON.stringify([...seen.current])); } catch { /* ignore */ }
     }
-    paintUnread(seen.current, v);
   }, []);
 
   /* THE NOTES NO LONGER OPEN THEMSELVES. The first-visit panel was another
@@ -1550,7 +1540,6 @@ export default function Lab() {
       const raw = localStorage.getItem('tl-notes-seen');
       if (raw) seen.current = new Set(JSON.parse(raw) as string[]);
     } catch { /* private mode — the dot just stays on */ }
-    paintUnread(seen.current, viewRef.current);
     (async () => {
       try {
         const grab = async (u: string) => {
@@ -2045,7 +2034,6 @@ export default function Lab() {
     // by default — so without this guard a deep link to the Cube taught the Map
     // tab that the Cube was its last member, and pressing MAP went nowhere.
     if (!HIDDEN.has(view)) lastMember.current[g] = view;
-    paintUnread(seen.current, view);
     writeUrl(true);                       // the view is a deliberate move: write it now
     // renderTab FIRST — arriveAtMoment reads d0/d1 and hands the pan to the
     // renderer's own animTo, which paints; a canvas that has not been sized yet
@@ -4135,12 +4123,13 @@ export default function Lab() {
         {/* ══ TOP RAIL ═════════════════════════════════════════════════════ */}
         <header className="tl-rail" ref={railRef}>
           {/* The globe opens the app menu: help, appearance, sources, reset, keys.
-              Its dot means this view's notes are unread. */}
-          <button type="button" className="tl-mark tl-iconbtn" id="appMenuBtn" data-unread="true"
+              The chevron says it is a menu, the same mark as the view picker. */}
+          <button type="button" className="tl-mark tl-iconbtn" id="appMenuBtn"
             aria-haspopup="menu" aria-expanded={menu === 'app'} aria-controls="appMenu"
             aria-label="Menu: help, appearance, sources" title="Help & menu"
             onClick={() => { setMenuPage('main'); setMenu(m => m === 'app' ? null : 'app'); }}>
             {I.mark}
+            <span className="tl-subview__chev" aria-hidden="true">{I.chev}</span>
           </button>
 
           <div className="tl-rail__mid" ref={midRef} data-ovf={ovf || undefined}>
