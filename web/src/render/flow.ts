@@ -1693,7 +1693,7 @@ export function Ribbons(cfg: RibbonCfg) {
 // choice (no mode is written to localStorage anywhere in this app), so this constant is
 // the whole of the default: every reload starts here, and the toggle is one click away.
 export const Flow = Ribbons({
-  canvas: '#flowCanvas', d0: -1200, d1: 2026, height: 600, mode: 'abs', colorBy: 'region', lineage: true,
+  canvas: '#flowCanvas', d0: -500, d1: 2026, height: 600, mode: 'abs', colorBy: 'region', lineage: true,
   onRender(r) {
     const n = r.items.length;
     // WRITTEN ONLY WHEN IT CHANGES (shared.ts setText has the why): it says the same thing

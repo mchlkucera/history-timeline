@@ -147,7 +147,7 @@ const DEFAULT_VIEW: ViewId = GROUP_DEFAULT[GROUPS[0].id];
 // "Reset view" on the timeline means the whole RECORDED span, not the Big Bang:
 // timeline.ts boots on [-3000, 2026] and that is the framing the reader arrived
 // on. Deep time is a place you go on purpose, never a place a reset drops you.
-const TL_HOME: [number, number] = [-3000, 2026];
+const TL_HOME: [number, number] = [-500, 2026];   // owner, 12. 12. 2026: "by default the zoom should be 500 bce up until now where most events is no matter the view"
 
 
 // Concepts is deliberately NOT in the switcher: it is documentation about the

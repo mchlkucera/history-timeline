@@ -935,7 +935,7 @@ export const evTickW = (pD: number) => TICK_W * clamp(pD, 1, 1.34);
 export const evNameY = (base: number, tierOff: number, tickH: number) => base - tierOff - tickH - TICK_LIFT;
 
 export const TL = {
-  cv: null as unknown as HTMLCanvasElement, d0: -3000, d1: 2026,
+  cv: null as unknown as HTMLCanvasElement, d0: -500, d1: 2026,
   // Frozen `false`, kept because Lab and the vertical projection still read it. The
   // deep-time MODE died: the one piecewise scale reaches the Big Bang by wheel alone.
   log: false,

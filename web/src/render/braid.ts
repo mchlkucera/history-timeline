@@ -83,7 +83,7 @@ export interface BeliefView {
 const OPENS_UNTIL = 2026;
 
 export const BELIEF_VIEWS: Record<string, BeliefView> = {
-  religion: { sys: 'religion', canvas: '#braidCanvas', mode: '#braidMode', note: '#braidNote', d0: -1000 },
+  religion: { sys: 'religion', canvas: '#braidCanvas', mode: '#braidMode', note: '#braidNote', d0: -500 },
   ideology: { sys: 'ideology', canvas: '#ideologyCanvas', mode: '#ideologyMode', note: '#ideologyNote', d0: 1848 },
 };
 
