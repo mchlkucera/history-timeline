@@ -19,7 +19,7 @@
    IntersectionObserver in init() for why, and for what actually stops the frame
    loop when you leave.
    ============================================================================= */
-import { $, repaintOnFonts, tokens, fmtRange, fmtYear, SelStore } from './shared';
+import { $, esc, repaintOnFonts, tokens, fmtRange, fmtYear, SelStore } from './shared';
 import { SelCard } from './selcard';
 import type {
   CubeEngine, CubeState, CutInfo, MeshRes, Projection, SliceInfo,
@@ -44,8 +44,6 @@ const INITIAL: CubeState = {
   res: 'normal', outlines: false, ghostLines: true, cutLo: 0, cutHi: 1, caps: true,
   slice: false, sliceI: 0, slicePlay: false, proj: 'persp', spin: false,
 };
-
-const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
 export const Cube = {
   /** sizeRenderers() writes this; the canvas fills the stage */

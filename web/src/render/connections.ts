@@ -32,14 +32,14 @@
 //   • repaintOnFonts drops the textW memo and RELAYOUTS, so label widths are not
 //     frozen at fallback-font measurements taken before the webfont arrived.
 
-import { $, BELIEFS, EVENTS, POLITIES, SelStore, TimeStore, catColor, clamp, clearTextCache, fitCanvas, fontMono, fontUI, hexHsl, hideTip, reduceMotion, repaintOnFonts, showTip, tokens, varyColor, yearPill, type Tokens, fmtRange, fmtYear } from './shared';
+import { $, BELIEFS, EVENTS, POLITIES, SelStore, TimeStore, catColor, clamp, clearTextCache, esc, fitCanvas, fontMono, fontUI, hexHsl, hideTip, reduceMotion, repaintOnFonts, showTip, tokens, varyColor, yearPill, type Tokens, fmtRange, fmtYear } from './shared';
 import {
   bindPinch, slopFor, TAP_PAD, armSafariGestureGuard, refuseSafariGestures,
 } from './gesture';
 import { SelCard } from './selcard';
 import { flowLayout } from './flow';
 import {
-  REL, SPREADCAT, esc, kindColor, lit as litOf, lvlOfWeight, peakOf, regionOf,
+  REL, SPREADCAT, kindColor, lit as litOf, lvlOfWeight, peakOf, regionOf,
   relIndex, relOf as relOfShared, dimAlpha, renderRelatedPanel,
 } from './relations';
 // the shared loader moved to relations.ts; re-exported so Lab.tsx's import line survives

@@ -2,7 +2,7 @@
 // ================= ⑥b INFORMATION HORIZON =================
 // Ported from prototypes/partB.html. Only change: `cv` is resolved in init().
 import {
-  $, EVENTS, GEO, YEARS, catColor, fitCanvas, fmtYear, fontUI, repaintOnFonts,
+  $, EVENTS, GEO, YEARS, catColor, esc, fitCanvas, fmtYear, fontUI, repaintOnFonts,
   TimeStore, tokens,
 } from './shared';
 import { stageHeight } from './frame';
@@ -13,7 +13,6 @@ import '../styles/horizon.css';
  *  still on the road (an arrow). currentColor, so the row's ink decides. */
 const ICON_HEARD = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_TRANSIT = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h9M8.5 4.5L12 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const esc = (t: string) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 
 export const Horizon = {
   cv: null as unknown as HTMLCanvasElement, H: 420, city: null as any, year: 1776,

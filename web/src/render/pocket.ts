@@ -499,10 +499,8 @@ export function paintGlyph(ctx: CanvasRenderingContext2D, ink: string, cx: numbe
 }
 
 /** "1526 – 1867 · dynasty" — the panel's quiet first line. */
-/** A pocket's years in the one shared form. `fmt` is kept so old callers still
- *  type-check; the shared fmtRange is the only formatter now. */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export function pocketYears(start: number, end: number, fmt?: (y: number) => string): string {
+/** A pocket's years in the one shared form. */
+export function pocketYears(start: number, end: number): string {
   return end > start ? fmtRange(start, end) : fmtYear(start);
 }
 

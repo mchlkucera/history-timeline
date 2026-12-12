@@ -111,7 +111,6 @@ function decodeSnapshot(features: any[]): any[] {
 }
 
 let dataReady = false;
-export const isReady = () => dataReady;
 
 export interface Datasets {
   LIVES: any[];
@@ -289,6 +288,8 @@ function warmGeo() {
 
 // ---------- shared helpers ----------
 export const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector(s) as T | null;
+/** HTML-escape a string for innerHTML: safe between tags and inside a "…" attribute. */
+export const esc = (s: string) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
 export interface Tokens {
   bg: string; panel: string; panel2: string; line: string; ink: string; ink2: string; ink3: string;
@@ -961,14 +962,10 @@ export function inkFor(fill: string, ground: string, aLo: number, aHi: number, a
 // part of the key, and a webfont swap (which rewrites that string) cannot leave a stale
 // metric behind. Callers must have already assigned the same string to ctx.font.
 const _twCache = new Map<string, number>();
-let _twHit = 0, _twMiss = 0;                       // instrumentation: cache hit rate
-/** [cache entries, hits, real measureText calls] since the last reset. */
-export const textStats = () => [_twCache.size, _twHit, _twMiss] as const;
-export const resetTextStats = () => { _twHit = 0; _twMiss = 0; };
 export function textW(ctx: CanvasRenderingContext2D, text: string, font: string): number {
   const k = font + ' ' + text;
-  const hit = _twCache.get(k); if (hit !== undefined) { _twHit++; return hit; }
-  const w = ctx.measureText(text).width; _twMiss++;
+  const hit = _twCache.get(k); if (hit !== undefined) return hit;
+  const w = ctx.measureText(text).width;
   if (_twCache.size > 20000) _twCache.clear();
   _twCache.set(k, w);
   return w;

@@ -6,7 +6,7 @@
 // and the Related side panel. Moved out of connections.ts so that clicking a spread in
 // the timeline lights the same graph with the same math.
 
-import { BELIEFS, EVENTS, POLITIES, SelStore, type Tokens, clamp, evId, tokens, fmtRange, fmtYear } from './shared';
+import { BELIEFS, EVENTS, POLITIES, SelStore, type Tokens, clamp, esc, evId, tokens, fmtRange, fmtYear } from './shared';
 // The ONE rule for how long a belief stream lasted — a stream's row stops at a
 // schism, and `end` there is the end of its undivided phase, not its death.
 // The search reads its dates from this directory rather than from describe(),
@@ -74,7 +74,7 @@ export function regionOf(lat: number, lon: number): string | null {
   return 'AS';
 }
 
-export const esc = (s: string) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export { esc };                  // selcard.ts imports it from here
 
 // ---------- the link index + the node directory ----------
 // relIndex: node id -> its raw weighted links, both directions, WITHOUT corpus
