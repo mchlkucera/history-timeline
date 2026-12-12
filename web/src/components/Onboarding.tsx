@@ -363,7 +363,11 @@ function placeTip(def: TipDef, w: number, h: number): { x: number; y: number; si
   const fits = (x: number, y: number) => {
     if (x < M || y < M || x + w > vw - M || y + h > vh - M) return false;
     const r = { left: x, top: y, right: x + w, bottom: y + h };
-    return !avoid.some(b => hits(r, b));
+    if (avoid.some(b => hits(r, b))) return false;
+    // …nor on a control the board floats (chips, zoom buttons, tabs).
+    const pts = [[x + 2, y + 2], [x + w - 2, y + 2], [x + 2, y + h - 2], [x + w - 2, y + h - 2], [x + w / 2, y + h / 2]];
+    return !pts.some(([px, py]) => document.elementsFromPoint(px, py)
+      .some(e => !e.closest('.tl-tip') && !!e.closest('button, a[href], input, select, [role="tab"], [role="button"]')));
   };
   const clampX = (x: number) => Math.min(Math.max(x, M), vw - w - M);
   const clampY = (y: number) => Math.min(Math.max(y, M), vh - h - M);
@@ -372,11 +376,28 @@ function placeTip(def: TipDef, w: number, h: number): { x: number; y: number; si
     const a = t.a.getBoundingClientRect(), b = t.box.getBoundingClientRect();
     const ax = (a.left + a.right) / 2, ay = (a.top + a.bottom) / 2;
     for (const side of def.sides ?? ['above']) {
-      const x = side === 'left' ? b.left - G - w : side === 'right' ? b.right + G : clampX(ax - w / 2);
-      const y = side === 'above' ? b.top - G - h : side === 'below' ? b.bottom + G : clampY(ay - h / 2);
-      if (!fits(x, y)) continue;
-      const tail = side === 'above' || side === 'below' ? ax - x : ay - y;
-      return { x, y, side, tail: Math.min(Math.max(tail, 14), (side === 'above' || side === 'below' ? w : h) - 14) };
+      const flat = side === 'above' || side === 'below';
+      // Above or below, it may slide along the anchor (an open card often sits
+      // under the search field); the tail still lands on the anchor.
+      const xs = side === 'left' ? [b.left - G - w] : side === 'right' ? [b.right + G]
+        : [ax - w / 2, a.right - w, a.left - w + 28, a.left - 28].map(clampX);
+      let y = side === 'above' ? b.top - G - h : side === 'below' ? b.bottom + G : clampY(ay - h / 2);
+      let x: number | undefined;
+      // Blocked: slide left of what is in the way, then stack past whatever
+      // sits flush on the box (a phone's card sheet on the rail).
+      for (let pass = 0; pass < 2 && x === undefined; pass++) {
+        if (pass === 1) {
+          const on = avoid.filter(r => side === 'above' ? r.bottom >= b.top - 4 && r.top < b.top : side === 'below' ? r.top <= b.bottom + 4 && r.bottom > b.bottom : false);
+          if (!on.length) break;
+          y = side === 'above' ? Math.min(...on.map(r => r.top)) - G - h : Math.max(...on.map(r => r.bottom)) + G;
+        }
+        const cand = [...xs];
+        if (flat) for (const r of avoid) if (r.top < y + h && r.bottom > y) cand.push(clampX(r.left - G - w));
+        x = cand.find(c => fits(c, y));
+      }
+      if (x === undefined) continue;
+      const tail = flat ? ax - x : ay - y;
+      return { x, y, side, tail: Math.min(Math.max(tail, 14), (flat ? w : h) - 14) };
     }
     return null;
   }
@@ -387,9 +408,9 @@ function placeTip(def: TipDef, w: number, h: number): { x: number; y: number; si
   const floor = Math.min(s.bottom, shown(rail) ? rail.getBoundingClientRect().top : s.bottom);
   const card = document.querySelector('.tl-selcard:not([hidden])');
   const cx = clampX((s.left + s.right) / 2 - w / 2);
-  const ys = [floor - G - h - 8];
+  const ys = [floor - G - h - 24];   // clear of a view's own year axis
   if (shown(card)) ys.push(card.getBoundingClientRect().top - G - h);
-  ys.push(s.top + G + 8);
+  ys.push(s.top + G + 8, (s.top + s.bottom) / 2 - h / 2);
   for (const y of ys) for (const x of [cx, clampX(s.left + 24), clampX(s.right - w - 24)]) {
     if (fits(x, y)) return { x, y, side: null, tail: 0 };
   }
