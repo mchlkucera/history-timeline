@@ -284,7 +284,7 @@ const VIEWS: Record<ViewId, ViewMeta> = {
 
 const ORDER: ViewId[] = ['zoom', 'map', 'flow', 'braid', 'ideology', 'conn', 'cube', 'concepts'];
 // Old map views land on the one map, with their layer on (globe: the map's own deep time).
-const LEGACY_MAP: Record<string, LayerId | null> = { pop: 'pop', horizon: 'horizon', globe: null };
+const LEGACY_MAP: Record<string, LayerId | null> = { pop: 'pop', horizon: null, globe: null };   // News reach removed 12. 12. 2026
 const isLegacyMap = (v: string) => Object.prototype.hasOwnProperty.call(LEGACY_MAP, v);
 
 /* A VIEW IS A HAYSTACK TOO. The three kinds of row in the dropdown used to be

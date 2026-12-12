@@ -154,7 +154,7 @@ const LAYERS: { id: LayerId; label: string; title: string; sw: string; group: st
   { id: 'ideas', label: 'Ideas', sw: 'var(--tl-cat-belief)', title: 'Ideas — movements in belief, thought and the arts under way in this year', group: 'What spread' },
   { id: 'tech', label: 'Tech & trade', sw: 'var(--tl-cat-sci)', title: 'Tech & trade — how far key technologies and trade had spread by this year', group: 'What spread' },
   { id: 'flows', label: 'Flows', sw: 'var(--tl-cat-power)', title: 'Flows — trade, migration, forced migration, disease and beliefs on the move in this year', group: 'What spread' },
-  { id: 'horizon', label: 'News reach', sw: 'var(--tl-cat-reach)', title: 'News reach — how far news from a city had travelled by this date', group: 'What spread' },
+  // News reach is off the map (owner, 12. 12. 2026: "Remove news reach"); its code stays in horizon.ts, unreachable.
 ];
 const KEY = 'tl-map-layers';
 const DEFAULT: Record<LayerId, boolean> = { borders: true, pop: false, horizon: false, people: false, ideas: false, tech: false, flows: false };
