@@ -213,6 +213,14 @@
   transition: transform var(--tl-dur-fast, 120ms) var(--tl-ease, ease);
 }
 .tl-lchev:hover { color: var(--tl-ink); }
+/* FIRST LEVEL: CHEVRON LEADS (owner, 12. 12. 2026: "for first level ones lets
+   make the chevron on left and lets make sure the text are indented the
+   same"). Regions, theme groups and top-level lanes put the chevron first, so
+   every first-level name starts at 26px (8 + 14 + 4); a lane inside a group
+   starts its name at that same 26px, under its group's name, with its own
+   chevron after the words. */
+.tl-lgrp__b > .tl-lchev, .tl-lrow--group > .tl-lchev, .tl-lrow--solo > .tl-lchev { order: -1; }
+.tl-lrow--b, .tl-lrow--in { padding-left: 26px; }
 /* one glyph, turned down when open: › folded, ⌄ open */
 .tl-lchev[aria-expanded="true"], .tl-lgrp__b[aria-expanded="true"] .tl-lchev { transform: rotate(90deg); }
 /* a lane's chevron shows on hover or focus, and always on touch */
@@ -632,7 +640,7 @@
   .tl-lseg__b { padding: 0 3px; font-size: 10px; }
   .tl-lctl .tl-licon { width: 24px; }
   .tl-lrow, .tl-lgrp, .tl-lgrp.is-stuck, .tl-lmore { padding-left: var(--tl-space-2); }
-  .tl-lrow--b, .tl-lrow--in { padding-left: 18px; }
+  .tl-lrow--b, .tl-lrow--in { padding-left: 22px; }
   .tl-lgrp, .tl-lname--group, .tl-lrow--solo .tl-lname { font-size: 12px; }
 }
 @media (pointer: coarse) {
