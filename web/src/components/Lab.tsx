@@ -35,6 +35,7 @@ import { LayerPanel } from '@/render/layerpanel';
 import { VT } from '@/render/vertical';
 import { Flow, initFlow } from '@/render/flow';
 import { regionOfPolity, regionOn, setRegion } from '@/render/regions';
+import { mountFilterSet, mountRegionBar, type FilterSet } from '@/render/regionbar';
 import { Cube } from '@/render/cube';
 import { Globe } from '@/render/globe';
 import { beliefSystemOf, braidHome, BRAID_IDS, Braids, initBraid } from '@/render/braid';
@@ -124,15 +125,17 @@ const MODE_ICON: Partial<Record<ViewId, React.ReactNode>> = {
   braid: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5c4.5 0 8.5 7 13 7M1.5 11.5c4.5 0 8.5-7 13-7" {...MP} /></svg>,
   ideology: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8h4.5c2.5 0 3-4 6-4h2.5M6 8c2.5 0 3 4 6 4h2.5M6 8h8.5" {...MP} /></svg>,
 };
-// FLOW'S SEGMENT UNDER THE MENU (Dec 2026): "maybe we could also introduce some icons
-// there and make it all have the same height". States a flag, Beliefs a flame,
-// Ideologies a colonnade — 16px, one stroke, the MODE_ICON hand.
-const FLOW_SEG_ICON: Partial<Record<ViewId, React.ReactNode>> = {
-  flow: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 14.5V2M3.5 2.8h8.7l-2 3.1 2 3.1H3.5" {...MP} /></svg>,
-  braid: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.2c-2.6 0-4.4-1.8-4.4-4.3 0-2.7 2.3-3.9 2.7-7.1 1.7 1.1 2.5 2.7 2.3 4.4.8-.4 1.4-1.2 1.6-2.1 1.4 1.2 2.3 2.9 2.3 4.8 0 2.5-1.8 4.3-4.5 4.3z" {...MP} /></svg>,
-  ideology: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5.6L8 2.2l6 3.4zM2.5 13.8h11M4.5 6.6v5.6M8 6.6v5.6M11.5 6.6v5.6" {...MP} /></svg>,
+// FLOW'S VIEWS (Dec 2026): "maybe we could also introduce some icons there and make it
+// all have the same height". States a flag, Beliefs a flame, Ideologies a colonnade —
+// 16px, one stroke, the MODE_ICON hand. They are the top bar's second Flow dropdown now.
+// Markup, not JSX: the top bar's Flow dropdown (regionbar.ts) draws them itself.
+const SEG_P = 'fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"';
+const FLOW_SEG_SVG: Partial<Record<ViewId, string>> = {
+  flow: `<path d="M3.5 14.5V2M3.5 2.8h8.7l-2 3.1 2 3.1H3.5" ${SEG_P}/>`,
+  braid: `<path d="M8 14.2c-2.6 0-4.4-1.8-4.4-4.3 0-2.7 2.3-3.9 2.7-7.1 1.7 1.1 2.5 2.7 2.3 4.4.8-.4 1.4-1.2 1.6-2.1 1.4 1.2 2.3 2.9 2.3 4.8 0 2.5-1.8 4.3-4.5 4.3z" ${SEG_P}/>`,
+  ideology: `<path d="M2 5.6L8 2.2l6 3.4zM2.5 13.8h11M4.5 6.6v5.6M8 6.6v5.6M11.5 6.6v5.6" ${SEG_P}/>`,
 };
-/** The group whose members switch from the segment under the menu, not the top bar. */
+/** The group whose members switch from the filter dropdown (#topFilter), not the tabs. */
 const UNDER_SEG = 'g-flow';
 // The switcher's own icons: one per group, drawn from its first mode.
 const GROUP_ICON: Record<string, React.ReactNode> = Object.fromEntries(GROUPS.map(g => [g.id, MODE_ICON[g.members[0]]]));
@@ -220,7 +223,7 @@ const VIEWS: Record<ViewId, ViewMeta> = {
     meta: 'density field · 2° cells',
   },
   horizon: {
-    seg: 'Horizon', name: 'Information horizon', rail: 'live',
+    seg: 'News reach', name: 'News reach', rail: 'live',
     gist: 'Not what happened — what a person standing here could have known yet.',
     meta: 'news at the speed of a horse',
   },
@@ -2257,6 +2260,7 @@ export default function Lab() {
        f2 search shrinks              f6 the modes button drops its label
        f3 the modes fold into a menu  f7 tighter tabs
        f4 search shrinks again        f8 "?" goes (it is in the app menu too)
+                                      f9 the filter dropdowns keep only icons
      Synchronous: every step is applied and measured before the next paint. */
   const fitRail = useCallback(() => {
     const rail = railRef.current, mid = midRef.current;
@@ -2264,10 +2268,17 @@ export default function Lab() {
     const steps: string[] = [];
     rail.dataset.fit = '';
     const over = () => mid.scrollWidth > mid.clientWidth + 1;
-    for (let i = 1; i <= 8 && over(); i++) { steps.push('f' + i); rail.dataset.fit = steps.join(' '); }
+    for (let i = 1; i <= 9 && over(); i++) { steps.push('f' + i); rail.dataset.fit = steps.join(' '); }
     placeThumbs();
   }, [placeThumbs]);
   useLayoutEffect(() => { fitRail(); }, [view, group, fitRail]);
+  // f9: the filter dropdowns (#topFilter) keep their icons and drop their words. They
+  // mount after the first fit and change width with their labels, so they ask for a refit.
+  useEffect(() => {
+    const f = () => fitRail();
+    addEventListener('tl:railfit', f);
+    return () => removeEventListener('tl:railfit', f);
+  }, [fitRail]);
   useEffect(() => {
     const rail = railRef.current; if (!rail) return;
     let w = rail.clientWidth;
@@ -3697,6 +3708,36 @@ export default function Lab() {
      is empty 99% of the time — and React's own lint rule says so.) */
   const leaveSearch = useCallback((v: ViewId) => { closeSearch(); setView(v); }, [closeSearch]);
 
+  /* THE TOP BAR'S FILTERS that belong to no single renderer (regionbar.ts): the
+     Timeline's Regions ⌄ and Flow's States · Beliefs · Ideologies ⌄. The Map and Flow
+     mount their own Regions (maplayers.ts, flow.ts) into the same #topFilter. */
+  const tfRef = useRef<HTMLDivElement | null>(null);
+  const viewNow = useRef(view);
+  viewNow.current = view;
+  const pickView = useRef<(v: ViewId) => void>(() => {});
+  pickView.current = (v: ViewId) => { closeMenu(false); if (v !== viewNow.current) leaveSearch(v); };
+  const modeDrop = useRef<FilterSet | null>(null);
+  useEffect(() => {
+    const host = tfRef.current;
+    const g = GROUPS.find(x => x.id === UNDER_SEG);
+    if (!host || !g) return;
+    const time = mountRegionBar(host, {
+      views: ['zoom'], regions: ['EU', 'ME', 'AS', 'AM'], label: 'Regions shown on the Timeline',
+    });
+    const cur = () => (g.members.includes(viewNow.current) ? viewNow.current : g.members[0]);
+    const modes = mountFilterSet(host, { views: g.members, order: 2 }, [{
+      label: `${g.label} views`, radio: true,
+      chips: g.members.map(m => ({
+        key: m, label: VIEWS[m].seg, title: VIEWS[m].name, icon: FLOW_SEG_SVG[m],
+        pressed: () => viewNow.current === m, toggle: () => pickView.current(m),
+      })),
+      summary: () => ({ text: VIEWS[cur()].seg, icon: FLOW_SEG_SVG[cur()], aria: `${g.label} view: ${VIEWS[cur()].seg}` }),
+    }]);
+    modeDrop.current = modes;
+    return () => { time.destroy(); modes.destroy(); modeDrop.current = null; };
+  }, []);
+  useEffect(() => { modeDrop.current?.sync(); }, [view]);
+
   const railMode = () => VIEWS[viewRef.current].rail;
 
   const onRailDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -4005,7 +4046,7 @@ export default function Lab() {
   const memberList = (): React.ReactNode => {
     const g = GROUPS.find(x => x.id === group);
     const modes = g?.members;
-    // Flow's members are the segment under the menu now (flowSeg), not a top-bar menu
+    // Flow's members are a dropdown in #topFilter now, not the modes menu
     if (!g || !modes || modes.length < 2 || g.id === UNDER_SEG) return null;
     const timeline = g.id === 'g-time';
     return (
@@ -4244,28 +4285,6 @@ export default function Lab() {
      app was hand-rolled; three of them were hand-rolled at RUNTIME with inline
      flexbox instead of .tl-field-group, which is why Habitation's rows sat 6px
      out of step with everything above them. */
-  /* FLOW'S VIEWS, UNDER THE MENU. "Concept one": the States · Beliefs · Ideologies
-     choice left the top bar for a segment in the row under it, top-left, where the
-     Map keeps its filter button — and Flow's folded regions button follows it
-     (regionbar.ts mounts into the same .tl-under row). Same 32px, same plate. */
-  const flowSeg = (): React.ReactNode => {
-    const g = GROUPS.find(x => x.id === UNDER_SEG);
-    if (!g) return null;
-    return (
-      <div className="tl-under">
-        <div className="tl-useg" role="radiogroup" aria-label={`${g.label} views`}>
-          {g.members.map(m => (
-            <button key={m} type="button" role="radio" className="tl-useg__item"
-              aria-checked={m === view} title={VIEWS[m].name}
-              onClick={() => { closeMenu(false); if (m !== view) leaveSearch(m); }}>
-              <span className="tl-useg__icon" aria-hidden="true">{FLOW_SEG_ICON[m]}</span>
-              <span className="tl-useg__label">{VIEWS[m].seg}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-    );
-  };
   const field = (label: string, body: React.ReactNode, extra?: React.ReactNode) => (
     <div className="tl-field-group">
       <span className="tl-label">{label}{extra}</span>
@@ -4317,7 +4336,7 @@ export default function Lab() {
             {(() => {
               const g = GROUPS.find(x => x.id === group);
               const modes = g?.members;
-              // Flow's States · Beliefs · Ideologies moved under the menu (flowSeg below)
+              // Flow's States · Beliefs · Ideologies are a dropdown in #topFilter below
               if (!g || !modes || modes.length < 2 || g.id === UNDER_SEG) return null;
               return (
                 <>
@@ -4341,6 +4360,11 @@ export default function Lab() {
                 </>
               );
             })()}
+            {/* THE FILTERS, IN THE BAR (Dec 2026): "lets put all regions to the right of
+                menu - now its pushing away the timeline". Regions ⌄ on Timeline, Map and
+                Flow; Layers ⌄ on the Map; States ⌄ on Flow. Each view mounts its set
+                (regionbar.ts); data-view says which one is on screen. Ships EMPTY. */}
+            <div className="tl-tf" id="topFilter" ref={tfRef} data-view={view} />
           </div>
 
           {/* THE SCROLL AFFORDANCE — the second half of the data-ovf work above.
@@ -4468,12 +4492,12 @@ export default function Lab() {
 
           {/* ── Flow · Empires ────────────────────────────────────────────── */}
           <section {...sect('flow')}>
-            <div className="tl-canvasbox">{flowSeg()}<canvas id="flowCanvas" height={600} /></div>
+            <div className="tl-canvasbox"><canvas id="flowCanvas" height={600} /></div>
           </section>
 
           {/* ── Flow · Beliefs ────────────────────────────────────────────── */}
           <section {...sect('braid')}>
-            <div className="tl-canvasbox">{flowSeg()}<canvas id="braidCanvas" height={440} /></div>
+            <div className="tl-canvasbox"><canvas id="braidCanvas" height={440} /></div>
           </section>
 
           {/* ── Flow · Ideologies ─────────────────────────────────────────
@@ -4483,7 +4507,7 @@ export default function Lab() {
               moved the religions. Two elements, two Ribbons instances, and
               neither view can move the other. */}
           <section {...sect('ideology')}>
-            <div className="tl-canvasbox">{flowSeg()}<canvas id="ideologyCanvas" height={440} /></div>
+            <div className="tl-canvasbox"><canvas id="ideologyCanvas" height={440} /></div>
           </section>
 
           {/* ── Connections ───────────────────────────────────────────────── */}
@@ -5040,10 +5064,6 @@ export default function Lab() {
               belongs to the view, because none of this means anything on the
               ten projections that have no lanes. */}
           <div className="tl-layers__bar" id="layerBar" hidden={view !== 'zoom'} />
-          {/* THE TIMELINE'S ROW UNDER THE MENU: its folded regions button
-              (regionbar.ts, mounted by timeline.ts). Stage-level, not in the
-              view, so it stays put while the sheet scrolls under it. */}
-          <div className="tl-under tl-under--stage" id="zoomUnder" hidden={view !== 'zoom'} />
 
           {/* THE INDEX IS A STUB. ALWAYS.
 
