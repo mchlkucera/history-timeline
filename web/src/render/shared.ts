@@ -81,7 +81,7 @@ export const GEO: Record<number, any[]> = new Proxy(_geo, {
  *  empty sea, and the arrival repaints through onAtlas. geoExact() never stands in. */
 function geoOrNearest(y: number): any[] | undefined {
   const g = ensureGeo(y);
-  if (g !== NO_GEOMETRY) return g;
+  if (g !== NO_GEOMETRY) { if (!_bordersSeen && g) { _bordersSeen = true; void loadAround(y); armRest(y); } return g; }
   wantYear(y);
   let best: number | null = null;
   for (const yy of YEARS) if (WORLDS[String(yy)] && (best === null || Math.abs(yy - y) < Math.abs(best - y))) best = yy;
@@ -306,6 +306,8 @@ async function loadAround(y: number): Promise<boolean> {
 }
 
 let _restArmed = false;
+/** set on the first border read: from then on the neighbours and the rest are worth fetching */
+let _bordersSeen = false;
 /** The remaining years, nearest first, one per idle — only once something has drawn borders. */
 function armRest(from: number) {
   if (_restArmed) return;
@@ -323,6 +325,7 @@ function armRest(from: number) {
 function wantYear(y: number) {
   if (!_atlasSet.has(y) || WORLDS[String(y)]) return;
   _wanted.add(y);
+  _bordersSeen = true;
   if (!_inflight.has(y)) void loadAround(y);
   armRest(y);
 }
@@ -334,13 +337,18 @@ function wantYear(y: number) {
  */
 export function ensureAtlas(): Promise<boolean> {
   if (_atlas === 'ready') return Promise.resolve(true);
-  return loadAround(nearestSnapshot(TimeStore.year)).then(() => hasAtlas());
+  // A microtask later, so a view that calls this and then reads GEO[y] in the same
+  // paint gets ITS year first; TimeStore's nearest snapshot is only the fallback guess.
+  return Promise.resolve().then(() => {
+    const w = [..._wanted][0];
+    return (w !== undefined ? fetchYear(w) : loadAround(nearestSnapshot(TimeStore.year))).then(() => hasAtlas());
+  });
 }
 
 let _armed = false;
 /**
  * THE PREFETCH. Call with no argument after first paint: the snapshot the map
- * would open on (and its neighbours) is fetched on the first idle the browser
+ * would open on is fetched on the first idle the browser
  * has, so opening the map later is instant in practice rather than merely
  * correct. Call with `true` from something that is looking at borders RIGHT NOW.
  */
@@ -348,7 +356,9 @@ export function warmAtlas(now = false): void {
   if (now) { void ensureAtlas(); return; }
   if (_armed || _atlas === 'ready' || _atlas === 'loading') return;
   _armed = true;
-  const go = () => idle(() => { void ensureAtlas(); }, 1500);
+  // Just the one year: split files lose brotli's cross-year matches, so neighbours
+  // wait until the map is actually open (ensureAtlas / a GEO read).
+  const go = () => idle(() => { if (_atlas !== 'ready') void fetchYear(nearestSnapshot(TimeStore.year)); }, 1500);
   // one frame first: rAF fires before paint, so the idle is queued from a
   // callback that is already past React's commit and lands after the pixels.
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go); else go();
