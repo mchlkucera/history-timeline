@@ -20,7 +20,7 @@ export interface WikiInfo {
 export const OVERRIDE: Readonly<Record<string, string>> = {
   // the map's names
   'bantu': 'Bantu expansion', 'bantou': 'Bantu expansion', 'khoiasan': 'Khoisan',
-  'papou': 'Papuan people', 'papous': 'Papuan people', 'samis': 'Sámi people', 'saami': 'Sámi people',
+  'papou': 'Indigenous people of New Guinea', 'papous': 'Indigenous people of New Guinea', 'samis': 'Sámi people', 'saami': 'Sámi people',
   'touareg': 'Tuareg people', 'cimerians': 'Cimmerians', 'semites': 'Semitic people',
   'athabascan': 'Athabaskan languages', 'athabaskan': 'Athabaskan languages',
   'slavonic tribes': 'Early Slavs', 'baltic tribes': 'Balts', 'tungus': 'Tungusic peoples',
@@ -235,10 +235,11 @@ function periodHit(s: Subject, text: string): boolean {
 
 const regionHit = (s: Subject, text: string) => !!(s.band && REGION[s.band]?.test(text));
 
-/** Two or three sentences of the lead, at most ~340 characters, IPA debris removed. */
+/** Two or three sentences of the lead, at most ~300 characters, IPA debris removed. */
 export function trimExtract(raw: string): string {
   const para = (raw || '').split(/\n+/).map(x => x.trim()).find(x => x.length > 40) || '';
   const clean = para
+    .replace(/\s*\([^()]*\b[a-zə]*[A-Z]{2,}[a-zə]*-[^()]*\)/g, '')   // "( KOY-sahn)": a respelled pronunciation
     .replace(/\(\s*(?:[;,]\s*)*\)/g, '')               // "( )" and "( ; )" left by stripped pronunciations
     .replace(/\(\s*[;,]\s*/g, '(')
     .replace(/\s+([,.;:])/g, '$1')
@@ -255,7 +256,7 @@ export function trimExtract(raw: string): string {
   }
   let out = '';
   for (const x of sents) {
-    if (out && (out.length + 1 + x.length > 340 || sents.indexOf(x) >= 3)) break;
+    if (out && (out.length + 1 + x.length > 300 || sents.indexOf(x) >= 3)) break;
     out = out ? out + ' ' + x : x;
   }
   if (out.length > 420) out = out.slice(0, 400).replace(/\s+\S*$/, '') + '…';

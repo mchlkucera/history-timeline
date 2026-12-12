@@ -1467,13 +1467,13 @@
 }
 
 /* ── live article (selcard-wiki.ts): Wikipedia's lead under or instead of our note,
-   at most five lines, credited with a quiet source link ── */
+   at most seven lines, credited with a quiet source link ── */
 .tl-selcard__wiki { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .tl-selcard__wiki .tl-selcard__note {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 5;
-  line-clamp: 5;
+  -webkit-line-clamp: 7;
+  line-clamp: 7;
   overflow: hidden;
 }
 .tl-selcard__notebox + .tl-selcard__wiki { margin-top: 4px; }
