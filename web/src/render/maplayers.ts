@@ -256,15 +256,17 @@ function itemsAt(year: number): Item[] {
 
    THE GATE — two thresholds that both drop as the reader zooms in (k = the
    map's zoom, 1 = the whole world):
-     · score ≤ 3 + 1.6·log2 k   at the world view only lvl-2 lives and the
-                                spine's lvl 3 pass; at ×2 lvl 4, at ×4 everyone
-     · rank < base · k^1.5      base 4..8 by the canvas's area, so a phone shows
+     · score ≤ 3 + 1.2·log2 k   at the world view only the lvl-2/3 lives pass;
+                                at ×2 the adult lvl 4s, at ×5 everyone
+     · rank < base · k          base 4..8 by the canvas's area, so a phone shows
                                 ~4 and a desktop ~7 world-shapers; the budget
-                                grows with the zoom, roughly as the area seen shrinks
+                                grows with the zoom. Linear, not with the area
+                                seen (k²): the lives crowd into Europe, and k^1.5
+                                put 28 faces on a ×3 Europe in 1900
    Both depend on the year and the zoom only, never on the pan: panning at one
-   zoom shows the same people. A person already shown keeps their place until
-   they fall 25% past the gate (hysteresis), so a pinch hovering on a boundary
-   does not flicker. Label collision decides the rest, in score order: the more
+   zoom shows the same people. The two gates give each person the zoom at which
+   they come in; one already shown stays until the zoom falls 15% below it
+   (hysteresis), so a pinch hovering on a boundary does not flicker. Label collision decides the rest, in score order: the more
    important wins.
 --------------------------------------------------------------------------- */
 /** A person's chip as last placed, relative to their place, so it can fade out where it stood. */
@@ -273,6 +275,10 @@ function personScore(it: Item, year: number): number {
   const spine = it.id.startsWith('lane:') ? 0 : 0.6;
   const age = year - it.start;
   return it.lvl - spine + (age < 25 ? (25 - Math.max(0, age)) / 25 : 0);
+}
+// read-only diagnostic, like mapnav's window.__mapnav: who has a face on the last paint
+if (typeof window !== 'undefined') {
+  (window as any).__mapPeople = () => MapLayers._hits.filter(h => h.it?.kind === 'person').map(h => h.it!.label);
 }
 
 /** '#rrggbb' at an alpha, for gradient stops. */
@@ -510,16 +516,15 @@ export const MapLayers = {
     };
     const capP = { n: 0, max: capPeople };
     // the zoom gate (personScore): who is eligible at this zoom, most important first
-    const kz = Math.max(1, host.k);
-    const maxScore = 3 + 1.6 * Math.log2(kz);
-    const maxRank = clamp(Math.round(area / 170000), 4, 8) * Math.pow(kz, 1.5);
+    const kz = Math.max(1, host.k), base = clamp(Math.round(area / 170000), 4, 8);
     const ranked = items.filter(it => it.kind === 'person')
       .map(it => ({ it, sc: personScore(it, year) }))
       .sort((p, q) => p.sc - q.sc || (p.it.id < q.it.id ? -1 : p.it.id > q.it.id ? 1 : 0));
     const pIn = new Set<string>();
     ranked.forEach(({ it, sc }, i) => {
-      const was = this._pIn.has(it.id);
-      if (it.id === sel || (sc <= maxScore + (was ? 0.4 : 0) && i < maxRank * (was ? 1.25 : 1))) pIn.add(it.id);
+      // the zoom at which this person earns a face: both gates passed
+      const kIn = Math.max(1, Math.pow(2, (sc - 3) / 1.2), (i + 1) / base);
+      if (it.id === sel || kz >= kIn || (this._pIn.has(it.id) && kz >= kIn / 1.15)) pIn.add(it.id);
     });
     this._pIn = pIn;
     const people = ranked.filter(p => pIn.has(p.it.id)).map(p => p.it);
