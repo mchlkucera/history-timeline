@@ -27,7 +27,7 @@ const win = (s: number, a: number, b: number, c: number, d: number) => sstep(a, 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /** the camera's log10 zoom at story position s, piecewise linear */
-const LAMBDA: [number, number][] = [[0, 0], [1, 1.6], [2, 3.4], [3, 3.8], [4, 4.8], [9, 5.6]];
+const LAMBDA: [number, number][] = [[0, 0], [1, 1.6], [2, 3.4], [3, 3.6], [4, 4.8], [9, 4.95]];
 function lambda(s: number): number {
   if (s <= 0) return 0;
   for (let i = 1; i < LAMBDA.length; i++) {
@@ -38,7 +38,7 @@ function lambda(s: number): number {
 }
 const HOME = { earth: 0, disk: 1.6, galaxy: 3.4, web: 4.8 };
 /** where the Sun sits in the galaxy (natural units, radius 5.5): ~27,000 of ~50,000 light-years out */
-const SUN_IN_GALAXY = new THREE.Vector3(2.9, 0, 0.9);
+const SUN_IN_GALAXY = new THREE.Vector3(2.2, 0, 0.75);
 /** where Earth sits in the disk (natural units, radius 5) */
 const EARTH_IN_DISK = new THREE.Vector3(1.55, 0, 0.5);
 
@@ -99,7 +99,7 @@ const SKY_FRAG = /* glsl */`
     // the plasma before them: brighter, smoother, yellow-white
     vec3 hot = mix(vec3(1.0, 0.72, 0.42), vec3(1.0, 0.9, 0.7), m);
     vec3 c = mix(cmb, hot, uHot);
-    c = mix(c, vec3(1.0, 0.97, 0.92), uWhite);
+    c = mix(c, vec3(1.0, 0.97, 0.92) * (0.9 + 0.1 * m), uWhite * 0.9);
     float a = max(uCmb, max(uHot, uWhite));
     gl_FragColor = vec4(c * a, 1.0);
   }`;
@@ -177,13 +177,13 @@ export class CosmosEngine {
     this.disk = layer(Math.round(16000 * few), (i, polar, alt, col, size) => {
       let r = 0;
       for (;;) {
-        r = 0.45 + 4.6 * Math.pow(r1(), 1.35);
+        r = 0.2 + 4.8 * Math.pow(r1(), 1.25);
         const gap = Math.exp(-((r - 2.3) ** 2) / 0.02) * 0.85 + Math.exp(-((r - 3.7) ** 2) / 0.03) * 0.7;
         if (r1() > gap) break;
       }
       polar[i * 4] = r; polar[i * 4 + 1] = r1() * Math.PI * 2;
       polar[i * 4 + 2] = gauss(r1) * 0.035 * r; polar[i * 4 + 3] = 0.25 * Math.pow(r, -1.5);
-      const t = clamp01((r - 0.45) / 4.2);
+      const t = clamp01((r - 0.2) / 4.4);
       const c = [lerp(1, 0.62, t), lerp(0.82, 0.42, t), lerp(0.55, 0.3, t)] as [number, number, number];
       put(col, i, c, lerp(0.55, 0.22, t) * (0.6 + 0.4 * r1()));
       size[i] = 0.05 + 0.08 * r1();
@@ -191,7 +191,7 @@ export class CosmosEngine {
     // the Sun: a hot core and a wide soft glow
     this.sun = layer(3, (i, polar, alt, col, size) => {
       polar[i * 4 + 3] = 0;
-      const s = [0.55, 1.6, 4.2][i], k = [1.0, 0.45, 0.14][i];
+      const s = [0.5, 1.3, 3.4][i], k = [1.0, 0.5, 0.16][i];
       put(col, i, i === 0 ? rgb(255, 250, 236) : rgb(255, 214, 150), k); size[i] = s;
     });
     this.sun.mat.uniforms.uMaxPx.value = 512;
@@ -204,19 +204,20 @@ export class CosmosEngine {
     });
     this.galaxy = layer(Math.round(42000 * few), (i, polar, alt, col, size) => {
       const u = r2();
-      let r: number, a: number, y: number, c: [number, number, number], br: number, sz = 0.05 + 0.07 * r2();
+      let r: number, a: number, y: number, c: [number, number, number], br: number;
+      const sz = 0.035 + 0.05 * r2();
       if (u < 0.22) {            // bulge and bar
-        r = Math.abs(gauss(r2)) * 0.75; a = r2() * Math.PI * 2; y = gauss(r2) * 0.28 * Math.exp(-r);
+        r = Math.abs(gauss(r2)) * 0.6; a = r2() * Math.PI * 2; y = gauss(r2) * 0.22 * Math.exp(-r);
         c = rgb(255, 214, 160); br = 0.2;
       } else {                   // the arms: two major, two minor, logarithmic
         const arm = Math.floor(r2() * 4), major = arm % 2 === 0;
-        r = 0.7 + 4.8 * Math.pow(r2(), 0.85);
-        a = arm * Math.PI / 2 + Math.log(r / 0.7) / 0.27 + gauss(r2) * (major ? 0.16 : 0.24) * (1 + 0.3 * r);
+        r = 0.6 + 3.9 * Math.pow(r2(), 0.9);
+        a = arm * Math.PI / 2 + Math.log(r / 0.6) / 0.42 + gauss(r2) * (major ? 0.13 : 0.2) * (1 + 0.25 * r);
         y = gauss(r2) * 0.07;
         const young = r2() < 0.05;
         c = young ? rgb(255, 150, 175) : r2() < 0.5 ? rgb(180, 200, 255) : rgb(235, 232, 250);
         br = (major ? 0.36 : 0.24) * (young ? 1.2 : 1);
-        if (r2() < 0.25) { a = r2() * Math.PI * 2; br *= 0.5; }  // the disk between the arms
+        if (r2() < 0.14) { a = r2() * Math.PI * 2; br *= 0.45; }  // the disk between the arms
       }
       polar[i * 4] = r; polar[i * 4 + 1] = a; polar[i * 4 + 2] = y; polar[i * 4 + 3] = -0.05 / (0.6 + r);
       // the younger self: a puffy core and clumps falling in
@@ -233,7 +234,7 @@ export class CosmosEngine {
 
     // THE EARLY UNIVERSE: filaments of gas; stars, then small galaxies, along them
     const r3 = rng(37);
-    const nodes = Array.from({ length: 22 }, () => [gauss(r3) * 3.2, gauss(r3) * 2.2, gauss(r3) * 3.2]);
+    const nodes = Array.from({ length: 34 }, () => [(r3() - 0.5) * 13, (r3() - 0.5) * 7, (r3() - 0.5) * 13]);
     const edges: [number, number][] = [];
     nodes.forEach((p, a) => {
       const near = nodes.map((q, b) => [b, Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])] as [number, number])
@@ -247,14 +248,14 @@ export class CosmosEngine {
       polar[i * 4 + 3] = 0;
       alt[i * 3] = x; alt[i * 3 + 1] = y; alt[i * 3 + 2] = z;
       const u = r3();
-      if (u < 0.012) { kind[i] = 1; put(col, i, rgb(190, 210, 255), 1.0); size[i] = 0.09; }
+      if (u < 0.02) { kind[i] = 1; put(col, i, rgb(190, 210, 255), 1.0); size[i] = 0.13; }
       else if (u < 0.2) {
         // a small galaxy: points gathered tight around a few seeds on the web
         kind[i] = 2;
         const seed = Math.floor(t * 9) / 9, pc = [lerp(pa[0], pb[0], seed), lerp(pa[1], pb[1], seed), lerp(pa[2], pb[2], seed)];
         alt[i * 3] = pc[0] + gauss(r3) * 0.08; alt[i * 3 + 1] = pc[1] + gauss(r3) * 0.05; alt[i * 3 + 2] = pc[2] + gauss(r3) * 0.08;
         put(col, i, r3() < 0.6 ? rgb(200, 215, 255) : rgb(255, 225, 190), 0.4); size[i] = 0.05;
-      } else { kind[i] = 0; put(col, i, rgb(150, 120, 140), 0.12 + 0.08 * r3()); size[i] = 0.1 + 0.08 * r3(); }
+      } else { kind[i] = 0; put(col, i, rgb(140, 118, 140), 0.09 + 0.06 * r3()); size[i] = 0.1 + 0.08 * r3(); }
     });
     this.web.mat.uniforms.uYoung.value = 1;     // positions are all in `alt`
     this.web.mat.uniforms.uMaxPx.value = 40;
@@ -307,7 +308,7 @@ export class CosmosEngine {
 
     // Earth: shrinks into its orbit, fades by the time the galaxy fills the frame
     // it holds the frame through the cross-fade (s < 0.3), then pulls away
-    const eR = 7 * Math.pow(45, -clamp01((s - 0.3) / 0.7));
+    const eR = 7 * Math.pow(140, -clamp01((s - 0.3) / 0.7));
     this.earth.position.copy(earthAt);
     this.earth.scale.setScalar(eR);
     this.earth.rotation.set(0, -az + t * 0.02, 0);
@@ -336,7 +337,7 @@ export class CosmosEngine {
     const webOp = sstep(3.3, 4.1, s) * (1 - sstep(6.6, 7.1, s));
     set(this.web, sc(HOME.web), new THREE.Vector3(), webOp, u => {
       u.uKind.value.set(
-        lerp(0.35, 1, sstep(3.6, 4.4, s)) * lerp(1, 0.55, sstep(5.4, 6.2, s)),    // gas
+        lerp(0.35, 1, sstep(3.6, 4.4, s)) * lerp(1, 0.4, sstep(5.3, 6.2, s)),    // gas
         win(s, 4.1, 4.8, 5.2, 5.75),                                                 // first stars
         1 - sstep(4.3, 4.9, s),                                                      // first galaxies
       );

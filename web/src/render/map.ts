@@ -17,7 +17,7 @@ import { EARLY_MA, EARLY_NAMES, EARLY_NOTE, THEIA_AT, earlyTexture, geoClock, ic
 import { momentAt, stateAt } from './globe/eras';
 import { loadMotion, motionAt, motionFailed, motionMax, motionReady } from './paleomotion';
 import { Life, type LifeFrame } from './life';
-import { COSMIC_STEP_MA, Cosmos, YBB, BIG_BANG_MA, cosmicAge, cosmicCard, cosmicStage, cosmicW } from './cosmos';
+import { BIG_BANG_MA, COSMIC_STEP_MA, EARTH_MA, YBB, cosmicW, cosmosLoaded, loadCosmos } from './cosmos';
 
 /* =============================================================================
    THE ATLAS TINT — why 1492 was a soup, and what it is now.
@@ -806,7 +806,7 @@ export const WorldMap = {
     ctx.stroke(); ctx.globalAlpha = 1;
     this._dim = dim;
     if (this.deep()) { this.renderDeep(ctx, s0, T, lightGround); return; }
-    Cosmos.hide();
+    cosmosLoaded()?.Cosmos.hide();
     const paths = this.buildPaths(y);
     const solo = this.soloFeature();
     const hi = solo ? null : this.highlight();
@@ -1085,7 +1085,8 @@ export const WorldMap = {
     // first time, drawn under this canvas, which clears itself by the hand-over
     // weight. Until it is in hand (or if WebGL is missing) the magma ocean stays.
     const w = cosmicW(t);
-    const live = w > 0 && Cosmos.ready(() => { if (this.deep()) this.render(); });
+    const sc = t > EARTH_MA ? loadCosmos(() => { if (this.deep()) this.render(); }) : cosmosLoaded();
+    const live = w > 0 && !!sc && sc.Cosmos.ready();
     if (!live || w < 1) {
       ctx.save();
       ctx.beginPath(); ctx.rect(0, 0, this.MW, this.MH); ctx.clip();
@@ -1100,16 +1101,17 @@ export const WorldMap = {
       ctx.globalCompositeOperation = 'destination-out'; ctx.globalAlpha = w;
       ctx.fillRect(0, 0, this.cv.width, this.cv.height);
       ctx.restore();
-      Cosmos.show(t, this._dim?.ch ?? this.cv.clientHeight, earthTexture(T, lightGround));
-    } else Cosmos.hide();
+      sc!.Cosmos.show(t, this._dim?.ch ?? this.cv.clientHeight, earthTexture(T, lightGround));
+    } else sc?.Cosmos.hide();
     this.deepKeys(ctx);
-    const st = cosmicStage(t);
-    if (st) cosmicCard(ctx, T, this.cv.clientWidth, st, t);
+    const st = sc && t > EARTH_MA ? sc.cosmicStage(t) : null;
+    if (st) sc!.cosmicCard(ctx, T, this.cv.clientWidth, st, t);
     else geoClock(ctx, T, this.cv.clientWidth, at, ageWords(at));
     this.readout();
-    const pre = !here ? `Nearest snapshot to <b>${fmtMapYear(TimeStore.year)}</b> — ` : '';
+    const pre = at > 4570 ? '<b>Before the Earth.</b><br>'
+      : !here ? `Nearest snapshot to <b>${fmtMapYear(TimeStore.year)}</b> — ` : '';
     $('#capsule')!.innerHTML = st
-      ? `<b>${st.name}</b> — ${st.line}<br><b>${cosmicAge(t)}.</b>`
+      ? `<b>${st.name}</b> — ${st.line}<br><b>${sc!.cosmicAge(t)}.</b>`
       : `${pre}${momentLine(Math.min(at, 4540))}<b>${ageWords(ma)}.</b> ${EARLY_NOTE[ma] || ''}`;
   },
   /**
