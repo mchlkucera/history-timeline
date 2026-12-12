@@ -30,7 +30,7 @@
    ============================================================================= */
 
 import { BELIEFS, CATBY, EVENTS, LANES, POLITIES, clamp, evId } from './shared';
-import { REL, SPREADCAT, lvlOfWeight, peakOf, regionOf } from './relations';
+import { REL, SPREADCAT, lvlOfWeight, peakOf, regionOf, relDir } from './relations';
 // The one fact about a belief stream this model needs that the raw corpus row
 // does not carry: where the tradition actually ENDS once its schisms are
 // followed. Same import relations.ts already makes; no cycle — subject.ts does
@@ -517,6 +517,9 @@ export type TempKind = 'add' | 'show';
 let uid = 0;
 const nid = () => 'g' + (++uid) + '-' + Math.random().toString(36).slice(2, 6);
 
+/** Where a removed lane stood, so Undo can put it back in the same place. */
+export interface Removed { id: string; gid: string | null; prev: string | null; i: number; det: Detail; node: LNode }
+
 export const Layers = {
   root: [] as TNode[],
   det: {} as Record<string, Detail>,
@@ -526,6 +529,18 @@ export const Layers = {
    *  the card closes, so letting go of the selection does not pull the mark
    *  out of its row. One, not one per landing: it is drawn at every zoom. */
   landed: new Set<string>(),
+  /** The pick's neighbours: what else its region held in its years. A quiet
+   *  polity's lane otherwise lands holding the pick and the one or two biggest
+   *  states, which says nothing about the place (see nearOf). */
+  near: new Set<string>(),
+  /** Drawn whatever the dial and the zoom: the landed pick and its neighbours. */
+  isLanded(id: string) { return this.landed.has(id) || this.near.has(id); },
+  /** A landing: the pick, and its neighbours in its own lane. */
+  land(id: string, lane: string | null) {
+    this.landed.clear(); this.near.clear();
+    this.landed.add(id);
+    for (const n of nearOf(id, lane)) { admitPolity(n); this.near.add(n); }
+  },
   _subs: new Set<() => void>(),
   _loaded: false,
 
@@ -745,6 +760,7 @@ export const Layers = {
   dismiss(id: string) {
     const kind = this.temp.get(id); if (!kind) return;
     this.temp.delete(id);
+    this.near.clear();
     if (kind === 'add') { this.remove(id); return; }
     this.emit();
   },
@@ -752,6 +768,33 @@ export const Layers = {
     if (this.has(id)) return;
     this.root.push({ t: 'L', id });
     if (this.det[id] === undefined) this.det[id] = 1;
+    this.emit();
+  },
+  /** Put a lane back where it belongs (its region block or its theme group), and
+   *  drawn: inside a folded group it is kept open, since the reader just asked for it. */
+  addHome(id: string) {
+    if (this.has(id)) { this.keep(id); return; }
+    insertAtHome(id);
+    const g = this.groupOf(id);
+    if (g && g.collapsed) { const k = g.kids.find(x => x.id === id); if (k) k.show = true; }
+    if (this.det[id] === undefined) this.det[id] = 1;
+    this.emit();
+  },
+  /** Where a lane stands now — read before removing it, for Undo. */
+  snapshot(id: string): Removed | null {
+    const w = this.walk().find(x => x.n.t === 'L' && x.n.id === id);
+    if (!w) return null;
+    const p = w.i > 0 ? (w.list as TNode[])[w.i - 1] : null;
+    return { id, gid: w.g?.id ?? null, prev: p ? p.id : null, i: w.i, det: this.detail(id), node: { ...(w.n as LNode) } };
+  },
+  /** Undo a removal: back after the lane it followed, in the group it was in. */
+  restore(r: Removed) {
+    if (this.has(r.id)) return;
+    const g = r.gid ? this.root.find(n => n.t === 'G' && n.id === r.gid) as GNode | undefined : undefined;
+    const list: TNode[] = g ? g.kids : this.root;
+    const k = r.prev ? list.findIndex(n => n.id === r.prev) : -1;
+    list.splice(k >= 0 ? k + 1 : Math.min(r.i, list.length), 0, { ...r.node });
+    this.det[r.id] = r.det;
     this.emit();
   },
   remove(id: string) {
@@ -1186,7 +1229,8 @@ export function reveal(plan: RevealPlan): boolean {
   if (!Layers.has(id)) {
     insertAtHome(id);
     Layers.temp.set(id, 'add');
-    if (Layers.det[id] === undefined) Layers.det[id] = 1;
+    // a lane opened for now opens at normal, whatever dial it last had
+    Layers.det[id] = 1;
     touched = true;
   } else if (!Layers.visible(id)) {
     Layers.temp.set(id, 'show');                 // its folded group opens with just this lane
@@ -1249,4 +1293,71 @@ function insertAtHome(id: string) {
   // no theme group on this board: before the first group, so the regions stay together
   const firstG = root.findIndex(n => n.t === 'G');
   root.splice(firstG < 0 ? root.length : firstG, 0, { t: 'L', id });
+}
+
+/** Every lane a reader can put on the board, by where it lives: deep time, each
+ *  region's lanes, each theme's lanes, then whatever has no home. The "+ More
+ *  lanes" list is drawn from this, so the list and insertAtHome agree. */
+export function laneCatalogue(): { title: string; ids: string[] }[] {
+  const defs = layerDefs().filter(d => d.subject !== 'OWN');
+  const out: { title: string; ids: string[] }[] = [];
+  const used = new Set<string>();
+  const take = (title: string, ids: string[]) => {
+    const left = ids.filter(id => !used.has(id) && _byId!.has(id));
+    for (const id of left) used.add(id);
+    if (left.length) out.push({ title, ids: left });
+  };
+  take('', ['deep']);
+  for (const [k, name] of REGIONS) {
+    take(name, defs.filter(d => d.subject === k && d.facet !== 'all')
+      .sort((a, b) => FACET_ORDER.indexOf(a.facet) - FACET_ORDER.indexOf(b.facet)).map(d => d.id));
+  }
+  for (const th of THEMES) take(th.name, [...th.kids, ...defs.filter(d => THEME_OF[d.id] === th.id).map(d => d.id)]);
+  take('More', defs.map(d => d.id));
+  return out;
+}
+
+/* WHAT ELSE WAS THERE THEN. A landing on a polity brings its region's other
+   states of the same years into its lane, so Amazon hunter-gatherers lands among
+   Olmec, Maya, Moche and Tiwanaku rather than beside only the United States:
+   those are level 3–5 and the rung a 2,000-year frame stands on draws only 1–2. */
+const NEAR_CUR = 12, NEAR_MAX = 16;   // curated records first, then the map's own names
+export function nearOf(id: string, lane: string | null): string[] {
+  if (!lane || !id.startsWith('polity:')) return [];
+  const d = layerDef(lane);
+  const f = d && d.facet === 'pol' ? factsOf(id) : null;
+  if (!d || !f) return [];
+  const lo = f.start, hi = f.end, span = Math.max(1, hi - lo);
+  const band = (r: string) => (r === 'AF' ? 'ME' : r);
+  // overlapping the pick's years, and not a 50,000-year backdrop that overlaps everything
+  const fits = (s: number, e: number) => e > lo && s < hi && e - s <= 3 * span;
+  const ov = (s: number, e: number) => Math.min(hi, e) - Math.max(lo, s);
+  const cur: { id: string; lvl: number; ov: number }[] = [];
+  const names: string[] = [];
+  for (const p of POLITIES as any[]) {
+    if (p.derived || band(p.region) !== d.subject || 'polity:' + p.id === id || !fits(p.start, p.end)) continue;
+    cur.push({ id: 'polity:' + p.id, lvl: polityLvl(p), ov: ov(p.start, p.end) });
+    names.push(String(p.name).toLowerCase());
+  }
+  cur.sort((a, b) => a.lvl - b.lvl || b.ov - a.ov);
+  const out = cur.slice(0, NEAR_CUR).map(c => c.id);
+  // then the states only the map names (no curated record), one per name,
+  // nearest the pick first: the map holds dozens of small ones per region
+  const at = placeOf(describe(id));
+  const far = (k: string) => {
+    const q = at ? placeOf(describe(k)) : null;
+    return at && q ? Math.hypot(q.lat - at.lat, q.lon - at.lon) : 999;
+  };
+  const der: { id: string; ov: number; d: number }[] = [];
+  for (const k of relDir.keys()) {
+    if (!k.startsWith('polity:') || k === id) continue;
+    const dp = derivedPolity(k.slice(7));
+    if (!dp || dp.kind !== 'state' || band(dp.region) !== d.subject || !fits(dp.start, dp.end)) continue;
+    const w = dp.name.toLowerCase().replace(/[^a-z]+/g, ' ').trim().split(' ')[0] || '';
+    if (w.length < 3 || names.some(n => n.includes(w))) continue;
+    names.push(dp.name.toLowerCase());
+    der.push({ id: k, ov: ov(dp.start, dp.end), d: far(k) });
+  }
+  der.sort((a, b) => a.d - b.d || b.ov - a.ov);
+  return [...out, ...der.slice(0, NEAR_MAX - out.length).map(x => x.id)];
 }

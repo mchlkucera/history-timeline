@@ -2806,7 +2806,8 @@ export default function Lab() {
     // it stays in its row after the card closes — the LAST landing only: each
     // landed item is drawn whatever the zoom, so keeping every one for the
     // session piled their names over whole-history zoom (review round 2, #4)
-    Layers.landed.clear(); Layers.landed.add(id);
+    // …with its region's other states of those years (layers.ts nearOf)
+    Layers.land(id, plan.layer);
     TL.clearSearch();                                  // frame a full world, never 12% of one
     // A REVEAL MEANS YOU POINTED AT NOTHING. selcard.ts's two placements ask
     // one question — was the reader LOOKING at the thing? — and when the lane
