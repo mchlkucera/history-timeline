@@ -98,20 +98,13 @@ const GROUPS: { id: string; label: string; members: ViewId[] }[] = [
 // the FLAGSHIP now — it carries the new spread-lane layout, the sharpness fades and
 // the piecewise deep-time zoom. Vertical keeps its seat in the seg, and coming back
 // to the group returns you to whichever you last used.
-const GROUP_DEFAULT: Record<string, ViewId> = {
-  'g-time': 'zoom', 'g-map': 'map', 'g-flow': 'flow',
-};
+// It is the first member in GROUPS.
+const GROUP_DEFAULT: Record<string, ViewId> = Object.fromEntries(GROUPS.map(g => [g.id, g.members[0]]));
 
 // ROUND 3 · G — THE MODES ARE ICONS. "Not sure if showing tab group like this as
 // menu is professional!" (owner, 10. 12. 2026). The active group's members sit
 // right after the switcher as a small icon segmented control; the active one
-// adds its short label. Drawn at 16px, one stroke weight, currentColor. Order
-// is the reading order the spec names (horizontal first), not GROUPS' order.
-const MODE_ORDER: Record<string, ViewId[]> = {
-  'g-time': ['zoom'],
-  'g-map': ['map', 'pop', 'horizon', 'globe'],
-  'g-flow': ['flow', 'braid', 'ideology'],
-};
+// adds its short label. Drawn at 16px, one stroke weight, currentColor.
 const MP = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 const MODE_ICON: Partial<Record<ViewId, React.ReactNode>> = {
   zoom: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h7M5 8h8.5M3.5 11.5h6" {...MP} /></svg>,
@@ -127,9 +120,7 @@ const MODE_ICON: Partial<Record<ViewId, React.ReactNode>> = {
   ideology: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8h4.5c2.5 0 3-4 6-4h2.5M6 8c2.5 0 3 4 6 4h2.5M6 8h8.5" {...MP} /></svg>,
 };
 // The switcher's own icons: one per group, drawn from its first mode.
-const GROUP_ICON: Record<string, React.ReactNode> = {
-  'g-time': MODE_ICON.zoom, 'g-map': MODE_ICON.map, 'g-flow': MODE_ICON.flow,
-};
+const GROUP_ICON: Record<string, React.ReactNode> = Object.fromEntries(GROUPS.map(g => [g.id, MODE_ICON[g.members[0]]]));
 // A first-ever visitor — empty localStorage, no ?v= — lands on the horizontal
 // timeline. Read off GROUP_DEFAULT via the first group so the landing view and
 // the first tab in the rail can never drift apart.
@@ -3878,7 +3869,7 @@ export default function Lab() {
    */
   const memberList = (): React.ReactNode => {
     const g = GROUPS.find(x => x.id === group);
-    const modes = g && (MODE_ORDER[g.id] ?? g.members);
+    const modes = g?.members;
     if (!g || !modes || modes.length < 2) return null;
     const timeline = g.id === 'g-time';
     return (
@@ -4165,7 +4156,7 @@ export default function Lab() {
             </nav>
             {(() => {
               const g = GROUPS.find(x => x.id === group);
-              const modes = g && (MODE_ORDER[g.id] ?? g.members);
+              const modes = g?.members;
               if (!g || !modes || modes.length < 2) return null;
               return (
                 <>
