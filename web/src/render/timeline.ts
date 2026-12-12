@@ -398,8 +398,7 @@ export function laneParts(name: string): { group: string | null; lane: string } 
   return { group: name.slice(0, i), lane: name.slice(i + 3) };
 }
 const MIN_LANE_H = 22;      // …and the floor for a band that is empty or hidden — NOT scaled
-const GRP_H = 16;           // a group's rule strip in the plot, at air 1
-const FOLD_H = 24;          // a FOLDED group: one row reading its contents — NOT scaled
+const FOLD_H = 24;          // a group's header row, folded or open — NOT scaled
 // How many event rows the per-frame pixel packer may open. Not a cap on what is
 // SHOWN — the global height budget below is the only thing that takes a row
 // away — just the width of the packing table. Ten is more rows than a band ever
@@ -1304,23 +1303,27 @@ export const TL = {
         if (opened) { try { localStorage.setItem(RFOLD_KEY, JSON.stringify([...this._rFold])); } catch { /* private mode */ } }
       }
     }
-    // SPEC-2 E: A FOLDED REGION GROUP is one row; its lanes close in place
-    if (this._rFold.size) {
+    // SPEC-2 E: A REGION GROUP HAS A HEADER ROW of its own, open or folded, so
+    // its lanes sit under it as equal rows; folded, it is that one row and its
+    // lanes close in place
+    {
       const lone = (d: any) => !d.grp && !d.temp && !d.dying && !!d.layerId && d.kind !== 'group';
       const res: any[] = [];
       for (let i = 0; i < out.length;) {
         const d = out[i];
         const g = lone(d) ? laneParts(d.label).group : null;
-        if (!g || !this._rFold.has(g)) { res.push(d); i++; continue; }
+        if (!g) { res.push(d); i++; continue; }
         const run: any[] = [];
         while (i < out.length && lone(out[i]) && laneParts(out[i].label).group === g) run.push(out[i++]);
+        const folded = this._rFold.has(g);
         let vg = this._rFoldG.get(g);
         if (!vg) { vg = { t: 'G', id: 'rg:' + g, name: g, collapsed: true, kids: [] }; this._rFoldG.set(g, vg); }
         res.push({
           key: 'rg:' + g, label: g, si: run[0].si, kind: 'group', isCur: false, isRegion: false,
           layerId: null, detail: 1 as Detail, hidden: false, grp: vg, temp: false,
-          fold: run.map(r => laneParts(r.label).lane).join(' · '),
+          fold: folded ? run.map(r => laneParts(r.label).lane).join(' · ') : '',
         });
+        if (!folded) { res.push(...run); continue; }
         for (const r of run) if (this._dh.has(r.key)) res.push({ ...r, dying: true, hidden: true, grp: vg });
       }
       out.splice(0, out.length, ...res);
@@ -2116,7 +2119,6 @@ export const TL = {
     // the furniture between the BANDS, at this rung and at the drawn ease of it
     const GAP = GAP_H * aT, GAPd = GAP_H * aD;
     const HEAD = Math.min(MIN_LANE_H, HEAD_PAD * aT);     // never past the empty-lane floor
-    const GRP = GRP_H * aT;
     this.fonts();
     const uiF = this._fUi;
     // The latch. A frame that moved the window without changing its v-span is a
@@ -2441,7 +2443,7 @@ export const TL = {
     }
     const headTarget = (L: LaneLayout, cum: number) =>
       L.dying ? 0
-        : L.isGroupHead ? (L.fold ? FOLD_H : GRP)    // a folded group is one ~24px row
+        : L.isGroupHead ? FOLD_H                     // a group's header is one ~24px row, folded or open
           : solo ? MIN_LANE_H                        // room for the name the canvas draws
             : MIN_LANE_H - (MIN_LANE_H - HEAD) * Math.min(1, cum);
     // Rows spend their demand in permanent order and nothing caps them. The
@@ -3785,9 +3787,9 @@ export const TL = {
           continue;
         }
         if (solo && hs > 0.02) {
-          ctx.globalAlpha = hs; ctx.fillStyle = T.ink3;
-          ctx.font = fontUI(11, 600); ctx.textAlign = 'left';
-          ctx.fillText(L.label, 20, L.top + 12); ctx.globalAlpha = 1;
+          ctx.globalAlpha = hs; ctx.fillStyle = T.ink;
+          ctx.font = fontUI(12, 600); ctx.textAlign = 'left';
+          ctx.fillText(L.label, 20, L.top + 16); ctx.globalAlpha = 1;
         }
         // a group is named by its panel row; here it is a rule with a little air
         ctx.strokeStyle = T.line; ctx.globalAlpha = .55; ctx.lineWidth = 1;
@@ -3821,15 +3823,15 @@ export const TL = {
         ctx.globalAlpha = hs;
         ctx.fillStyle = L.si === null ? T.ink2 : T.s[L.si];
         // one dot per GROUP, none per lane
-        if (!laneParts(L.label).group || L.gFirst || L.temp) { ctx.beginPath(); ctx.arc(10, L.top + 13 * g2, 4 * g2, 0, 7); ctx.fill(); }
+        if (!laneParts(L.label).group || L.temp) { ctx.beginPath(); ctx.arc(10, L.top + 13 * g2, 4 * g2, 0, 7); ctx.fill(); }
         // the phone's tags: the group in 600 ink, the lane after it in ink-3 —
         // the region is said once per group, not on every lane
         const pp = L.temp ? { group: null, lane: L.label } : laneParts(L.label);
         // audit D7: an empty sub-lane of a group draws no tag
         const mute = !!pp.group && !L.spreads.length && !L.events.length;
-        let tx = 20;
+        let tx = pp.group ? 32 : 20;                   // a group's lanes sit inside its header
         ctx.textAlign = 'left';
-        if (!pp.group || L.gFirst) {
+        if (!pp.group) {
           ctx.fillStyle = T.ink; ctx.font = fontUI(12, 600);
           const gname = pp.group || pp.lane;
           ctx.fillText(gname, tx, L.top + 17 * g2);

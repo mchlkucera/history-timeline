@@ -122,7 +122,7 @@
    (13/600, ink, one dot); every lane in a group reads only its own part at
    12/500 in ink-3, indented 12px, with no dot. Two lanes of one group are
    parted by air, not a rule — the only line is the one between groups. */
-.tl-lrow--b { padding-left: calc(var(--tl-space-2) + 12px); }
+.tl-lrow--b { padding-left: calc(var(--tl-space-2) + 28px); }   /* inside its group's header, not level with it */
 .tl-lrow--b .tl-ldot { display: none; }
 .tl-lrow--b .tl-lname { font: 500 12px/20px var(--tl-font-ui); color: var(--tl-ink-3); }
 .tl-lrow--b:hover .tl-lname { color: var(--tl-ink); }

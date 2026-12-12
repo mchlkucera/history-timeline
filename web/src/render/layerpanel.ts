@@ -494,15 +494,13 @@ export const LayerPanel = {
       setText(G.el.querySelector('.tl-lgrp__c'), folded ? String(n) : '');
       setText(G.el.querySelector('.tl-lgrp__chev'), folded ? '›' : '⌄');
       let y: number | null = null, stuck = false;
-      if (folded && head) y = head.top + Math.max(0, (head.h - 20) / 2);
-      else if (!folded) {
-        const Ls = G.keys.map(k => byKey.get(k)).filter(Boolean);
-        if (Ls.length) {
-          const L0 = Ls[0], Ln = Ls[Ls.length - 1];
-          const y0 = L0.top + clamp(L0.headH - 3, 0, Math.max(0, L0.h - 20));
-          y = Math.max(y0, Math.min(winTop, Ln.top + Ln.h - 22));
-          stuck = y > y0 + 0.5;
-        }
+      if (head) {
+        // on its own header row; open, it sticks while its lanes run on
+        const y0 = head.top + Math.max(0, (head.h - 20) / 2);
+        const Ls = folded ? [] : G.keys.map(k => byKey.get(k)).filter(Boolean);
+        const Ln = Ls[Ls.length - 1];
+        const yy = Ln ? Math.max(y0, Math.min(winTop, Ln.top + Ln.h - 22)) : y0;
+        y = yy; stuck = yy > y0 + 0.5;
       }
       setHidden(G.el, y === null);
       if (y !== null) G.el.style.top = y + 'px';
@@ -577,9 +575,8 @@ export const LayerPanel = {
       // the label line sits where the lane's FIRST row of marks sits, so the row
       // reads as that band's name rather than as a floating caption
       const pad = r.type !== 'layer' ? 0 : clamp(L.headH - 3, 0, Math.max(0, h - 20));
-      // a group's first lane: the GROUP's name sits at the first row of marks,
-      // the lane's own name on the line under it (SPEC-2 E)
-      const padTop = r.el.dataset.grp ? pad + 18 : pad;
+      // the group's name has its own header row now, so every lane is alike
+      const padTop = pad;
       r.el.style.paddingTop = padTop + 'px';
       r.el.classList.toggle('is-thin', h < 26);
       /* AUDIT D7 · A SUB-LANE WITH NOTHING IN IT SAYS NOTHING. Zoomed to a
