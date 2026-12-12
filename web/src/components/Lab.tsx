@@ -48,7 +48,7 @@ import { searchCorpus, searchLayers, queryMatch, setSearchAliases, yearOf, type 
 import { Layers, chooseContext, contextsOf, layerDef, openLaneAtTop, planReveal, reveal, type LaneCtx, type RevealPlan } from '@/render/layers';
 import { kidsOf } from '@/render/pocket';
 import { describe, interiorPoint, loadDerivedPolities, perspectiveSpan, placeOf, setPolityAliases, type Subject } from '@/render/subject';
-import { bindReadingTooltip, Rail, railDragBegin, railDragEnd, railDragMove, railFollow, railMoved, railPaint, railPos, railWindow, railYear } from '@/render/timerail';
+import { bindRailWheel, bindReadingTooltip, Rail, railDragBegin, railDragEnd, railDragMove, railFollow, railMoved, railPaint, railPos, railWindow, railYear } from '@/render/timerail';
 import { parseYear } from '@/render/yearparse';
 import { Hints, resetTips, ViewNotes, VIEW_NOTES } from './Onboarding';
 import { AnchoredMenu } from './TopMenu';
@@ -2147,6 +2147,8 @@ export default function Lab() {
 
   // the bar's own easing and edge-scroll repaint through the same function
   useEffect(() => { Rail.onChange = syncRail; return () => { Rail.onChange = null; }; }, [syncRail]);
+  // the wheel over the bar zooms and slides it, like the board (timerail.ts bindRailWheel)
+  useEffect(() => { const el = document.getElementById('railScale'); return el ? bindRailWheel(el) : undefined; }, [ready]);
 
   // THE READING, MOVED INTO THE READOUT'S TOOLTIP (timerail.ts). The right
   // cell of the bar is gone; its one line is the hover text of the year.

@@ -215,6 +215,11 @@ export function railFollow(d0: number, d1: number) {
   }
   sample(mid, point, bw);
   if (Rail.dragging) return;
+  // the hand moved the bar (bindRailWheel): it stays where the hand put it
+  // until the year itself moves
+  const key = `${d0},${d1}`;
+  if (handMoved && key === followKey) return;
+  handMoved = false; followKey = key;
   const W = Rail.tb - Rail.ta;
   if (!point && (bw / W < NARROW || bw / W > WIDE)) {
     const w = Math.max(MIN_W, bw / FIT);
@@ -224,7 +229,7 @@ export function railFollow(d0: number, d1: number) {
   // A NEEDLE HAS NO WIDTH OF ITS OWN, so it keeps the one it inherits — unless
   // that is a few years a tight Timeline zoom left behind: the Map's steps are
   // centuries apart and an edge drag there would crawl. Then it takes DEFAULT_W.
-  if (point && W < MIN_POINT_W) {
+  if (point && W < MIN_POINT_W && !handW) {
     move(mid - HOME * DEFAULT_W, mid + (1 - HOME) * DEFAULT_W);
     return;
   }
@@ -496,4 +501,42 @@ export function railDragEnd() {
   cancelAnimationFrame(Drag.raf); Drag.raf = 0;
   Rail.dragging = false; Drag.scale = null; Drag.scrub = null; Drag.edge = false;
   Rail.onChange?.();
+}
+
+/* ═══ THE HAND ZOOMS THE BAR ══════════════════════════════════════════════════
+   "just like i can zoom the timeline out on the timeline - when i hover on the
+   timeline at the bottom i should be able to do the same to navigate quickly"
+   (owner, 12. 12. 2026).
+
+   Over the bar, the board's own wheel grammar: the vertical wheel zooms the
+   window about the pointer (the board's factor, pow(1.0018, deltaY); a
+   trackpad pinch arrives as a ctrl-wheel and gets a stronger one), a sideways
+   swipe or Shift+wheel slides it. Only the ruler moves — the year and the
+   needle stay — so a click or a drag then lands anywhere quickly. Once the
+   hand has set the width, a needle keeps it (railFollow's MIN_POINT_W rule
+   stands aside), so a zoom-in on the Map is not undone by the next step. */
+let handW = false, handMoved = false, followKey = '';
+export function bindRailWheel(scale: HTMLElement): () => void {
+  const onWheel = (e: WheelEvent) => {
+    if (scale.dataset.inert === 'true' || !Number.isFinite(Rail.ta)) return;
+    e.preventDefault();
+    const r = scale.getBoundingClientRect();
+    if (!r.width) return;
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? r.width : 1;
+    const dx = e.deltaX * unit, dy = e.deltaY * unit;
+    const a = Rail.ea, W = Rail.eb - Rail.ea;
+    handW = true; handMoved = true;
+    if (e.shiftKey || Math.abs(dx) > Math.abs(dy)) {
+      const d = (e.shiftKey ? dy || dx : dx) / r.width * W;
+      setNow(a + d, a + d + W);
+    } else {
+      const f = Math.pow(e.ctrlKey ? 1.01 : 1.0018, dy);
+      const p = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+      const at = a + p * W, nw = Math.max(MIN_W, W * f);
+      setNow(at - p * nw, at + (1 - p) * nw);
+    }
+    Rail.onChange?.();
+  };
+  scale.addEventListener('wheel', onWheel, { passive: false });
+  return () => scale.removeEventListener('wheel', onWheel);
 }
