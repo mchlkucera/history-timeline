@@ -42,6 +42,9 @@ export interface NavTarget {
   /** Shift-scroll / a sideways swipe moves through time by one step. Returns
    *  true when the step crossed a seam the gesture must not cross twice. */
   stepTime?(dir: 1 | -1): boolean | void;
+  /** The same gesture as a continuous move, in wheel px (positive = forward).
+   *  When given it replaces stepTime. */
+  scrubTime?(px: number): void;
   /** A gesture began (hide tips, close cards, end crossfades). */
   onGesture?(): void;
   /** A gesture ended — the globe uses it to restart its idle clock. */
@@ -179,6 +182,7 @@ export function bindMapNav(cv: HTMLCanvasElement, t: NavTarget, o: NavOpts = {})
       t.onGestureEnd?.();
       return;
     }
+    if (t.scrubTime) { const d = sideways ? dx : dy; if (d) t.scrubTime(clamp(d, -300, 300)); return; }
     if (!t.stepTime) return;
     const d = sideways ? dx : dy, raw = sideways ? e.deltaX : e.deltaY;
     if (!d) return;

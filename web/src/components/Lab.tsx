@@ -46,6 +46,7 @@ import { Layers, chooseContext, contextsOf, layerDef, openLaneAtTop, planReveal,
 import { kidsOf } from '@/render/pocket';
 import { describe, interiorPoint, perspectiveSpan, placeOf, setPolityAliases, type Subject } from '@/render/subject';
 import { bindReadingTooltip, Rail, railDragBegin, railDragEnd, railDragMove, railFollow, railPaint, railPos, railYear } from '@/render/timerail';
+import { parseYear } from '@/render/yearparse';
 import { ViewNotes, VIEW_NOTES, Welcome, type WelcomeState } from './Onboarding';
 import { AnchoredMenu } from './TopMenu';
 
@@ -1315,7 +1316,7 @@ function ResetBtn(o: { id?: string; dataV?: string; title: string; onClick?: () 
    and remounts its subtree — which would throw away the label map.ts had written
    into #btnPlay on every state change in the shell. */
 function Transport(o: {
-  prevId?: string; playId: string; nextId?: string; unit: string;
+  prevId?: string; playId?: string; nextId?: string; unit: string;
   onPrev?: () => void; onNext?: () => void; data?: boolean;
 }) {
   return (
@@ -1326,7 +1327,7 @@ function Transport(o: {
       {o.data
         ? <button className="btn" id={o.playId} data-a="play"
             aria-label="Play through time" aria-pressed="false">Play</button>
-        : <button type="button" className="tl-iconbtn tl-play" id={o.playId}
+        : o.playId && <button type="button" className="tl-iconbtn tl-play" id={o.playId}
             aria-label="Play through time" title="Play / pause" aria-pressed="false">{I.play}{I.pause}</button>}
       <button className="tl-iconbtn" id={o.nextId} data-a={o.data ? 'next' : undefined}
         aria-label={`Next ${o.unit}`} title={`Next  ${o.data ? ']' : '→'}`}
@@ -1334,6 +1335,19 @@ function Transport(o: {
     </div>
   );
 }
+
+/** THE STEP LADDER, sized to where the bar is: whole years inside the last ten
+ *  thousand (the scale's linear stretch), beyond them a hundredth to the whole
+ *  order of magnitude of years-ago; on a window view, of the window's span. */
+function railRungs(year: number, span: number | null): [number, number, number] {
+  const dec = (x: number) => Math.pow(10, Math.floor(Math.log10(Math.max(1, x))));
+  const b = span !== null ? Math.max(1, dec(span) / 100) : YREF - year < 1e4 ? 1 : dec(YREF - year) / 100;
+  return [b, b * 10, b * 100];
+}
+const fmtRung = (r: number) => r >= 1e9 ? `${r / 1e9}Gy` : r >= 1e6 ? `${r / 1e6}My` : r >= 1e3 ? `${r / 1e3}ky` : `${r}y`;
+const sayRung = (r: number) => r >= 1e9 ? `${r / 1e9} billion years` : r >= 1e6 ? `${r / 1e6} million years`
+  : r === 1 ? '1 year' : `${r.toLocaleString('en')} years`;
+const RAIL_STEPS = [[-1, 2], [-1, 1], [-1, 0], [1, 0], [1, 1], [1, 2]] as const;
 
 export default function Lab() {
   const [view, setView] = useState<ViewId>(DEFAULT_VIEW);
@@ -1880,6 +1894,23 @@ export default function Lab() {
      railPaint), so the old after-the-fact thinning pass is gone with the fixed
      labels it thinned. */
 
+  /** Where the bar stands for its step buttons: the moment on a one-year view,
+   *  the window's centre and span (in the scrub's own terms) on a window view. */
+  const railNow = (): { year: number; span: number | null } | null => {
+    const v = viewRef.current, mode = VIEWS[v].rail;
+    if (mode === 'live') return { year: v === 'map' ? WorldMap.exactYear() : v === 'pop' ? Pop.year() : Horizon.year, span: null };
+    if (mode !== 'span') return null;
+    const s: any = v === 'flow' ? Flow : v === 'braid' ? Braids.religion
+      : v === 'ideology' ? Braids.ideology : v === 'conn' ? Conn : TL;
+    const d0 = Number(s.d0), d1 = Number(s.d1);
+    return { year: v === 'zoom' || v === 'vertical' ? ty((tv(d0) + tv(d1)) / 2) : (d0 + d1) / 2, span: d1 - d0 };
+  };
+  const railStep = (dir: number, rung: number) => {
+    const here = railNow(); if (!here) return;
+    const r = railRungs(here.year, here.span)[rung];
+    scrubTo(Math.max(YMIN, Math.min(YMAX, here.year + dir * r)), false);
+  };
+
   const syncRail = useCallback(() => {
     const scale = document.getElementById('railScale');
     if (!scale) return;
@@ -1957,6 +1988,18 @@ export default function Lab() {
     }
     if (index) setHidden(index, false);
     if (line) setHidden(line, false);
+
+    // the step buttons are sized to where the bar now is (railRungs)
+    const here = railNow();
+    if (here) {
+      const rungs = railRungs(here.year, here.span);
+      document.querySelectorAll<HTMLElement>('#timerail [data-rung]').forEach(b => {
+        const r = rungs[Number(b.dataset.rung)];
+        setText(b.querySelector('.tl-railstep__n'), fmtRung(r));
+        const say = `${b.dataset.dir === '-1' ? 'Back' : 'Forward'} ${sayRung(r)}`;
+        if (b.title !== say) { b.title = say; b.setAttribute('aria-label', say); }
+      });
+    }
 
     if (mode === 'live') {
       if (span) setHidden(span, true);
@@ -2362,7 +2405,11 @@ export default function Lab() {
      so dragging to the engraved 1492 stop landed on 1279. Everything now goes
      through railYear(), which is the same mapping the engraving is drawn with.
   */
-  const railDrag = useRef<{ down: boolean; moved: boolean; y: number }>({ down: false, moved: false, y: 0 });
+  const railDrag = useRef<{ down: boolean; moved: boolean; y: number; off: number }>({ down: false, moved: false, y: 0, off: 0 });
+  /** The year a drag means: the pointer's, shifted by where the hand took hold
+   *  (in v), so grabbing the band by a grip or the needle by its ring carries it
+   *  from there instead of jumping it under the finger. */
+  const railGrabbed = (y: number) => railDrag.current.off ? ty(tv(y) + railDrag.current.off) : y;
 
   /** The year under a client x on the scale, clamped to the scale's extent. */
   const railYearAt = (clientX: number): number | null => {
@@ -2380,7 +2427,7 @@ export default function Lab() {
    */
   const scrubTo = (y: number, live: boolean) => {
     const v = viewRef.current;
-    if (v === 'map') { WorldMap.stop(); WorldMap.go(WorldMap.nearest(y)); return; }   // store, then paint
+    if (v === 'map') { WorldMap.stop(); WorldMap.goYear(y); return; }   // the year, not the nearest snapshot's
     if (v === 'pop') {
       if (!Pop.slices().length) return;
       Pop.stop(); Pop.syncToYear(y); Pop.render();
@@ -2413,6 +2460,27 @@ export default function Lab() {
     src.d0 = a; src.d1 = b;
     if (v === 'conn') Conn.dirty = true;
     src.render();
+  };
+
+  /* THE YEAR READOUT TAKES A TYPED YEAR on the one-year views: click it, type
+     "500 BC" or "10 Ma" (yearparse.ts), Enter goes there through scrubTo like
+     any other move. A year it cannot read shakes and says what it can. */
+  const [yearEdit, setYearEdit] = useState<null | { text: string; bad: number }>(null);
+  const openYearEdit = () => {
+    if (yearEdit || VIEWS[viewRef.current].rail !== 'live') return;
+    const v = viewRef.current;
+    setYearEdit({ text: fmtYear(v === 'map' ? TimeStore.year : v === 'pop' ? Pop.year() : Horizon.year), bad: 0 });
+  };
+  const closeYearEdit = (refocus: boolean) => {
+    setYearEdit(null);
+    if (refocus) requestAnimationFrame(() => document.querySelector<HTMLElement>('#timerail .tl-timerail__year')?.focus());
+  };
+  const commitYearEdit = () => {
+    if (!yearEdit) return;
+    const y = parseYear(yearEdit.text, YREF);
+    if (y === null) { setYearEdit({ text: yearEdit.text, bad: yearEdit.bad + 1 }); return; }
+    closeYearEdit(false);
+    scrubTo(Math.max(YMIN, Math.min(YMAX, y)), false);
   };
 
   /* ═══ THE SEARCH DROPDOWN ════════════════════════════════════════════════
@@ -3597,7 +3665,23 @@ export default function Lab() {
     if (m === 'off' || m === 'legend') return;          // the cube's rail is a legend
     const y = railYearAt(e.clientX); if (y === null) return;
     e.preventDefault();
-    railDrag.current = { down: true, moved: false, y };
+    // took hold of the band (span) or within a ring's width of the needle (live)?
+    // then the drag carries it from there; anywhere else it jumps to the pointer
+    let off = 0;
+    const here = railNow();
+    if (here) {
+      const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left;
+      const at = (yy: number) => railPos(yy) / 100 * r.width;
+      const span = here.span === null ? null : (() => {
+        const s: any = viewRef.current === 'flow' ? Flow : viewRef.current === 'braid' ? Braids.religion
+          : viewRef.current === 'ideology' ? Braids.ideology : viewRef.current === 'conn' ? Conn : TL;
+        return [at(Number(s.d0)), at(Number(s.d1))];
+      })();
+      const held = span ? x >= span[0] - 8 && x <= span[1] + 8 : Math.abs(x - at(here.year)) <= (e.pointerType === 'touch' ? 24 : 14);
+      if (held) off = tv(here.year) - tv(y);
+    }
+    railDrag.current = { down: true, moved: false, y, off };
+    e.currentTarget.dataset.grabbing = '';
     // capture so the gesture survives the pointer leaving the 64px rail — which
     // it does constantly, because the useful direction is horizontal and the
     // hand drifts. try/catch: a synthetic or already-released pointer id throws
@@ -3615,18 +3699,20 @@ export default function Lab() {
     const y = railYearAt(e.clientX); if (y === null) return;
     if (!g.moved && y === g.y) return;                  // jitter inside one year is not a drag
     g.moved = true;
-    scrubTo(y, true);                                   // continuous, written straight through
+    scrubTo(railGrabbed(y), true);                      // continuous, written straight through
   };
   const onRailUp = (e: React.PointerEvent<HTMLDivElement>) => {
     const g = railDrag.current;
     if (!g.down) return;
-    railDrag.current = { down: false, moved: false, y: 0 };
+    railDrag.current = { down: false, moved: false, y: 0, off: 0 };
+    delete e.currentTarget.dataset.grabbing;
     try {
       if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     } catch { /* never captured */ }
     if (!g.moved) {
       const y = railYearAt(e.clientX);                  // a click: now it can ease
-      if (y !== null) scrubTo(y, false);
+      // (a click on the needle's own ring stays where it is)
+      if (y !== null) scrubTo(g.off && railMode() === 'live' ? ty(tv(y) + g.off) : y, false);
     }
   };
 
@@ -3790,8 +3876,10 @@ export default function Lab() {
       }
       const m = VIEWS[viewRef.current].rail;
       if (m !== 'live') return;
-      if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
-      if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+      // on the Map an arrow is 0.4 s of Play's way, held it glides (map.ts scrubBy)
+      const nudge = (d: number) => { if (viewRef.current === 'map') { WorldMap.stop(); WorldMap.scrubBy(d * 0.4); } else step(d); };
+      if (e.key === 'ArrowLeft') { e.preventDefault(); nudge(-1); }
+      if (e.key === 'ArrowRight') { e.preventDefault(); nudge(1); }
       if (e.key === ' ') {
         e.preventDefault();
         const v = viewRef.current;
@@ -4463,7 +4551,7 @@ export default function Lab() {
                  so the readout and the track never move. The zoom pair and the
                  reset are framing, not time: they are the stage's own cluster
                  now, the same on all four Map modes (render/mapnav.ts). */
-              where: <Transport prevId="railPrev" playId="btnPlay" nextId="railNext" unit="snapshot"
+              where: <Transport prevId="railPrev" nextId="railNext" unit="snapshot"
                 onPrev={() => step(-1)} onNext={() => step(1)} />,
               help: coarse
                 ? 'Pinch to zoom · drag the time rail to move through time · drag to pan · tap a territory to select it'
@@ -4481,7 +4569,7 @@ export default function Lab() {
                 them and paints them, exactly as cube.ts has always done. */}
             {ctrlPanel(['pop'], {
               /* Zoom, pan and reset are the stage's cluster (render/mapnav.ts). */
-              where: <Transport prevId="railPrevP" playId="popPlay" nextId="railNextP" unit="slice"
+              where: <Transport prevId="railPrevP" nextId="railNextP" unit="slice"
                 onPrev={() => step(-1)} onNext={() => step(1)} />,
               how: (
                 <>
@@ -5025,7 +5113,7 @@ export default function Lab() {
             each cell holds a stack of per-view children, all present from boot.
             That is what lets #yearLabel, #yearSlider and #btnPlay keep working
             untouched while other views drive the same rail differently. */}
-        <footer className="tl-timerail" id="timerail">
+        <footer className="tl-timerail" id="timerail" data-mode={meta.rail}>
           {/* ROUND 3 · G — THE RAIL'S LEFT CLUSTER. "On phone the controls are
               horrible and overlapping the content!" Nothing but the card may lie
               on the plot, so on a phone the Controls panel is no longer a folded
@@ -5056,12 +5144,27 @@ export default function Lab() {
               says "Reset view", a click or Enter puts the framing back. The
               view's own reset button stays in the DOM (renderers bind it by id)
               and this presses it — see resetView(). */}
+          {/* THE STEPS EITHER SIDE OF THE YEAR (runningreality's bar): back on the
+              left, forward on the right, sized to where the bar is (railRungs,
+              labels written by syncRail). They move through scrubTo like a click. */}
+          <div className="tl-railsteps" data-side="back" role="group" aria-label="Step back in time">
+            {RAIL_STEPS.filter(([d]) => d < 0).map(([d, r]) => (
+              <button key={r} type="button" className="tl-railstep" data-dir={d} data-rung={r} onClick={() => railStep(d, r)}>
+                {I.prev}<span className="tl-railstep__n" />
+              </button>
+            ))}
+          </div>
           <div className="tl-timerail__year" data-legend={String(meta.rail === 'legend')}
             data-range={String(meta.rail === 'span')}
             {...(meta.rail === 'span' && canReset ? {
               'data-reset': '', role: 'button', tabIndex: 0, 'aria-label': 'Reset view', title: 'Reset view  R',
               onClick: () => { resetView(); },
               onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); resetView(); } },
+            } : {})}
+            {...(meta.rail === 'live' ? {
+              'data-edit': yearEdit ? 'open' : '', ...(yearEdit ? {} : { role: 'button', tabIndex: 0 }),
+              'aria-label': 'Go to a year', onClick: openYearEdit,
+              onKeyDown: (e: React.KeyboardEvent) => { if (!yearEdit && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openYearEdit(); } },
             } : {})}>
             <div data-railcell="year-map" data-on={String(yearCell === 'map')}>
               <span className="tl-year" id="yearLabel">1783</span>
@@ -5076,6 +5179,37 @@ export default function Lab() {
               <span className="tl-year__era" id="railEra" />
               <span className="tl-year__reset" aria-hidden="true">{I.reset}Reset view</span>
             </div>
+            {meta.rail === 'live' && <span className="tl-year__edit" aria-hidden="true">Type a year</span>}
+            {yearEdit && (
+              <span className="tl-yearedit" data-bad={yearEdit.bad ? (yearEdit.bad % 2 ? 'a' : 'b') : undefined}>
+                <input className="tl-yearedit__in" autoFocus value={yearEdit.text} aria-label="Go to year"
+                  placeholder="1850, 500 BC, 10 Ma" spellCheck={false} autoComplete="off" enterKeyHint="go"
+                  onFocus={e => e.currentTarget.select()}
+                  onChange={e => setYearEdit({ text: e.target.value, bad: 0 })}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') { e.preventDefault(); commitYearEdit(); }
+                    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeYearEdit(true); }
+                  }}
+                  onBlur={() => closeYearEdit(false)} />
+                {yearEdit.bad > 0 && <span className="tl-yearedit__hint" role="status">Try 1850, 500 BC, 10 Ma or 4.5 Ga</span>}
+              </span>
+            )}
+          </div>
+          <div className="tl-railsteps" data-side="fwd" role="group" aria-label="Step forward in time">
+            {RAIL_STEPS.filter(([d]) => d > 0).map(([d, r]) => (
+              <button key={r} type="button" className="tl-railstep" data-dir={d} data-rung={r} onClick={() => railStep(d, r)}>
+                <span className="tl-railstep__n" />{I.next}
+              </button>
+            ))}
+            {/* PLAY IS ON THE BAR, and it is the one button: map.ts binds #btnPlay
+                and population.ts #popPlay, and Space presses the same clock. The
+                slot keeps its width on views without one, so the scale never moves. */}
+            <span className="tl-railplay">
+              <button type="button" className="tl-iconbtn tl-play" id="btnPlay" hidden={view !== 'map'}
+                aria-label="Play through time" title="Play / pause  Space" aria-pressed="false">{I.play}{I.pause}</button>
+              <button type="button" className="tl-iconbtn tl-play" id="popPlay" hidden={view !== 'pop'}
+                aria-label="Play through time" title="Play / pause  Space" aria-pressed="false">{I.play}{I.pause}</button>
+            </span>
           </div>
 
           {/* THE DRAG SURFACE. The pointer gesture is handled here, not by the
@@ -5084,7 +5218,7 @@ export default function Lab() {
           <div className="tl-scale" id="railScale" data-inert={String(meta.rail === 'legend')}
             onPointerDown={e => {
               onRailDown(e);
-              if (railDrag.current.down) railDragBegin(e.currentTarget, e.clientX, y => scrubTo(y, true));
+              if (railDrag.current.down) railDragBegin(e.currentTarget, e.clientX, y => scrubTo(railGrabbed(y), true));
             }}
             onPointerMove={e => { railDragMove(e.clientX); onRailMove(e); }}
             onPointerUp={e => { onRailUp(e); railDragEnd(); }}
@@ -5116,7 +5250,7 @@ export default function Lab() {
                 one it makes right above this. */}
             <div className="tl-scale__span" id="railSpan" aria-hidden="true" hidden />
             <div className="tl-scale__sel" id="railSel" aria-hidden="true" hidden />
-            <div className="tl-index" id="railIndex" aria-hidden="true"><span className="tl-index__flag" id="railFlag" /></div>
+            <div className="tl-index" id="railIndex" aria-hidden="true"><span className="tl-index__knob" /><span className="tl-index__flag" id="railFlag" /></div>
 
             <input className="tl-range" type="range" id="yearSlider" min="0" max={MAP_STEPS.length - 1} step="1" defaultValue={MAP_H0 + 11}
               aria-label="Year" data-railcell="scale-map" data-on={String(scaleCell === 'yearSlider')} />

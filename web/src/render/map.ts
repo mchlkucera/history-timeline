@@ -5,7 +5,7 @@
 import {
   $, GEO, YEARS, CAPSULES, SelStore, TimeStore, atlasState, clamp, ensureAtlas, fitCanvas,
   fmtRange, fmtYear, featureAt, fontUI, hasAtlas, hexHsl, hexOklch, hslHex, maxChroma, mix, oklchHex,
-  onAtlas, repaintOnFonts, showTip, hideTip, sovColor, textW, tokens, YREF,
+  onAtlas, reduceMotion, repaintOnFonts, showTip, hideTip, sovColor, textW, tokens, tv, ty, YMAX, YMIN, YREF,
 } from './shared';
 import { bindMapNav, BTN_STEP, PlateView, type MapNav } from './mapnav';
 import { SelCard } from './selcard';
@@ -537,6 +537,50 @@ export const WorldMap = {
     return true;
   },
   /**
+   * The bar, its steps, a typed year, the wheel and Play move the YEAR, so the
+   * readout passes through every year between two snapshots; the borders only
+   * cross-fade when a different snapshot becomes nearest. Painted once a frame.
+   */
+  goYear(year: number): boolean {
+    year = clamp(year, YMIN, YMAX);
+    const ix = this.nearest(year);
+    if (ix === this.ix && TimeStore.year === Math.round(year)) { this._at = year; return false; }
+    if (ix !== this.ix) this.snapFade();
+    this.setIx(ix);
+    this._at = year;
+    TimeStore.set(year, 'map');
+    this.readout();
+    if (!this._paintRaf) this._paintRaf = requestAnimationFrame(() => { this._paintRaf = 0; this.render(); });
+    return true;
+  },
+  _paintRaf: 0,
+  /** where a continuous move has got to, unrounded: TimeStore keeps whole years,
+   *  and a slow Play adds a fraction of one per frame */
+  _at: NaN,
+  exactYear(): number { return Math.round(this._at) === TimeStore.year ? this._at : TimeStore.year; },
+  /** Play's speed at a year, in v (shared.ts tv) per second: any gap between two
+   *  snapshots takes about 2.5 s however many years it spans, never slower than
+   *  20 years a second — 1914 → 1938 can be read, a billion years is a minute.
+   *  `back`: the gap behind the year, for a move into the past. */
+  pace(year: number, back = false): number {
+    const v = tv(year), E = 1e-6;                    // in v: ty(tv(y)) is y only to float precision
+    const i = MAP_STEPS.findIndex(st => back ? tv(st.year) >= v - E : tv(st.year) > v + E);
+    const lo = i > 0 ? tv(MAP_STEPS[i - 1].year) : i === 0 ? tv(YMIN) : tv(MAP_STEPS[MAP_STEPS.length - 1].year);
+    const hi = i >= 0 ? tv(MAP_STEPS[i].year) : tv(YMAX);
+    return Math.max(20, (hi - lo) / 2.5);
+  },
+  /** Move `s` seconds of Play's way along the scale (negative = back): the wheel
+   *  and the arrow keys. It stops on a snapshot, so one gap's speed is never
+   *  carried into the next (the 10 Ma → 3000 BCE gap is ~70,000 v wide). */
+  scrubBy(s: number) {
+    const y = this.exactYear(), v0 = tv(y), E = 1e-6, v = v0 + this.pace(y, s < 0) * s;
+    const next = MAP_STEPS.find(st => tv(st.year) > v0 + E);
+    const prev = [...MAP_STEPS].reverse().find(st => tv(st.year) < v0 - E);
+    if (s > 0 && next && v >= tv(next.year)) this.goYear(next.year);
+    else if (s < 0 && prev && v <= tv(prev.year)) this.goYear(prev.year);
+    else this.goYear(ty(v));
+  },
+  /**
    * THE MAP COVERS THE STAGE — it does not letterbox inside it.
    *
    * The canvas used to derive its height from its width at the atlas's own
@@ -1004,6 +1048,8 @@ export const WorldMap = {
         this.stop(); this.go(this.ix + dir);
         return this.deep() !== was;
       },
+      // ~120px of shift-scroll or sideways swipe = one second of Play, continuous
+      scrubTime: px => { this.stop(); this.scrubBy(px / 120); },
       onGesture: () => { this.closeEraCard(); hideTip(); this._fade = null; },
       state: () => ({ k: this.k, tx: this.tx, ty: this.ty, ix: this.ix }),
     }, {
@@ -1186,11 +1232,31 @@ export const WorldMap = {
     pl.setAttribute('aria-pressed', on ? 'true' : 'false');
     if (!pl.firstElementChild) pl.textContent = on ? 'Pause' : 'Play';
   },
+  _playRaf: 0, _playIv: 0 as any,
   play() {
+    this.stop();
     this.setPlayLabel(true);
+    this.playing = true;
     // forward through the axis; past 1994 it starts history again at 3000 BCE
     // rather than replaying a billion years of geology before it
-    this.playing = setInterval(() => { this.go(this.ix + 1 < MAP_STEPS.length ? this.ix + 1 : MAP_H0); }, 1400);
+    const first = MAP_STEPS[MAP_H0].year, last = MAP_STEPS[MAP_STEPS.length - 1].year;
+    if (reduceMotion()) {                            // no gliding: one cut per snapshot
+      this._playIv = setInterval(() => { this.go(this.ix + 1 < MAP_STEPS.length ? this.ix + 1 : MAP_H0); }, 1400);
+      return;
+    }
+    let t0 = performance.now(), hold = 0;
+    const tick = (now: number) => {
+      const dt = Math.min(0.1, (now - t0) / 1000); t0 = now;
+      const y = this.exactYear();
+      if (y < last) this.goYear(Math.min(last, ty(tv(y) + this.pace(y) * dt)));
+      else if ((hold += dt) >= 1.4) { hold = 0; this.goYear(first); }   // the last map gets its beat too
+      this._playRaf = requestAnimationFrame(tick);
+    };
+    this._playRaf = requestAnimationFrame(tick);
   },
-  stop() { this.setPlayLabel(false); clearInterval(this.playing); this.playing = null; },
+  stop() {
+    this.setPlayLabel(false);
+    cancelAnimationFrame(this._playRaf); clearInterval(this._playIv);
+    this._playRaf = 0; this._playIv = 0; this.playing = null;
+  },
 };
