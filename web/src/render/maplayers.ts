@@ -96,6 +96,7 @@ interface Item {
   name: string; label: string; lat: number; lon: number; place: string;
   start: number; end: number; cat: string; lvl: number;
   r?: number; a?: number;                       // spreads: reach in km, intensity 0–1
+  fp?: { year: number; lat: number; lon: number; radius: number; intensity: number }[];
 }
 interface Hit { id: string; b: number[]; it?: Item; tip?: string; act?: (at: DOMRect) => void }
 
@@ -163,7 +164,7 @@ function itemsAt(year: number): Item[] {
       layer: sp.kind === 'technology' || sp.kind === 'economy' ? 'tech' : 'ideas',
       name: sp.name, label: shortName(sp.name), lat: f.lat, lon: f.lon, place: '',
       start: sp.start, end: sp.end, cat: SPREADCAT[sp.kind] || 'society', lvl: 2,
-      r: f.radius, a: clamp(f.intensity, 0, 1),
+      r: f.radius, a: clamp(f.intensity, 0, 1), fp,
     });
   }
   // most important first: the level the timeline's zoom already ranks by
@@ -189,6 +190,28 @@ export function plainLand(T: Tokens, light: boolean): string {
   return oklchHex(L, Math.min(0.010, maxChroma(L, h) * 0.97), h);
 }
 
+/* ---------------------------------------------------------------------------
+   IDEAS AND TECH AS SPREADING FIELDS. Each idea or technology is a soft glow
+   from where it started, growing over the years it was under way: a spread
+   follows its dated footprint (and keeps a fainter trail where it had already
+   been), a movement grows from its one place. Colour per item from one calm
+   palette, so neighbours tell apart; overlaps simply blend.
+
+   Drawn in WORLD units to an offscreen canvas, rebuilt only when the year or
+   the set changes: a pan or a zoom is one drawImage.
+--------------------------------------------------------------------------- */
+interface Field { it: Item; x: number; y: number; r: number; sx: number; col: string; a: number; trail: number[][] }
+const FIELD_HUES = [28, 62, 100, 148, 186, 220, 256, 290, 322, 352];
+const hashOf = (t: string) => { let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619) >>> 0; return h; };
+function fieldColor(id: string, light: boolean): string {
+  const h = FIELD_HUES[hashOf(id) % FIELD_HUES.length], L = light ? 0.64 : 0.72;
+  return oklchHex(L, Math.min(0.12, maxChroma(L, h) * 0.95), h);
+}
+const FQ = 1.25;                                   // offscreen pixels per world unit
+const FK = 1.6;                                    // alpha headroom: faint wide fields band in 8 bits
+let _fcv: { cv: HTMLCanvasElement; key: string } | null = null;
+let _ftmp: HTMLCanvasElement | null = null;
+
 export const MapLayers = {
   on: { ...DEFAULT } as Record<LayerId, boolean>,
   host: null as MapHost | null,
@@ -196,6 +219,9 @@ export const MapLayers = {
   /** hits from the washes (Horizon's cities and news), drawn under the marks */
   _under: [] as Hit[],
   _heat: null as ReturnType<typeof Pop.heatLayer>,
+  /** the Ideas/Tech fields on the last paint, in world units */
+  _fields: [] as Field[],
+  _fs: 1,
   /** The wash that is on, if any. Under one, map.ts draws States as outlines. */
   wash(): LayerId | null { return this.host?.deep() ? null : WASHES.find(w => this.on[w]) || null; },
   _bar: null as RegionBar | null,
@@ -276,45 +302,21 @@ export const MapLayers = {
     // the selected thing is shown even with its layer off — "where is it" is
     // the one question a selection always gets answered on a map; a region the
     // reader switched off keeps its marks off, unless one is that selection
-    const items = all.filter(it => (this.on[it.layer] && (it.kind === 'spread' || geoOn(it.lon, it.lat))) || it.id === sel);
-    if (!items.length) { ctx.restore(); return; }
+    const items = all.filter(it => (this.on[it.layer] && (it.kind !== 'person' || geoOn(it.lon, it.lat))) || it.id === sel);
+    if (!items.length && !this._fields.length) { ctx.restore(); return; }
     const X = (lon: number) => host.tx + s * host.px(lon);
     const Y = (lat: number) => host.ty + s * host.py(lat);
-    const kmU = (host.MW / 360) / 111.32 * s;      // px per km at the equator
 
-    // ── 1. AREAS: the spreads' reach, soft-edged, under everything else ──────
-    const areas = items.filter(it => it.kind === 'spread');
-    const crowd = Math.sqrt(Math.max(1, areas.length / 2));
-    for (const it of areas) {
-      const x = X(it.lon), y = Y(it.lat);
-      const rr = Math.max(10, it.r! * kmU);
-      // equirectangular stretch: a circle on the ground is wider on the map
-      const sx = 1 / Math.max(0.35, Math.cos(it.lat * Math.PI / 180));
-      if (x + rr * sx < 0 || x - rr * sx > cw || y + rr < 0 || y - rr > ch) continue;
-      const hue = catColor(it.cat, T);
-      // big reach is thin reach: a world-wide wash at full strength would
-      // drown the borders under eight overlapping tints by 1900
-      const a = clamp(0.34 * (0.35 + 0.65 * it.a!) * clamp(2600 / it.r!, 0.28, 1) / crowd, 0.04, 0.32)
-        * (it.id === sel ? 1.6 : 1);
-      ctx.save();
-      ctx.translate(x, y); ctx.scale(sx, 1);
-      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rr);
-      g.addColorStop(0, rgba(hue, a)); g.addColorStop(0.6, rgba(hue, a * 0.7)); g.addColorStop(1, rgba(hue, 0));
-      ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(0, 0, rr, 0, Math.PI * 2); ctx.fill();
-      // THE REACH'S EDGE. A soft wash alone says "something here" but not how
-      // far; a dashed hairline where the tint fades out says where it stops.
-      ctx.setLineDash([5, 4]); ctx.lineWidth = 1.1 / sx;
-      ctx.strokeStyle = rgba(hue, it.id === sel ? 0.9 : 0.5);
-      ctx.beginPath(); ctx.arc(0, 0, rr * 0.82, 0, Math.PI * 2); ctx.stroke();
-      ctx.restore();
-    }
+    // ── 1. FIELDS are painted under the names (paintUnder); here only their names ──
+    const areas = this._fields.filter(f => f.it.kind === 'spread' || f.it.kind === 'idea')
+      .sort((p, q) => q.a * q.r - p.a * p.r).map(f => f.it);
+    const fieldOf = new Map(this._fields.map(f => [f.it.id, f]));
 
     // ── 2. MARKS: collision-avoided, capped by importance, on screen only ──────
     const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
     const area = cw * ch;
     const capPeople = clamp(Math.round(area / 30000), 6, 32);
-    const capIdeas = clamp(Math.round(area / 42000), 4, 24);
+    const capNames = clamp(Math.round(area / 120000), 4, 10);
     const placed: number[][] = [];
     // the territory names already on the frame are SOFT obstacles: a mark
     // avoids them if it can, and sits over one only when there is no room
@@ -339,20 +341,25 @@ export const MapLayers = {
 
     // An idea's name is ITALIC and in its domain's ink: on a map full of
     // upright territory names it must not read as one more place.
-    const fontP = fontUI(11.5, 600), fontI = 'italic ' + fontUI(11, 500), fontS = 'italic ' + fontUI(12, 600);
+    const fontP = fontUI(11.5, 600), fontS = 'italic ' + fontUI(12, 600);
     ctx.textBaseline = 'middle';
 
     type Plan = { it: Item; ax: number; ay: number; cx: number; cy: number; D: number; lx: number; side: 1 | -1 | 0; w: number };
     const plans: Plan[] = [];
 
-    // spreads: the name at the centre of the reach
+    // fields: the name at the centre of the glow, the biggest first, a handful only
+    let nNames = 0;
     for (const it of areas) {
-      const x = X(it.lon), y = Y(it.lat);
+      if ((nNames >= capNames || fieldOf.get(it.id)!.a < 0.1) && it.id !== sel) continue;
+      const fl = fieldOf.get(it.id)!;
+      const x = host.tx + s * fl.x, y = host.ty + s * fl.y;
       if (x < 0 || x > cw || y < 0 || y > ch) continue;
+      nNames++;
       ctx.font = fontS;
       const w = textW(ctx, it.label, fontS);
       let done = false;
-      for (const hard of [true, false]) {
+      // a field's name never sits on a state's name: the field itself still shows, unnamed
+      for (const hard of it.id === sel ? [true, false] : [true]) {
         for (const [dx, dy] of [[0, 0], [0, -16], [0, 16], [0, -32], [0, 32], [0, -48], [0, 48]]) {
           const b = [x + dx - w / 2 - 3, y + dy - 9, x + dx + w / 2 + 3, y + dy + 9];
           if (free(b, hard)) { placed.push(b); plans.push({ it, ax: x, ay: y, cx: x + dx, cy: y + dy, D: 0, lx: x + dx, side: 0, w }); done = true; break; }
@@ -389,17 +396,11 @@ export const MapLayers = {
       const mark = [ax - r, ay - r, ax + r, ay + r];
       if (free(mark, false)) { placed.push(mark); plans.push({ it, ax, ay, cx: ax, cy: ay, D, lx: ax, side: 0, w: 0 }); cap.n++; }
     };
-    const capP = { n: 0, max: capPeople }, capI = { n: 0, max: capIdeas };
+    const capP = { n: 0, max: capPeople };
     const people = items.filter(it => it.kind === 'person');
-    // "Renaissance" in the Arts lane and "The Renaissance" spread are the SAME
-    // thing seen through two lenses (relations.ts 'same-as'): one name on the map
-    const norm = (t: string) => t.toLowerCase().replace(/^the\s+/, '').trim();
-    const spreadNames = new Set(areas.map(a => norm(a.name)));
-    const ideas = items.filter(it => it.kind === 'idea' && (it.id === sel || !spreadNames.has(norm(it.name))));
-    const selIt = items.find(it => it.id === sel && it.kind !== 'spread');
-    if (selIt) placeMark(selIt, selIt.kind === 'person' ? (coarse ? 22 : 20) : 11, selIt.kind === 'person' ? fontP : fontI, selIt.kind === 'person' ? capP : capI);
+    const selIt = items.find(it => it.id === sel && it.kind === 'person');
+    if (selIt) placeMark(selIt, coarse ? 22 : 20, fontP, capP);
     for (const it of people) if (it !== selIt) placeMark(it, coarse ? 22 : 20, fontP, capP);
-    for (const it of ideas) if (it !== selIt) placeMark(it, 11, fontI, capI);
 
     // ── 3. DRAW, back to front: leaders, marks, names ───────────────────────
     const halo = (text: string, x: number, y: number, ink: string) => {
@@ -423,15 +424,16 @@ export const MapLayers = {
     }
     for (const p of plans) {
       const it = p.it, on = it.id === sel, hue = catColor(it.cat, T);
-      if (it.kind === 'spread') {
+      if (it.kind !== 'person') {
+        const fl = fieldOf.get(it.id);
         ctx.font = fontS; ctx.textAlign = 'center';
-        halo(it.label, p.cx, p.cy, mix(hue, T.ink, 0.45));
+        halo(it.label, p.cx, p.cy, mix(fl ? fl.col : hue, T.ink, 0.5));
         if (on) { ctx.fillStyle = T.ink; ctx.fillRect(p.cx - p.w / 2, p.cy + 8, p.w, 1.5); }
         this._hits.push({ id: it.id, b: [p.cx - p.w / 2 - 3, p.cy - 9, p.cx + p.w / 2 + 3, p.cy + 9], it });
         continue;
       }
       const r = p.D / 2;
-      if (it.kind === 'person') {
+      {
         ctx.fillStyle = T.bg;
         ctx.beginPath(); ctx.arc(p.cx, p.cy, r + 2.5, 0, Math.PI * 2); ctx.fill();
         // the domain hue goes down first: a portrait covers it, and the
@@ -445,19 +447,11 @@ export const MapLayers = {
         }
         ctx.lineWidth = on ? 2.6 : 1.8; ctx.strokeStyle = on ? T.ink : hue;
         ctx.beginPath(); ctx.arc(p.cx, p.cy, r + 0.5, 0, Math.PI * 2); ctx.stroke();
-      } else {
-        // an idea: a small diamond in its domain's hue
-        const q = r + (on ? 1.5 : 0);
-        ctx.beginPath();
-        ctx.moveTo(p.cx, p.cy - q); ctx.lineTo(p.cx + q, p.cy); ctx.lineTo(p.cx, p.cy + q); ctx.lineTo(p.cx - q, p.cy); ctx.closePath();
-        ctx.lineWidth = 2.4; ctx.strokeStyle = T.bg; ctx.stroke();
-        ctx.fillStyle = hue; ctx.fill();
-        if (on) { ctx.lineWidth = 1.6; ctx.strokeStyle = T.ink; ctx.stroke(); }
       }
       let b = [p.cx - r - 3, p.cy - r - 3, p.cx + r + 3, p.cy + r + 3];
       if (p.side) {
-        ctx.font = it.kind === 'person' ? fontP : fontI; ctx.textAlign = 'left';
-        halo(it.label, p.lx, p.cy, it.kind === 'person' ? T.ink : mix(hue, T.ink, 0.4));
+        ctx.font = fontP; ctx.textAlign = 'left';
+        halo(it.label, p.lx, p.cy, T.ink);
         if (on) { ctx.fillStyle = T.ink; ctx.fillRect(p.lx, p.cy + 7.5, p.w, 1.5); }
         b = [Math.min(b[0], p.lx - 2), b[1], Math.max(b[2], p.lx + p.w + 2), b[3]];
       }
@@ -518,7 +512,8 @@ export const MapLayers = {
     if (host.deep()) return false;
     const r = host.cv.getBoundingClientRect();
     const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
-    const h = this.hitAt(e.clientX - r.left, e.clientY - r.top, coarse ? 10 : 4);
+    const fl = this.fieldAt(e.clientX - r.left, e.clientY - r.top);
+    const h = this.hitAt(e.clientX - r.left, e.clientY - r.top, coarse ? 10 : 4) || (fl ? { id: fl.it.id, b: [], it: fl.it } : null);
     if (h) {
       const it = h.it!;
       const rect = new DOMRect(e.clientX - 7, e.clientY - 7, 14, 14);
@@ -535,12 +530,13 @@ export const MapLayers = {
     if (e.pointerType !== 'mouse' || e.buttons) return;
     if (host.deep()) { if (this._cursor) { host.cv.style.cursor = ''; this._cursor = false; } return; }
     const r = host.cv.getBoundingClientRect();
-    const h = this.hitAt(e.clientX - r.left, e.clientY - r.top);
+    const fl = this.fieldAt(e.clientX - r.left, e.clientY - r.top);
+    const h = this.hitAt(e.clientX - r.left, e.clientY - r.top) || (fl ? { id: fl.it.id, b: [], it: fl.it } : null);
     if (h) {
       if (h.tip) showTip(e.clientX, e.clientY, h.tip);
       else {
         const it = h.it!;
-        const when = it.kind === 'spread' ? `${fmtRange(it.start, it.end)} · reach about ${Math.round(it.r! / 100) * 100} km here`
+        const when = it.kind !== 'person' ? `${fmtRange(it.start, it.end)} · reach about ${Math.round(it.r! / 100) * 100} km here`
           : fmtRange(it.start, it.end);
         const where = it.place ? ` · ${it.place}` : '';
         showTip(e.clientX, e.clientY, `<div class=t>${it.name}</div><div class=m>${when}${where} · click to open</div>`);
@@ -588,14 +584,129 @@ export const MapLayers = {
    * the region veil and the names, so all three sit on top of it.
    */
   paintUnder(ctx: CanvasRenderingContext2D, host: MapHost, dim: Dim) {
-    this._under = []; this._heat = null;
+    this._under = []; this._heat = null; this._fields = [];
     if (host.deep()) return;
     try {
       this.bind(host);
       const T = tokens(), w = this.wash();
       if (w === 'pop') this.paintPop(ctx, host, dim);
       else if (w === 'horizon') this.paintHorizon(ctx, host, dim, T);
+      this.paintFields(ctx, host, dim, T);
     } catch (e) { console.error(e); }
+  },
+
+  /** The fields in a (fractional) year: what is on, where it had got, how strong. */
+  fieldsAt(host: MapHost, year: number, light: boolean): Field[] {
+    const sel = SelStore.id;
+    const all = itemsAt(Math.round(year)).filter(it => it.kind !== 'person' && (this.on[it.layer] || it.id === sel));
+    // "Renaissance" in the Arts lane and "The Renaissance" spread are the SAME
+    // thing seen through two lenses (relations.ts 'same-as'): one field on the map
+    const norm = (t: string) => t.toLowerCase().replace(/^the\s+/, '').trim();
+    const spreads = new Set(all.filter(it => it.kind === 'spread').map(it => norm(it.name)));
+    const list = all.filter(it => it.kind === 'spread' || it.id === sel || !spreads.has(norm(it.name))).slice(0, 60);
+    const wpk = (host.MH / 145) / 111.32;          // world units per km
+    const crowd = Math.sqrt(Math.min(1, 14 / Math.max(1, list.length)));
+    const out: Field[] = [];
+    for (const it0 of list) {
+      let lat = it0.lat, lon = it0.lon, km: number, a: number;
+      const trail: number[][] = [];
+      if (it0.kind === 'spread' && it0.fp && it0.fp.length) {
+        const f = footAt(it0.fp, year);
+        lat = f.lat; lon = f.lon; km = f.radius;
+        // big reach is thin reach: a world-wide wash at full strength would drown the map by 1900
+        a = 0.5 * (0.4 + 0.6 * clamp(f.intensity, 0, 1)) * clamp(2000 / Math.max(1, km), 0.2, 1);
+        for (const q of it0.fp) {
+          if (q.year >= year || !Number.isFinite(q.lat)) continue;
+          trail.push([host.px(q.lon), host.py(q.lat), q.radius * wpk, 1 / Math.max(0.35, Math.cos(q.lat * Math.PI / 180))]);
+        }
+      } else {
+        const age = Math.max(0, year - it0.start), life = clamp(age / Math.max(1, it0.end - it0.start), 0, 1);
+        km = 250 + 1400 * (1 - Math.exp(-age / 150));
+        a = 0.6 * Math.min(1, 0.35 + age / 20) * (1 - 0.5 * life);
+      }
+      // faded by age: what is new burns bright, writing five thousand years on is a faint ground tint
+      a *= clamp(1 - (year - it0.start) / 1400, 0.12, 1) * crowd * (it0.id === sel ? 1.5 : 1);
+      const it = { ...it0, lat, lon, r: km };
+      out.push({
+        it, x: host.px(lon), y: host.py(lat), r: km * wpk, sx: 1 / Math.max(0.35, Math.cos(lat * Math.PI / 180)),
+        col: fieldColor(it.id, light), a: Math.min(a, 0.6), trail,
+      });
+    }
+    return out;
+  },
+
+  paintFields(ctx: CanvasRenderingContext2D, host: MapHost, dim: Dim, T: Tokens) {
+    const light = (hexOklch(T.bg)[0] || 1) > 0.5;
+    const year = host.exactYear();
+    this._fields = this.fieldsAt(host, year, light);
+    if (!this._fields.length) return;
+    const key = `${year.toFixed(1)}|${this.on.ideas}|${this.on.tech}|${SelStore.id}|${light}|${host.MW}x${host.MH}|${EVENTS.length}|${REL.spreads.length}`;
+    if (!_fcv || _fcv.key !== key) {
+      const cv = _fcv?.cv || document.createElement('canvas');
+      const tmp = _ftmp || (_ftmp = document.createElement('canvas'));
+      const W = Math.ceil(host.MW * FQ), H = Math.ceil(host.MH * FQ);
+      for (const c of [cv, tmp]) if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+      const g = tmp.getContext('2d')!;
+      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H);
+      g.scale(FQ, FQ);
+      // a field is a few overlapping lobes, not a disc: an organic edge, seeded per item
+      const blob = (x: number, y: number, r: number, sx: number, col: string, a: number, seed: number) => {
+        g.save(); g.translate(x, y); g.scale(sx, 1);
+        const lobes: number[][] = [[0, 0, r * 0.85, a]];
+        for (let i = 0; i < 5; i++) {
+          const t = (seed % 628) / 100 + i * 1.2566, rnd = ((seed >>> (i * 3)) & 7) / 7;
+          lobes.push([Math.cos(t) * r * 0.42, Math.sin(t) * r * 0.42, r * (0.48 + 0.25 * rnd), a * 0.55]);
+        }
+        for (const [ox, oy, rr, aa] of lobes) {
+          const gr = g.createRadialGradient(ox, oy, 0, ox, oy, rr);
+          const ak = Math.min(1, aa * FK);
+          gr.addColorStop(0, rgba(col, ak)); gr.addColorStop(0.45, rgba(col, ak * 0.7)); gr.addColorStop(1, rgba(col, 0));
+          g.fillStyle = gr; g.fillRect(ox - rr, oy - rr, rr * 2, rr * 2);
+        }
+        g.restore();
+      };
+      for (const f of this._fields) {
+        const seed = hashOf(f.it.id);
+        for (const [x, y, r, sx] of f.trail) blob(x, y, Math.max(r, 1.5), sx, f.col, f.a * 0.3, seed);
+        blob(f.x, f.y, Math.max(f.r, 1.5), f.sx, f.col, f.a, seed);
+      }
+      // one soft pass: the gradients' 8-bit dither otherwise shows as a fine grid once scaled up
+      const out = cv.getContext('2d')!;
+      out.clearRect(0, 0, W, H);
+      out.filter = 'blur(1.5px)'; out.drawImage(tmp, 0, 0); out.filter = 'none';
+      _fcv = { cv, key };
+    }
+    const s = this._fs = host.k * dim.s0;
+    ctx.save();
+    ctx.translate(host.tx, host.ty); ctx.scale(s / FQ, s / FQ);
+    ctx.imageSmoothingEnabled = true; (ctx as any).imageSmoothingQuality = 'high';
+    ctx.globalAlpha = 1 / FK;
+    ctx.drawImage(_fcv.cv, 0, 0);
+    ctx.restore();
+    // the selected field gets its edge, so "where did it get" has an answer
+    const selF = this._fields.find(f => f.it.id === SelStore.id);
+    if (selF) {
+      ctx.save();
+      ctx.translate(host.tx + s * selF.x, host.ty + s * selF.y); ctx.scale(selF.sx, 1);
+      ctx.setLineDash([5, 4]); ctx.lineWidth = 1.3 / selF.sx; ctx.strokeStyle = mix(selF.col, T.ink, 0.4);
+      ctx.beginPath(); ctx.arc(0, 0, selF.r * s * 0.8, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+  },
+
+  /** The strongest field whose heart is under a canvas point. Only the heart: a field
+   *  reaches over whole countries, and a click there still means the country. */
+  fieldAt(sx: number, sy: number): Field | null {
+    const host = this.host; if (!host || !this._fields.length) return null;
+    const wx = (sx - host.tx) / this._fs, wy = (sy - host.ty) / this._fs;
+    let best: Field | null = null, bs = 0;
+    for (const f of this._fields) {
+      const d = Math.hypot((wx - f.x) / f.sx, wy - f.y) / Math.max(f.r, 1.5);
+      if (d >= 0.4) continue;
+      const sc = f.a * (1 - d);
+      if (sc > bs) { bs = sc; best = f; }
+    }
+    return best;
   },
 
   paintPop(ctx: CanvasRenderingContext2D, host: MapHost, dim: Dim) {
