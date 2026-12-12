@@ -81,7 +81,7 @@ export const GEO: Record<number, any[]> = new Proxy(_geo, {
  *  empty sea, and the arrival repaints through onAtlas. geoExact() never stands in. */
 function geoOrNearest(y: number): any[] | undefined {
   const g = ensureGeo(y);
-  if (g !== NO_GEOMETRY) { if (!_bordersSeen && g) { _bordersSeen = true; void loadAround(y); armRest(y); } return g; }
+  if (g !== NO_GEOMETRY) { if (!_bordersSeen && g) { _bordersSeen = true; void loadAround(y); } return g; }
   wantYear(y);
   let best: number | null = null;
   for (const yy of YEARS) if (WORLDS[String(yy)] && (best === null || Math.abs(yy - y) < Math.abs(best - y))) best = yy;
@@ -304,29 +304,16 @@ async function loadAround(y: number): Promise<boolean> {
   return ok;
 }
 
-let _restArmed = false;
-/** set on the first border read: from then on the neighbours and the rest are worth fetching */
+/** set on the first border read: from then on the neighbours are worth fetching */
 let _bordersSeen = false;
-/** The remaining years, nearest first, one per idle — only once something has drawn borders. */
-function armRest(from: number) {
-  if (_restArmed) return;
-  _restArmed = true;
-  const order = YEARS.slice().sort((a, b) => Math.abs(YEARS.indexOf(a) - YEARS.indexOf(from)) - Math.abs(YEARS.indexOf(b) - YEARS.indexOf(from)));
-  const step = () => {
-    const next = order.find(y => !WORLDS[String(y)] && !_inflight.has(y) && !recentlyFailed(y));
-    if (next === undefined) { _restArmed = false; return; }
-    void fetchYear(next).then(() => idle(step, 1500));
-  };
-  idle(step, 1500);
-}
 
-/** A reader looked at a year that has not arrived: fetch it first, its neighbours next, the rest on idle. */
+/** A reader looked at a year that has not arrived: fetch it first, then its neighbours.
+ *  The rest stay unfetched: split files compress worse, so prefetching all costs ~3x the old single file. */
 function wantYear(y: number) {
   if (!_atlasSet.has(y) || WORLDS[String(y)]) return;
   _wanted.add(y);
   _bordersSeen = true;
   if (!_inflight.has(y)) void loadAround(y);
-  armRest(y);
 }
 
 /**
