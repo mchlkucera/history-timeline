@@ -327,3 +327,59 @@
     .tl-timectl__step, .tl-timectl__step[data-show="true"] { transform: translate(-50%, 0); }
   }
 }
+
+/* ── DEEP TIME ON THE RULER (timerail.ts deepLayer) ───────────────────────────
+   Under the rule: the eons and eras in the deep-time card's six tones, named
+   where the names fit. Above the tick labels: the marked moments, a tick and a
+   short name, each a button that goes to its year. Only when the window
+   reaches past the last 10,000 years; otherwise none of this is in the DOM. */
+#timerail .tl-scale__eon {
+  position: absolute;
+  bottom: 2px;
+  height: calc(var(--tl-scale-base, 16px) - 3px);
+  background: rgba(var(--tl-eon), 0.34);
+}
+#timerail .tl-scale__eonname {
+  position: absolute;
+  bottom: 2px;
+  height: calc(var(--tl-scale-base, 16px) - 3px);
+  overflow: hidden;
+  font: var(--tl-w-medium) 10px/calc(var(--tl-scale-base, 16px) - 3px) var(--tl-font-ui);
+  color: var(--tl-ink-2);
+  text-align: center;
+  white-space: nowrap;
+}
+#timerail .tl-scale__eonname[data-edge] { box-shadow: inset 1px 0 0 var(--tl-surface); }
+#timerail .tl-scale__ev {
+  position: absolute;
+  top: 3px;
+  height: 13px;
+  margin: 0;
+  padding: 0 0 0 4px;
+  border: 0;
+  background: none;
+  font: var(--tl-w-medium) 10px/13px var(--tl-font-ui);
+  color: var(--tl-ink-2);
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+}
+/* the tick: from the name down to the rule, faint, so it reads as a pin on
+   the ruler and not as one more year tick */
+#timerail .tl-scale__ev::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: calc(var(--tl-rail-time, 64px) - var(--tl-scale-base, 16px) - 3px);
+  background: linear-gradient(to bottom, var(--tl-ink-2) 0 13px, var(--tl-tick) 13px);
+}
+#timerail .tl-scale__ev[data-side="l"] { padding: 0 4px 0 0; transform: translateX(-100%); }
+#timerail .tl-scale__ev[data-side="l"]::before { left: auto; right: 0; }
+#timerail .tl-scale__ev[data-side=""] { width: 7px; margin-left: -3px; padding: 0; }
+#timerail .tl-scale__ev[data-side=""]::before { left: 3px; }
+@media (hover: hover) {
+  #timerail .tl-scale__ev:hover { color: var(--tl-ink); }
+  #timerail .tl-scale__ev:hover::before { background: var(--tl-ink); }
+}

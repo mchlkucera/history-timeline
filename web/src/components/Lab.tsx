@@ -5286,6 +5286,9 @@ export default function Lab() {
               the keyboard; app.css takes their pointer events away. */}
           <div className="tl-scale" id="railScale" data-inert={String(meta.rail === 'legend')}
             onPointerDown={e => {
+              // a marked deep-time moment (timerail.ts deepLayer) goes to its year
+              const ev = (e.target as HTMLElement).closest?.<HTMLElement>('.tl-scale__ev');
+              if (ev && railMode() !== 'legend') { e.preventDefault(); scrubTo(Number(ev.dataset.y), false); return; }
               onRailDown(e);
               if (railDrag.current.down) railDragBegin(e.currentTarget, e.clientX, y => scrubTo(railGrabbed(y), true));
             }}

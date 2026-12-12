@@ -20,7 +20,8 @@
    to say in the corner.
    ============================================================================= */
 import '../styles/timerail.css';
-import { A0, OVER, YMIN, YREF, axisTick, fmtY, timeTicks, tv, ty } from './shared';
+import { A0, OVER, YMIN, YREF, axisTick, fmtBig, fmtY, fontUI, textW, timeTicks, tv, ty } from './shared';
+import { EONS, ERAS, ERA_RGB, MARKS, PERIODS } from './globe/eras';
 
 /** Which caption belongs to which view. Ids the renderers write into. */
 const READING_ID: Record<string, string> = {
@@ -94,8 +95,15 @@ const MIN_W = 12, MIN_POINT_W = 400, DEFAULT_W = 1600, EASE_MS = 200;
 const KEY = 'tl-rail-window';
 
 export const Rail = {
-  /** what is drawn, in v (shared.ts tv) — it eases toward the target */
+  /** what is drawn, in v (shared.ts tv): the eased window (ea, eb) widened by
+   *  the speed zoom k around the pivot — see THE SPEED ZOOM below */
   a: NaN, b: NaN,
+  /** the window itself, easing toward the target; a, b are this at k = 1 */
+  ea: NaN, eb: NaN,
+  /** the speed zoom: 1 at rest, up to KMAX while the year moves fast */
+  k: 1,
+  /** what the zoom widens around: the needle, or the band's middle, in v */
+  pivot: NaN,
   /** where it is going — every decision is made against this, never mid-ease */
   ta: NaN, tb: NaN,
   /** the deepest v the window may show */
@@ -147,10 +155,20 @@ function restore(): [number, number] | null {
   } catch { return null; }
 }
 
+/** Rail.a/b from the window and the speed zoom. Widened around the pivot, so
+ *  the needle keeps its x while the ruler around it zooms out; then clamped
+ *  like any window, so today never leaves its place at the right. */
+function apply() {
+  const k = Rail.k, ea = Rail.ea, eb = Rail.eb;
+  if (k <= 1.0005 || !Number.isFinite(Rail.pivot)) { Rail.a = ea; Rail.b = eb; return; }
+  const p = Math.max(ea, Math.min(eb, Rail.pivot));
+  [Rail.a, Rail.b] = clampWin(p + (ea - p) * k, p + (eb - p) * k);
+}
 function setNow(a: number, b: number) {
   cancelAnimationFrame(Rail.raf); Rail.raf = 0;
-  [Rail.a, Rail.b] = clampWin(a, b);
-  Rail.ta = Rail.a; Rail.tb = Rail.b;
+  [Rail.ea, Rail.eb] = clampWin(a, b);
+  Rail.ta = Rail.ea; Rail.tb = Rail.eb;
+  apply();
   save();
 }
 function easeTo(a: number, b: number) {
@@ -159,11 +177,12 @@ function easeTo(a: number, b: number) {
   if (Math.abs(na - Rail.ta) < tol && Math.abs(nb - Rail.tb) < tol) return;
   Rail.ta = na; Rail.tb = nb;
   save();
-  const fa = Rail.a, fb = Rail.b, t0 = performance.now();
+  const fa = Rail.ea, fb = Rail.eb, t0 = performance.now();
   cancelAnimationFrame(Rail.raf);
   const step = (now: number) => {
     const t = Math.min(1, (now - t0) / EASE_MS), e = 1 - Math.pow(1 - t, 3);
-    Rail.a = fa + (Rail.ta - fa) * e; Rail.b = fb + (Rail.tb - fb) * e;
+    Rail.ea = fa + (Rail.ta - fa) * e; Rail.eb = fb + (Rail.tb - fb) * e;
+    apply();
     Rail.raf = t < 1 ? requestAnimationFrame(step) : 0;
     Rail.onChange?.();
   };
@@ -185,6 +204,8 @@ export function railFollow(d0: number, d1: number) {
   if (!Number.isFinite(Rail.ta)) {
     const back = restore();
     if (!back) {
+      const home = point ? homeFor(v0) : null;
+      if (home) { setNow(home[0], home[1]); return; }
       const w = point ? DEFAULT_W : bw / FIT;
       setNow(mid - HOME * w, mid + (1 - HOME) * w);
       return;
@@ -192,6 +213,7 @@ export function railFollow(d0: number, d1: number) {
     setNow(back[0], back[1]);
     move = setNow;                 // a correction on the first frame is not a slide
   }
+  sample(mid, point, bw);
   if (Rail.dragging) return;
   const W = Rail.tb - Rail.ta;
   if (!point && (bw / W < NARROW || bw / W > WIDE)) {
@@ -210,8 +232,80 @@ export function railFollow(d0: number, d1: number) {
   if (l < EDGE || r > 1 - EDGE) move(mid - HOME * W, mid + (1 - HOME) * W);
 }
 
+/* A FRESH SESSION OPENS ON THE HOME WINDOW. "by default the zoom should be
+   500 bce up until now where most events is no matter the view" (owner,
+   12. 12. 2026). The span views get it from their own d0/d1 (Lab.tsx TL_HOME);
+   a one-year view has no width of its own, so its first window is the same
+   years: 500 BCE at the left edge, today OVER in from the right like every
+   window. Only if the needle stands in that window — a ?y= deep in time
+   frames around the needle instead. */
+const HOME_Y: [number, number] = [-500, YREF];    // the same years as Lab.tsx TL_HOME
+function homeFor(v: number): [number, number] | null {
+  const a = tv(HOME_Y[0]), w = (tv(HOME_Y[1]) - a) / (1 - OVER);
+  const f = (v - a) / w;
+  return f >= EDGE && f <= 1 - EDGE ? [a, a + w] : null;
+}
+
+/* ═══ THE SPEED ZOOM ══════════════════════════════════════════════════════════
+   "when i move more quickly the timeline should zoom out a bit" (owner, 12. 12.
+   2026) — the speed-dependent zoom a map does: while the year runs fast across
+   the ruler (a fast drag of the needle or the band, a held ‹ ›, the Map's
+   Play), the ruler widens around the needle in proportion to the speed, so
+   there is more ahead to aim at; when the movement slows it waits HOLD_MS and
+   eases back to the window it had.
+
+   Speed is measured ON SCREEN — widths of the drawn ruler a second, summed
+   over the last WIN_MS — so a drag cannot feed itself: a hand moving at a
+   steady pace asks for the same zoom however wide the ruler already is. It is
+   a display transform only (apply above): the window, its target, its saved
+   copy and the step ‹ › takes (Lab.tsx ctlStep reads ta/tb) never see it.
+
+   Not speed: a jump (a click, a typed year, a view switch) — any one move of
+   more than a quarter of the ruler; a change of the band's own width (a pinch
+   or wheel zoom on the board, which is the hand's, not ours); the window
+   itself sliding under a held pointer at the edge. Reduced motion: none. */
+const KMAX = 4, S0 = 0.35, GAIN = 1.4, WIN_MS = 150, HOLD_MS = 400, RISE_S = 0.12, FALL_S = 0.28;
+const Zoom = { v: NaN, point: false, bw: NaN, samples: [] as { t: number; d: number }[], raf: 0, t: 0, fastT: 0 };
+let rmq: MediaQueryList | null | undefined;
+const reduced = () => {
+  if (rmq === undefined) rmq = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+  return !!rmq?.matches;
+};
+function sample(mid: number, point: boolean, bw: number) {
+  Rail.pivot = mid;
+  const prev = Zoom.v;
+  const swapped = point !== Zoom.point;
+  const pinched = !point && Number.isFinite(Zoom.bw) && Math.abs(bw - Zoom.bw) > 0.002 * Math.max(bw, Zoom.bw, 1);
+  Zoom.v = mid; Zoom.point = point; Zoom.bw = bw;
+  if (swapped || pinched) { Zoom.samples.length = 0; return; }
+  if (!Number.isFinite(prev) || mid === prev || Drag.edge || reduced()) return;
+  const d = Math.abs(mid - prev) / (Rail.b - Rail.a);
+  if (!(d <= 0.25)) { Zoom.samples.length = 0; return; }
+  Zoom.samples.push({ t: performance.now(), d });
+  if (!Zoom.raf) { Zoom.t = 0; Zoom.raf = requestAnimationFrame(zoomTick); }
+}
+function zoomTick(now: number) {
+  const dt = Zoom.t ? Math.min(0.05, (now - Zoom.t) / 1000) : 1 / 60;
+  Zoom.t = now;
+  const S = Zoom.samples;
+  while (S.length && now - S[0].t > WIN_MS) S.shift();
+  let sum = 0; for (const s of S) sum += s.d;
+  const speed = sum / (WIN_MS / 1000);              // drawn widths a second
+  const want = reduced() || Rail.dragging && Drag.edge ? 1 : Math.min(KMAX, Math.max(1, 1 + (speed - S0) * GAIN));
+  const k0 = Rail.k;
+  if (want >= Rail.k - 0.1) {                      // still fast: follow it out
+    if (want > 1) Zoom.fastT = now;
+    Rail.k += (want - Rail.k) * Math.min(1, dt / RISE_S);
+  } else if (now - Zoom.fastT > HOLD_MS) {          // slowed: wait, then ease back
+    Rail.k += (want - Rail.k) * Math.min(1, dt / FALL_S);
+  }
+  if (Rail.k < 1.002 && want === 1) Rail.k = 1;
+  if (Rail.k !== k0) { apply(); Rail.onChange?.(); }
+  Zoom.raf = Rail.k > 1 || S.length ? requestAnimationFrame(zoomTick) : 0;
+}
+
 /** The window as it stands, in years, for reports and for tests. */
-export const railWindow = () => ({ a: Math.round(ty(Rail.a)), b: Math.round(ty(Rail.b)) });
+export const railWindow = () => ({ a: Math.round(ty(Rail.a)), b: Math.round(ty(Rail.b)), k: +Rail.k.toFixed(3) });
 
 /* ── the engraving ── ticks and labels from the shared generator, in % of the
    bar so a resize between paints cannot misplace them. A label the bar's edge
@@ -250,6 +344,7 @@ export function railPaint(scale: HTMLElement) {
   for (const t of raw.map(axisTick)) {
     html += `<i class="tl-scale__tick" style="left:${pct(t.y)}%"></i><span class="tl-scale__label" style="left:${pct(t.y)}%">${t.label}</span>`;
   }
+  html += deepLayer(a, span, W);
   const key = html + W;
   if (key === lastMarks) return;
   host.innerHTML = html; lastMarks = key;
@@ -259,11 +354,101 @@ export function railPaint(scale: HTMLElement) {
   });
 }
 
+/* ═══ DEEP TIME ON THE RULER ══════════════════════════════════════════════════
+   "the timeline here should instead show on the map down below" and "also we
+   could mark some events and most basic deep time phases when we zoom out"
+   (owner, 12. 12. 2026). The deep-time card's own little eon ribbon moved here:
+   when the window reaches past the last 10,000 years (the scale's seam, where
+   it turns log), the strip under the rule wears the eons and eras in the
+   card's six tones (eras.ts ERAS / ERA_RGB — the one copy), and the row above
+   the tick labels names the handful of moments in eras.ts MARKS.
+
+   NAMES ONLY WHERE THEY FIT, COARSEST FIRST. A rung is named — the four eons,
+   then the eras, then the periods — and an eon gives way to its eras only when
+   every one of them that is more than a sliver on screen fits its name; the
+   same for an era and its periods. So zoomed right out the strip says
+   Hadean · Archean · Proterozoic · Phanerozoic (or as many as fit), and the
+   Cretaceous only says so when it has the room.
+
+   THE MARKS DO NOT COLLIDE: placed by rank, a name that would touch one
+   already placed (or the bar's end, after trying the other side of its tick)
+   keeps its tick and drops the name. A click on one goes to its year (Lab.tsx,
+   the scale's pointerdown).
+
+   Before the Earth formed there is nothing here: that stretch of the rail
+   stays as it was. */
+type Seg = { name: string; from: number; to: number };
+const LEVELS: Seg[][] = [EONS, ERAS, PERIODS];
+const BAND_FONT = () => fontUI(10, 500);
+const MARK_FONT = () => fontUI(10, 500);
+let _mctx: CanvasRenderingContext2D | null = null;
+function measure(text: string, font: string): number {
+  if (!_mctx) _mctx = document.createElement('canvas').getContext('2d');
+  if (!_mctx) return text.length * 6;
+  _mctx.font = font;
+  return textW(_mctx, text, font);
+}
+/** The next rung below `s`: the segments inside it, skipping a rung that only
+ *  repeats it (the Archean is an eon and a row of ERAS; its eras are PERIODS). */
+function kidsOf(s: Seg, L: number): { c: Seg[]; n: number } | null {
+  for (let n = L + 1; n < LEVELS.length; n++) {
+    const c = LEVELS[n].filter(x => x.from <= s.from && x.to >= s.to && !(x.from === s.from && x.to === s.to));
+    if (c.length) return { c, n };
+  }
+  return null;
+}
+const SLIVER = 24, PAD = 14;
+function deepLayer(a: number, span: number, W: number): string {
+  const seam = tv(YREF - A0), earth = tv(YREF - ERAS[0].from * 1e6);
+  if (!(a < seam) || a + span < earth) return '';
+  const x = (ma: number) => (tv(YREF - ma * 1e6) - a) / span * W;   // px from the left
+  const vis = (s: Seg): [number, number] => [Math.max(0, x(s.from)), Math.min(W, x(s.to))];
+  const fits = (s: Seg) => { const [l, r] = vis(s); return r - l >= measure(s.name, BAND_FONT()) + PAD; };
+  const p = (px: number) => (px / W * 100).toFixed(3);
+  let html = '';
+  // the tones, at the era rung always — the same six blocks the card had
+  for (const e of ERAS) {
+    const [l, r] = vis(e);
+    if (r - l <= 0) continue;
+    const [cr, cg, cb] = ERA_RGB[e.tone];
+    html += `<i class="tl-scale__eon" style="left:${p(l)}%;width:${p(r - l)}%;--tl-eon:${cr},${cg},${cb}"></i>`;
+  }
+  // the names, coarsest rung that fits
+  const name = (s: Seg, L: number) => {
+    const [l, r] = vis(s);
+    if (r - l <= 0) return;
+    const k = kidsOf(s, L);
+    if (k) {
+      const shown = k.c.filter(c => { const [cl, cr] = vis(c); return cr - cl > SLIVER; });
+      if (shown.length && shown.every(fits)) { for (const c of k.c) name(c, k.n); return; }
+    }
+    // a boundary inside the bar gets a hairline, so neighbouring periods of one tone part
+    const edge = x(s.from) > 0.5 ? ' data-edge' : '';
+    const label = fits(s) ? s.name : '';
+    html += `<span class="tl-scale__eonname"${edge} style="left:${p(l)}%;width:${p(r - l)}%">${label}</span>`;
+  };
+  for (const e of EONS) name(e, 0);
+  // the marked moments: ticks always, names by rank where they fit
+  const taken: [number, number][] = [];
+  const free = (l: number, r: number) => l >= 0 && r <= W && taken.every(([tl, tr]) => r + 6 <= tl || l >= tr + 6);
+  for (const m of [...MARKS].sort((p1, p2) => p1.rank - p2.rank)) {
+    const mx = x(m.ma);
+    if (mx < 0 || mx > W) continue;
+    const w = measure(m.name, MARK_FONT()) + 5;
+    let side = '';
+    if (free(mx, mx + w)) { side = 'r'; taken.push([mx, mx + w]); }
+    else if (free(mx - w, mx)) { side = 'l'; taken.push([mx - w, mx]); }
+    const y = YREF - m.ma * 1e6;
+    html += `<button type="button" tabindex="-1" class="tl-scale__ev" data-y="${y}" data-side="${side}" style="left:${p(mx)}%" title="${m.name} · ${fmtBig(y)}">${side ? m.name : ''}</button>`;
+  }
+  return html;
+}
+
 /* ── dragging into an edge scrolls the bar ──
    While the pointer is held inside the EDGE zone or past it, the window keeps
    sliding — up to 3 × 0.6 widths a second, the deeper into the zone the faster
    — and the year under the pointer is scrubbed with it. Releasing stops. */
-const Drag = { x: 0, scale: null as HTMLElement | null, scrub: null as null | ((y: number) => void), raf: 0, t: 0, held: 0 };
+const Drag = { x: 0, scale: null as HTMLElement | null, scrub: null as null | ((y: number) => void), raf: 0, t: 0, held: 0, edge: false };
 export function railDragBegin(scale: HTMLElement, clientX: number, scrub: (y: number) => void) {
   Rail.dragging = true; Drag.scale = scale; Drag.x = clientX; Drag.scrub = scrub; Drag.t = performance.now(); Drag.held = 0;
   // a slide still easing when the hand lands is finished where it was going,
@@ -279,10 +464,11 @@ export function railDragBegin(scale: HTMLElement, clientX: number, scrub: (y: nu
       // held at the edge it speeds up, up to 6× after five seconds: the 70,000 v
       // from 3000 BCE to 10 Ma is a few seconds' hold, not half a minute
       Drag.held = k ? Drag.held + dt : 0;
+      Drag.edge = !!k;                    // the window slides under the hand: not speed
       if (k) {
         const W = Rail.b - Rail.a, sh = k * W * 0.6 * dt * Math.min(6, 1 + Drag.held);
         const before = Rail.a;
-        setNow(Rail.a + sh, Rail.b + sh);
+        setNow(Rail.ea + sh, Rail.eb + sh);
         if (Rail.a !== before) {
           Drag.scrub?.(railYear(Math.max(0, Math.min(1, p)) * 100));
           Rail.onChange?.();
@@ -296,6 +482,6 @@ export function railDragBegin(scale: HTMLElement, clientX: number, scrub: (y: nu
 export function railDragMove(clientX: number) { Drag.x = clientX; }
 export function railDragEnd() {
   cancelAnimationFrame(Drag.raf); Drag.raf = 0;
-  Rail.dragging = false; Drag.scale = null; Drag.scrub = null;
+  Rail.dragging = false; Drag.scale = null; Drag.scrub = null; Drag.edge = false;
   Rail.onChange?.();
 }

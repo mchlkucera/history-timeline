@@ -54,6 +54,13 @@ export const ERAS: { name: string; from: number; to: number; tone: number }[] = 
   { name: 'Mesozoic', from: 251.9, to: 66, tone: 4 },
   { name: 'Cenozoic', from: 66, to: 0, tone: 5 },
 ];
+/** The four eons, the coarsest rung: the three Precambrian ones are ERAS'
+ *  own rows, and the Phanerozoic is the span of its three eras. The bottom
+ *  rail labels these first and only goes finer where there is room. */
+export const EONS: { name: string; from: number; to: number; tone: number }[] = [
+  ...ERAS.slice(0, 3),
+  { name: 'Phanerozoic', from: ERAS[3].from, to: 0, tone: 3 },
+];
 export const eraAt = (ma: number) => ERAS.find(e => ma <= e.from && ma >= e.to) ?? ERAS[ERAS.length - 1];
 /** The tones as canvas colours (globe.css paints the same six as rgba). */
 export const ERA_RGB: [number, number, number][] = [
@@ -98,6 +105,29 @@ export const MOMENTS: Moment[] = [
   { ma: 250, label: 'Pangaea', note: 'Every continent joined in one, wrapped by a single ocean — Panthalassa. The Great Dying has just happened.' },
   { ma: 66, label: 'Dinosaurs end', note: 'An asteroid hits Chicxulub, Mexico. The non-bird dinosaurs go; mammals inherit the continents.' },
   { ma: 0, label: 'Today', note: 'The continents as we draw them — still moving, a few centimetres a year.' },
+];
+
+/**
+ * THE RAIL'S MARKED EVENTS — the handful of deep-time moments the bottom rail
+ * ticks and names when it shows the planet's past ("also we could mark some
+ * events and most basic deep time phases when we zoom out", owner, 12. 12.
+ * 2026). Short names, because they share a 1,200px ruler; `rank` is who keeps
+ * its label when two would collide (lower wins). MOMENTS above stay the map's
+ * captions; where a moment is the same event its age is read from there.
+ */
+const momentMa = (label: string, fallback: number) => MOMENTS.find(m => m.label === label)?.ma ?? fallback;
+export const MARKS: { ma: number; name: string; rank: number }[] = [
+  { ma: momentMa('Earth forms', 4540), name: 'Earth forms', rank: 0 },
+  { ma: momentMa('Theia', 4510), name: 'Moon-forming impact', rank: 5 },
+  { ma: 3800, name: 'First life', rank: 2 },
+  { ma: momentMa('Great Oxidation', 2400), name: 'Great Oxidation', rank: 4 },
+  { ma: 1800, name: 'First complex cells', rank: 8 },
+  { ma: 700, name: 'Snowball Earth', rank: 7 },
+  { ma: momentMa('Cambrian', 539), name: 'Cambrian explosion', rank: 3 },
+  { ma: 470, name: 'First land plants', rank: 9 },
+  { ma: 252, name: 'Great Dying', rank: 6 },
+  { ma: momentMa('Dinosaurs end', 66), name: 'Dinosaurs out', rank: 1 },
+  { ma: 2.8, name: 'First Homo', rank: 10 },
 ];
 
 /** The moment a flat map standing at `ma` is at: the nearest one within 6% of
