@@ -10,8 +10,8 @@ import {
 import { bindMapNav, BTN_STEP, PlateView, type MapNav } from './mapnav';
 import { SelCard } from './selcard';
 import { plateScale, stageHeight } from './frame';
-import { describe, featureLabel, interiorPoint, polityForFeature, registerSubject, territoryAt } from './subject';
-import { MapLayers, geoOn } from './maplayers';
+import { derivedCount, derivedPolity, describe, featureLabel, interiorPoint, polityForFeature, registerSubject, territoryAt } from './subject';
+import { MapLayers, geoOn, plainLand } from './maplayers';
 import { EARLY_MA, EARLY_NAMES, EARLY_NOTE, THEIA_AT, earlyTexture, geoClock, iceLand, iceWash, isEarly, paintImpact } from './earlyearth';
 import { momentAt, stateAt } from './globe/eras';
 
@@ -165,6 +165,22 @@ function peopleInk(f: { sov: string; name: string; area: number; bb: number[] })
     if (f.bb[0] >= g.bb[0] && f.bb[2] <= g.bb[2] && f.bb[1] >= g.bb[1] && f.bb[3] <= g.bb[3]) return g.ink;
   }
   return null;
+}
+/**
+ * CULTURE AREAS ARE NOT STATES. The atlas draws "Bantu", "Khoisan" or "Plain bison
+ * hunters" with the same ruler-straight edges as a kingdom's frontier. They are drawn
+ * paler, inset from their edges and named in italic, so the edge reads as approximate.
+ */
+const CULTURE_RE = /hunter|gatherer|forager|fishers|fichers|\bpeoples?\b|\bcultures?\b|nomads|pastoral|herders|farmers|\btribes\b/i;
+const CULTURE_NAMES = new Set(['Bantu', 'Khoisan', 'Khoiasan', 'Austronesians', 'Dravidians', 'Semites', 'Berbers', 'Saami', 'Ainu', 'Celtiberians', 'Cimerians', 'Arameans', 'Vedic Aryans']);
+function isCulture(f: any, y: number): boolean {
+  const n = derivedCount();
+  if (f._culN === n) return f._cul;
+  const nm = typeof f.name === 'string' ? f.name.trim() : '';
+  let c = CULTURE_RE.test(nm) || CULTURE_NAMES.has(nm);
+  if (!c && n) { const pid = polityForFeature(f.sov, f.name, y); c = !!pid && derivedPolity(pid)?.kind === 'peoples'; }
+  f._culN = n; f._cul = c;
+  return c;
 }
 /** "4.54 billion years ago" — the deep readout's words for an age in Ma. */
 const ageWords = (ma: number) => { const p = deepParts(YREF - ma * 1e6); return p ? `${p[0]} ${p[1]}` : fmtYear(YREF - ma * 1e6); };
@@ -693,13 +709,22 @@ export const WorldMap = {
     if (states && !wash) {
       ctx.lineWidth = 0.7 / scale;
       ctx.strokeStyle = T.stroke;
+      const ground = plainLand(T, lightGround);
       for (const { f, p } of paths) {
         const on = !dimming || onSel(f);
         const ink = peopleInk(f);
         const [fill, dimmed] = territoryFill(ink || f.sov, lightGround, T.sea);
+        const cul = isCulture(f, y);
         ctx.globalAlpha = 1;
-        ctx.fillStyle = on ? fill : dimmed;
+        ctx.fillStyle = cul ? mix(on ? fill : dimmed, ground, 0.5) : on ? fill : dimmed;
         ctx.fill(p, 'evenodd');
+        // inset: a band of bare ground inside its own edge, so neighbours get a gap
+        if (cul && !ink && f.lw * scale > 36) {
+          ctx.save(); ctx.clip(p, 'evenodd');
+          ctx.lineWidth = 6 / scale; ctx.strokeStyle = ground; ctx.stroke(p);
+          ctx.restore();
+          continue;
+        }
         ctx.globalAlpha = (on ? .85 : .3) * (ink ? .35 : 1);
         ctx.stroke(p);
       }
@@ -991,9 +1016,11 @@ export const WorldMap = {
       if (clash) continue;
       boxes.push(b); seen.add(c.nm); hits.push({ f: c.f, b });
       const lit = geoOn(this.ilon(c.cx), this.ilat(c.cy)) ? 1 : 0.4;   // a greyed region keeps its names, quieter
+      const cul = isCulture(c.f, this.year());
+      ctx.font = cul ? 'italic ' + fontUI(11 / scale, 500) : font;
       ctx.lineWidth = 3 / scale; ctx.strokeStyle = T.bg; ctx.globalAlpha = .55 * lit;
       ctx.strokeText(c.nm, c.cx, c.cy);
-      ctx.globalAlpha = .95 * lit; ctx.fillStyle = T.ink;
+      ctx.globalAlpha = .95 * lit; ctx.fillStyle = cul ? T.ink2 : T.ink;
       ctx.fillText(c.nm, c.cx, c.cy);
     }
     ctx.globalAlpha = 1;

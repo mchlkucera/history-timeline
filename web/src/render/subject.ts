@@ -72,6 +72,8 @@ export interface DerivedPolity {
 const DERIVED = new Map<string, DerivedPolity>();
 let derivedLoad: Promise<void> | null = null;
 export const derivedPolity = (pid: string): DerivedPolity | null => DERIVED.get(pid) || null;
+/** How many derived rows have landed (0 until map-polities.json arrives): a cache key. */
+export const derivedCount = () => DERIVED.size;
 export function setDerivedPolities(json: any) {
   for (const r of ((json && json.rows) || [])) {
     if (!Array.isArray(r) || r.length < 7) continue;
