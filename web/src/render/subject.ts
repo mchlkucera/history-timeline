@@ -47,7 +47,6 @@ export function setPolityAliases(json: any) {
   // the map's own names follow, off the boot path (they join the same table)
   void loadDerivedPolities();
 }
-export const aliasCount = () => ALIAS.size;
 
 // ---------- the map's own names ----------
 /**
@@ -492,9 +491,6 @@ export function perspectiveSpan(s: Subject): [number, number] {
   if (b > now) { a -= b - now; b = now; }
   return [Math.round(a), Math.round(b)];
 }
-
-/** Does this thing exist at all at the global moment? */
-export const aliveAt = (s: Subject, year: number) => year >= s.start && year <= s.end;
 
 /* ---------------------------------------------------------------------------
    WHERE IS IT? — the place the core sample drills.

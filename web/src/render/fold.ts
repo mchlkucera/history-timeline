@@ -61,21 +61,4 @@ export const FOLD: Record<string, FoldEntry> = {
   "People's Republic of China": { spread: 'polity:peoples-republic-of-china', role: 'founding' },
 };
 
-/**
- * Candidates deliberately LEFT AS DOTS, with the reason — so the next pass does
- * not have to rediscover why. Exported because the acceptance report reads it.
- */
-export const FOLD_UNMATCHED: [string, string][] = [
-  ['Dutch found Cape Colony', 'no Cape Colony spread exists in the MidEast & Africa lane — the Dutch empire is a Europe-lane polity'],
-];
-
-/** The fold entries whose parent spread lives in this lane's corpus. */
-export function foldsInto(spreadId: string): string[] {
-  const out: string[] = [];
-  for (const t in FOLD) if (FOLD[t].spread === spreadId) out.push(t);
-  return out;
-}
-
-export const foldOf = (title: string): FoldEntry | undefined => FOLD[title];
-export const FOLD_TITLES = new Set(Object.keys(FOLD));
 export const roleWord = (r: FoldRole) => (r === 'founding' ? 'Founded' : 'Ended');

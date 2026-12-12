@@ -13,6 +13,8 @@
    block is one line long.
    ============================================================================= */
 
+import { esc } from './shared';
+
 export interface InsidePort {
   /** The groups of a block's curated children, counted; null when it has none. */
   groups(id: string): { n: string; c: number }[] | null;
@@ -26,8 +28,6 @@ export interface InsidePort {
 
 let port: InsidePort | null = null;
 let bound = false;
-
-const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
 /* WHAT A GROUP'S ITEMS ARE CALLED, one and many. children.json names a group
    by its heading ("Career", "Spans", "Travels"), which is not always a count
