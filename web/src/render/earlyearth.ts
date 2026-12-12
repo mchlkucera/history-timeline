@@ -10,7 +10,7 @@
    cached, then laid over the map's own pole-to-pole frame. No assets.
 ============================================================================= */
 import { clamp, fontMono, fontUI, hexOklch, mix, oklchHex, textW, type Tokens } from './shared';
-import { ERAS, ERA_RGB, eraAt, periodAt, posOf, stateAt } from './globe/eras';
+import { eraAt, periodAt, stateAt } from './globe/eras';
 
 /** The drawn ages, oldest first; the reconstructions take over at 1000 Ma. */
 export const EARLY_MA: readonly number[] = Object.freeze([4540, 4510, 4400, 3700, 2400, 1800]);
@@ -198,23 +198,25 @@ export function paintImpact(ctx: CanvasRenderingContext2D, x: number, y: number,
 }
 
 /**
- * THE GEOLOGICAL CLOCK, top left: the period and era you are standing in, the
- * age, and the six eons/eras as one ribbon on the globe's piecewise scale (so
- * the Cenozoic is a segment you can see) with a mark at "you are here". A small
- * panel, out of Europe's way, in screen pixels.
+ * THE GEOLOGICAL CLOCK, top left: the period and era you are standing in and
+ * the age. A small panel, out of Europe's way, in screen pixels.
+ *
+ * Its own eon ribbon is gone: "the timeline here should instead show on the
+ * map down below" (owner, 12. 12. 2026). The eons, eras and periods are drawn
+ * on the bottom rail now (timerail.ts railPaint), on the same scale as the
+ * needle, so the card keeps only its words.
  */
 export function geoClock(ctx: CanvasRenderingContext2D, T: Tokens, cw: number, ma: number, age: string) {
   ma = clamp(ma, 0, 4540);
   const era = eraAt(ma), per = periodAt(ma);
   const head = per ? per.name : era.name;
   const tail = per ? ` · ${era.name}` : ' eon';
-  const fH = fontUI(13, 650), fT = fontUI(13, 450), fA = fontMono(11, 500), fE = fontMono(9.5, 500);
+  const fH = fontUI(13, 650), fT = fontUI(13, 450), fA = fontMono(11, 500);
   const pad = 10, x0 = 12, y0 = 12;
-  const rw = Math.round(clamp(cw * 0.2, 150, 210));
   ctx.font = fH; const wH = textW(ctx, head, fH);
   ctx.font = fT; const wT = textW(ctx, tail, fT);
   ctx.font = fA; const wA = textW(ctx, age, fA);
-  const w = Math.max(wH + wT, wA, rw) + pad * 2, h = 78;
+  const w = Math.max(wH + wT, wA) + pad * 2, h = 48;
   ctx.save();
   ctx.setLineDash([]);
   ctx.globalAlpha = 0.9; ctx.fillStyle = T.panel;
@@ -224,19 +226,5 @@ export function geoClock(ctx: CanvasRenderingContext2D, T: Tokens, cw: number, m
   ctx.font = fH; ctx.fillStyle = T.ink; ctx.fillText(head, x0 + pad, y0 + 9);
   ctx.font = fT; ctx.fillStyle = T.ink2; ctx.fillText(tail, x0 + pad + wH, y0 + 9);
   ctx.font = fA; ctx.fillStyle = T.ink2; ctx.fillText(age, x0 + pad, y0 + 28);
-  const rx = x0 + pad, ry = y0 + 48, rh = 6;
-  for (const e of ERAS) {
-    const a = rx + posOf(e.from) * rw, b = rx + posOf(e.to) * rw;
-    const [r, g, bl] = ERA_RGB[e.tone];
-    ctx.fillStyle = `rgba(${r},${g},${bl},${e === era ? 0.95 : 0.38})`;
-    ctx.fillRect(a, ry, Math.max(1, b - a - 1), rh);
-  }
-  const mx = Math.round(rx + posOf(ma) * rw);
-  ctx.fillStyle = T.ink;
-  ctx.fillRect(mx - 1, ry - 1, 2, rh + 2);
-  ctx.beginPath(); ctx.moveTo(mx - 4.5, ry - 7); ctx.lineTo(mx + 4.5, ry - 7); ctx.lineTo(mx, ry - 1.5); ctx.closePath(); ctx.fill();
-  ctx.font = fE; ctx.fillStyle = T.ink3;
-  ctx.fillText('4.54 Ga', rx, ry + rh + 4);
-  ctx.textAlign = 'right'; ctx.fillText('today', rx + rw, ry + rh + 4);
   ctx.restore();
 }
