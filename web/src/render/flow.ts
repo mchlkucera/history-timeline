@@ -106,7 +106,7 @@ const itemsSig = (items: any[]) => {
    (POLITIES only ever grows by push), so a caller that hands the same list again (Flow
    keeps its filtered list while the region chips stand) skips the sorts, and one that
    builds a fresh list each time (Connections) simply computes it as before. */
-const ORDER_CACHE = new WeakMap<any[], { n: number; sig: string; hi: number; set: Map<string, any>; kids: Map<string, string[]>; pars: Map<string, string[]>; order: Map<string, number>; ord: any[] }>();
+const ORDER_CACHE = new WeakMap<any[], { n: number; sig: string; hi: number; by?: any; byOrd?: any[]; set: Map<string, any>; kids: Map<string, string[]>; pars: Map<string, string[]>; order: Map<string, number>; ord: any[] }>();
 function lineageOrder(items: any[]) {
   const hit = ORDER_CACHE.get(items);
   if (hit && hit.n === items.length) return hit;
@@ -176,7 +176,7 @@ function lineageOrder(items: any[]) {
   items.slice().sort((a, b) => rank(a) - rank(b) || a.start - b.start).forEach(i => visit(i.id));
   const ord = [...items].sort((a, b) => order.get(a.id)! - order.get(b.id)!);
   let hi = -Infinity; for (const it of items) if (it.end > hi) hi = it.end;
-  const r = { n: items.length, sig: '', hi, set, kids, pars, order, ord };
+  const r = { n: items.length, sig: '', hi, by: undefined as any, byOrd: undefined as any[] | undefined, set, kids, pars, order, ord };
   ORDER_CACHE.set(items, r);
   return r;
 }
@@ -185,8 +185,8 @@ function lineageOrder(items: any[]) {
 // renders as a fork. Thickness = weight. This is the Histomap mechanic.
 /** What a region change eases through: a weight factor per ribbon id, and the scale's
  *  reference and knee held between the two sets' so the plate does not jump at the end.
- *  `edges` adds a column on every birth and death (callers that hit-test by year only). */
-export interface FlowLayoutOpt { fade?: Map<string, number>; ref?: number; knee?: number; edges?: boolean }
+ *  `orderOf` stacks the items in that larger set's order, so a filter never reshuffles them. */
+export interface FlowLayoutOpt { fade?: Map<string, number>; ref?: number; knee?: number; orderOf?: any[] }
 
 /** The scale's reference and knee for an item set, as flowLayout would read them. */
 export function flowRef(items: any[]): { ref: number; knee: number } {
@@ -197,7 +197,13 @@ export function flowRef(items: any[]): { ref: number; knee: number } {
 }
 
 export function flowLayout(items: any[], W: number, H: number, d0: number, d1: number, mode: string, opt: FlowLayoutOpt = {}) {
-  const lo = lineageOrder(items), { set, kids, pars, order, ord } = lo;
+  const lo = lineageOrder(items), { set, kids, pars, order } = lo;
+  let ord = lo.ord;
+  if (opt.orderOf && opt.orderOf !== items) {
+    const full = lineageOrder(opt.orderOf);
+    if (lo.by !== full) { lo.by = full; lo.byOrd = items.slice().sort((a, b) => (full.order.get(a.id) ?? 1e9) - (full.order.get(b.id) ?? 1e9)); }
+    ord = lo.byOrd!;
+  }
   if (mode !== 'norm' && !lo.sig && opt.ref === undefined) lo.sig = itemsSig(items);
   const REF = mode === 'norm' ? 0 : (opt.ref !== undefined ? opt.ref : refMaxTotal(items, lo.sig));
   const KNEE = mode === 'norm' ? 0 : Math.min(REF, opt.knee !== undefined ? opt.knee : refKnee(items, lo.sig));
@@ -219,22 +225,10 @@ export function flowLayout(items: any[], W: number, H: number, d0: number, d1: n
   for (let k = 0; k < ord.length; k++) if (!(ord[k].end < d0 || ord[k].start > e1)) live.push(k);
   const ys: number[] = [];
   for (let i = 0; i <= N; i++) ys.push(i === N ? e1 : d0 + (e1 - d0) * i / N);
-  // Zoomed in, one step is many pixels and a birth or death tapered across all of it.
-  // A column on each real start and end (and one a hair outside) puts the edge where it is.
-  if (opt.edges && STEP / (e1 - d0) * W > 2.5) {
-    const eps = Math.min(0.5, STEP / 4);
-    for (const k of live) {
-      const p = ord[k];
-      if (p.start > d0 && p.start < e1) ys.push(p.start - eps, p.start);
-      if (p.end > d0 && p.end < e1) ys.push(p.end, p.end + eps);
-    }
-    ys.sort((a, b) => a - b);
-  }
   const fade = opt.fade;
   const cols: any[] = []; let maxTotal = 0;
   for (let i = 0; i < ys.length; i++) {
     const y = ys[i];
-    if (i && y - ys[i - 1] < 1e-6) continue;
     const act: any[] = []; const ws = new Float64Array(ord.length); let tot = 0;
     for (const k of live) {
       let w = wAt(ord[k], y);
@@ -557,7 +551,7 @@ export function Ribbons(cfg: RibbonCfg) {
       const G = this.PAD, Wp = cw - G * 2, PT = this.TOP;
       let BOT = H - 30;
       let vis = this.visList();
-      const opt: FlowLayoutOpt = { edges: true };
+      const opt: FlowLayoutOpt = { orderOf: this.items };
       const E = this._ease;
       if (E) {
         const p = clamp((performance.now() - E.t0) / 280, 0, 1), e = 1 - Math.pow(1 - p, 3);

@@ -42,13 +42,17 @@
   opacity: .35;
   transition: opacity var(--tl-dur-fast, .12s) var(--tl-ease, ease);
 }
-.tl-regionbar__chip:hover { color: var(--tl-ink-2); background: var(--tl-surface-2); }
+/* hover lifts the ink only: a background would make an off chip look on */
+.tl-regionbar__chip:hover { color: var(--tl-ink-2); }
+.tl-regionbar__chip:hover .tl-regionbar__dot { opacity: .6; }
 .tl-regionbar__chip:focus-visible { outline: 2px solid var(--tl-focus, var(--tl-ink)); outline-offset: -2px; }
 .tl-regionbar__chip[aria-pressed="true"] {
   background: var(--tl-surface-2);
   color: var(--tl-ink);
 }
-.tl-regionbar__chip[aria-pressed="true"] .tl-regionbar__dot { opacity: 1; }
+.tl-regionbar__chip[aria-pressed="true"] .tl-regionbar__dot,
+.tl-regionbar__chip[aria-pressed="true"]:hover .tl-regionbar__dot { opacity: 1; }
+.tl-regionbar__chip[aria-pressed="true"]:hover { color: var(--tl-ink); }
 /* All is a verb, not a filter: no pressed state, underlined so it reads as an action */
 .tl-regionbar__all { color: var(--tl-ink-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--tl-rule); }
 .tl-regionbar__div { flex: none; width: 1px; height: 14px; margin: 0 6px; background: var(--tl-rule); }
