@@ -1465,3 +1465,23 @@
   .tl-selcard__x { width: 24px; height: 24px; top: -4px; right: -4px; }
   .tl-selcard__loc { right: 20px; }
 }
+
+/* ── live article (selcard-wiki.ts): Wikipedia's lead under or instead of our note,
+   at most seven lines, credited with a quiet source link ── */
+.tl-selcard__wiki { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.tl-selcard__wiki .tl-selcard__note {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 7;
+  line-clamp: 7;
+  overflow: hidden;
+}
+.tl-selcard__notebox + .tl-selcard__wiki { margin-top: 4px; }
+.tl-selcard__src {
+  display: inline-flex; align-items: center; gap: 3px;
+  font: var(--tl-w-regular) var(--tl-text-meta)/1.4 var(--tl-font-ui);
+  color: var(--tl-ink-3);
+  text-decoration: none;
+}
+.tl-selcard__src:hover { color: var(--tl-ink); text-decoration: underline; text-underline-offset: 2px; }
+.tl-selcard__src:focus-visible { outline: 2px solid var(--tl-focus-ring); outline-offset: 2px; border-radius: 2px; }

@@ -14,12 +14,9 @@
         art. It is INK, never a domain hue: the domain dot beside the kicker is
         the card's one legend key, and a second coloured mark would split it.
 
-     2. THE IMAGE, WHEN POSSIBLE. The Wikipedia REST summary for the subject's
-        name, fetched lazily on first open and cached per id for the session
-        (failures too — a miss is not retried on every repaint). It is used only
-        when Wikipedia calls the page `standard` AND gives a thumbnail: a
-        disambiguation page's "may refer to" has no picture of THIS thing, and a
-        page with no image has nothing to add over the glyph. The image is laid
+     2. THE IMAGE, WHEN POSSIBLE. The thumbnail of the subject's Wikipedia
+        article, from the same one-per-session lookup as the card's live text
+        (selcard-wiki.ts). The image is laid
         OVER the glyph in the same fixed box, so arriving late shifts nothing;
         any failure — network, CSP, 404, a broken image — leaves the glyph.
 
@@ -98,48 +95,3 @@ export function glyphKey(s: Subject): string {
 }
 
 export const glyphFor = (s: Subject) => GLYPH[glyphKey(s)] || GLYPH.event;
-
-// ── the image ────────────────────────────────────────────────────────────────
-
-/** id → thumbnail URL, or null for "looked, there is none". Absent = not asked. */
-const THUMB = new Map<string, string | null>();
-const PENDING = new Map<string, Promise<string | null>>();
-
-/** What has already been learned about this id's picture, without asking. */
-export function thumbKnown(id: string): string | null | undefined {
-  return THUMB.get(id);
-}
-
-/**
- * Ask Wikipedia for a picture of `name`, once per id. Resolves to a thumbnail
- * URL, or null for every flavour of "no": no page, a disambiguation page, a
- * page without an image, the network refusing. Never rejects.
- */
-export function thumbFor(id: string, name: string): Promise<string | null> {
-  if (THUMB.has(id)) return Promise.resolve(THUMB.get(id)!);
-  const p = PENDING.get(id);
-  if (p) return p;
-  const title = encodeURIComponent(name.trim().replace(/\s+/g, '_'));
-  const req = (async () => {
-    let url: string | null = null;
-    try {
-      if (!title || typeof fetch !== 'function') throw 0;
-      const r = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${title}`, {
-        headers: { accept: 'application/json' },
-      });
-      if (r.ok) {
-        const j: any = await r.json();
-        const src = j?.thumbnail?.source;
-        if (j?.type === 'standard' && typeof src === 'string' && /^https:\/\//.test(src)) url = src;
-      }
-    } catch { /* offline, blocked, malformed — the glyph stays */ }
-    THUMB.set(id, url);
-    PENDING.delete(id);
-    return url;
-  })();
-  PENDING.set(id, req);
-  return req;
-}
-
-/** A thumbnail that 404s or will not decode is a miss, and stays one. */
-export function thumbFailed(id: string) { THUMB.set(id, null); }
