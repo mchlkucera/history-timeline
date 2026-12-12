@@ -49,6 +49,17 @@
 }
 .tl-tf__btn:hover, .tl-tf__btn[aria-expanded="true"] { background: var(--tl-hover); color: var(--tl-ink); }
 .tl-tf__btn[aria-expanded="true"] { background: var(--tl-selected); }
+/* READ AS CONTROLS (owner, 12. 12. 2026: "these two could be better visible"):
+   a bordered surface and full ink, like the globe button, so the filters read
+   as things to press rather than as a caption beside the tabs. */
+.tl-tf__btn {
+  background: var(--tl-surface);
+  box-shadow: inset 0 0 0 1px var(--tl-rule);
+  color: var(--tl-ink);
+}
+.tl-tf__btn:hover { background: var(--tl-hover); box-shadow: inset 0 0 0 1px var(--tl-rule-strong); }
+.tl-tf__btn .tl-tf__chev { color: var(--tl-ink-2); }
+.tl-tf__set { gap: 6px; }
 .tl-tf__btn:focus-visible,
 .tl-tf__phone:focus-visible,
 .tl-fchip:focus-visible,
