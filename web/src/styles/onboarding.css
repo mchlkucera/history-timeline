@@ -145,7 +145,7 @@
   .tl-ob-coarse { display: inline; }
 }
 
-/* The "?" button pings once when the welcome is put away. ::after is the
+/* The globe menu pings once when the tips are turned off. ::after is the
    unread dot, so the ring is ::before. Accent, because it is the same signal
    as the dot: "something here for you". */
 #appMenuBtn[data-ping]::before {
