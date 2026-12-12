@@ -106,6 +106,36 @@ function field(name: string, k: number, oct: number, seed: number, ridged = fals
 const LAND_THR: Record<number, number> = { 4400: 0.76, 3700: 0.73, 2400: 0.68, 1800: 0.63 };
 const _tex = new Map<string, HTMLCanvasElement>();
 
+/**
+ * THE SHALLOWS OF A DRAWN AGE (life.ts): up to `n` places just off the sketch's
+ * coasts, in the sea within a hair of the land threshold — where microbial mats
+ * would have grown on the first continents' margins. Spread out (at least ~28°
+ * apart), away from the ice; cached per age. (lon, lat) in the map's own frame.
+ */
+const _shallow = new Map<number, [number, number][]>();
+export function shallowSites(ma: number, n = 7): [number, number][] {
+  const hit = _shallow.get(ma); if (hit) return hit;
+  const thr = LAND_THR[ma]; if (thr === undefined) return [];
+  const f = field('land', 2.2, 6, 3);
+  const cand: [number, number, number][] = [];
+  for (let j = 4; j < TH - 4; j += 2) {
+    const lat = 90 - (j + 0.5) / TH * 180; if (Math.abs(lat) > 52) continue;
+    for (let i = 0; i < TW; i += 2) {
+      const v = f[j * TW + i];
+      if (v > thr - 0.022 && v < thr - 0.003) cand.push([(i + 0.5) / TW * 360 - 180, lat, v]);
+    }
+  }
+  cand.sort((a, b) => b[2] - a[2] || a[0] - b[0]);
+  const out: [number, number][] = [];
+  const far = (a: number[], b: number[]) => {
+    const dl = Math.abs(((a[0] - b[0]) % 360 + 540) % 360 - 180) * Math.cos((a[1] + b[1]) / 2 * Math.PI / 180);
+    return Math.hypot(dl, a[1] - b[1]) >= 28;
+  };
+  for (const c of cand) { if (out.length >= n) break; if (out.every(o => far(o, c))) out.push([c[0], c[1]]); }
+  _shallow.set(ma, out);
+  return out;
+}
+
 /** One drawn age as a PW×PH equirectangular texture (90°N to 90°S). */
 export function earlyTexture(ma: number, light: boolean, sea: string, land: string): HTMLCanvasElement {
   const key = `${ma}|${light ? 'L' : 'D'}|${sea}|${land}`;

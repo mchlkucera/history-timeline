@@ -31,19 +31,20 @@
 // hover tip, the region veil — lives in this file.
 import '../styles/maplayers.css';
 import {
-  EVENTS, POLITIES, SelStore, TimeStore, catColor, clamp, evId, fmtRange, fmtYear, fontUI, hexOklch, hideTip,
+  EVENTS, POLITIES, SelStore, TimeStore, YREF, catColor, clamp, evId, fmtRange, fmtYear, fontUI, hexOklch, hideTip,
   maxChroma, mix, oklchHex, reduceMotion, showTip, textW, tokens, type Tokens,
 } from './shared';
 import { anyRegionOff, regionOfPolity, regionOn, regionsOff, subscribeRegions, type RegionKey } from './regions';
 import { derivedCount, derivedPolity, interiorPoint, polityForFeature } from './subject';
-import { mountRegionBar, type RegionBar } from './regionbar';
+import { LAYERS_ICON, mountFilterSet, mountRegionBar, type RegionBar } from './regionbar';
+import { HANDOFF, Life } from './life';
 import { Pop } from './population';
 import { Horizon } from './horizon';
 import { REL, SPREADCAT } from './relations';
 import { drawThumb, onThumbsReady } from './thumbs';
 import { SelCard } from './selcard';
 
-export type LayerId = 'borders' | 'pop' | 'horizon' | 'people' | 'ideas' | 'tech' | 'flows';
+export type LayerId = 'borders' | 'pop' | 'horizon' | 'people' | 'ideas' | 'tech' | 'flows' | 'life';
 
 /** What map.ts hands over: its projection and its paths, nothing more. */
 export interface MapHost {
@@ -138,6 +139,9 @@ const PIC: Record<LayerId, string> = {
   tech: G + '<g fill="none" stroke="var(--tl-cat-sci)" stroke-width="1" stroke-linecap="round">'
     + '<path d="M3 12C8 4 15 13 25 4"/><path d="M5 4.5C10 7 16 8 23 13" stroke-dasharray="1.8 1.2" stroke-opacity=".7"/></g>'
     + '<g fill="var(--tl-cat-sci)"><circle cx="3" cy="12" r="1.4"/><circle cx="25" cy="4" r="1.4"/><circle cx="5" cy="4.5" r="1.1"/><circle cx="23" cy="13" r="1.1"/></g>',
+  life: G + '<g fill="var(--tl-cat-belief)"><ellipse cx="8" cy="9" rx="6" ry="4.6" fill-opacity=".28"/><ellipse cx="8" cy="9" rx="3.4" ry="2.5" fill-opacity=".45"/></g>'
+    + '<g fill="var(--tl-cat-sci)"><ellipse cx="20" cy="7" rx="6.5" ry="4.8" fill-opacity=".26"/><ellipse cx="20" cy="7" rx="3.6" ry="2.6" fill-opacity=".45"/></g>'
+    + '<path d="M17.5 13.6c1.2-2.4 3.4-2.4 4.6 0" fill="none" stroke="var(--tl-ink)" stroke-width=".9" stroke-linecap="round"/><circle cx="19.8" cy="10.9" r=".9" fill="var(--tl-ink)"/>',
   flows: G + '<path d="M2 12.5C9 12.5 13 5 26 5" fill="none" stroke="var(--tl-cat-power)" stroke-opacity=".28" stroke-width="4.5" stroke-linecap="round"/>'
     + '<path d="M2 12.5C9 12.5 13 5 26 5" fill="none" stroke="var(--tl-cat-power)" stroke-width=".9"/>'
     + '<path d="M3 3.5C10 5 15 9 22.5 11.5" fill="none" stroke="var(--tl-cat-sci)" stroke-width="1.4" stroke-linecap="round"/>'
@@ -151,13 +155,14 @@ const LAYERS: { id: LayerId; label: string; title: string; sw: string; group: st
   { id: 'borders', label: 'States', sw: 'var(--tl-cat-power)', title: 'States — empires, kingdoms and the lands of peoples, from the atlas', group: 'On the land' },
   { id: 'pop', label: 'Habitation', sw: 'var(--tl-cat-society)', title: 'Habitation — where people lived, as a modelled density wash', group: 'On the land' },
   { id: 'people', label: 'People', sw: 'var(--tl-ink-2)', title: 'People — who was alive in this year, where they lived and worked', group: 'On the land' },
+  { id: 'life', label: 'Life', sw: 'var(--tl-cat-belief)', title: 'Life — where each major group of life lived, from the first cells to the first cities (fossil finds)', group: 'On the land' },
   { id: 'ideas', label: 'Ideas', sw: 'var(--tl-cat-belief)', title: 'Ideas — movements in belief, thought and the arts under way in this year', group: 'What spread' },
   { id: 'tech', label: 'Tech & trade', sw: 'var(--tl-cat-sci)', title: 'Tech & trade — how far key technologies and trade had spread by this year', group: 'What spread' },
   { id: 'flows', label: 'Flows', sw: 'var(--tl-cat-power)', title: 'Flows — trade, migration, forced migration, disease and beliefs on the move in this year', group: 'What spread' },
   // News reach is off the map (owner, 12. 12. 2026: "Remove news reach"); its code stays in horizon.ts, unreachable.
 ];
 const KEY = 'tl-map-layers';
-const DEFAULT: Record<LayerId, boolean> = { borders: true, pop: false, horizon: false, people: false, ideas: false, tech: false, flows: false };
+const DEFAULT: Record<LayerId, boolean> = { borders: true, pop: false, horizon: false, people: false, ideas: false, tech: false, flows: false, life: false };
 /** The two layers that colour the whole land. One at a time: two washes over each other read as mud. */
 const WASHES: LayerId[] = ['pop', 'horizon'];
 
@@ -425,7 +430,7 @@ function cbuf(slot: string, nx: number, ny: number): CBuf {
  * at screen resolution (what a settled view shows). Strongest first, front to back,
  * at most COLONY_DEPTH deep per cell. Returns the grid's canvas.
  */
-function colonyRender(slot: string, fields: Field[], nx: number, ny: number, x0: number, y0: number, cx: number, cy: number, MW: number, MH: number): HTMLCanvasElement {
+export function colonyRender(slot: string, fields: Field[], nx: number, ny: number, x0: number, y0: number, cx: number, cy: number, MW: number, MH: number): HTMLCanvasElement {
   const B = cbuf(slot, nx, ny), { v, acc, n, noise } = B;
   const nk = `${x0}|${y0}|${cx}|${cy}|${MW}|${MH}`;
   if (B.nk !== nk) {
@@ -447,7 +452,7 @@ function colonyRender(slot: string, fields: Field[], nx: number, ny: number, x0:
     const r = Math.max(f.r, 1.5), maxA = Math.min(0.78, (0.08 + 1.5 * f.a) * breadth);
     if (maxA < 0.02) continue;
     const blobs: number[][] = [[f.x, f.y, r, f.sx, 1]];
-    for (const [x, y, rr, sx] of f.trail) blobs.push([x, y, Math.max(rr, 1.5), sx, 0.5]);
+    for (const [x, y, rr, sx, k] of f.trail) blobs.push([x, y, Math.max(rr, 1.5), sx, k ?? 0.5]);
     const cell = (wx: number) => (wx - x0) / cx, row = (wy: number) => (wy - y0) / cy;
     let i0 = nx, i1 = 0, j0 = ny, j1 = 0;
     for (const [x, y, rr, sx] of blobs) {
@@ -847,15 +852,17 @@ export const MapLayers = {
       if (raw) {
         const p = JSON.parse(raw);
         for (const L of LAYERS) if (typeof p[L.id] === 'boolean') this.on[L.id] = p[L.id];
+        if (typeof p.life === 'boolean') Life.explicit = p.life;   // missing: Life follows the age (life.ts)
       }
     } catch { /* defaults */ }
   },
   save() {
-    try { localStorage.setItem(KEY, JSON.stringify(this.on)); } catch { /* session only */ }
+    try { localStorage.setItem(KEY, JSON.stringify({ ...this.on, life: Life.explicit ?? undefined })); } catch { /* session only */ }
   },
   set(id: LayerId, v: boolean) {
     this.load();                                     // a redirect may set one before the first paint
     this.on[id] = v;
+    if (id === 'life') Life.explicit = v;
     if (v && WASHES.includes(id)) for (const w of WASHES) if (w !== id) this.on[w] = false;
     this.save();
     this.syncChips();
@@ -875,9 +882,17 @@ export const MapLayers = {
         views: ['map'], regions: MAP_REGIONS, label: 'What the map shows', title: 'Map',
         extra: LAYERS.map(L => ({
           key: L.id, label: L.label, title: L.title, pic: PIC[L.id], group: L.group,
-          pressed: () => this.on[L.id], toggle: () => this.set(L.id, !this.on[L.id]),
+          pressed: () => this.pressed(L.id), toggle: () => this.set(L.id, !this.pressed(L.id)),
         })),
       });
+      // BEFORE HISTORY THE ONE LAYER IS LIFE: its own small Layers menu while the main bar steps aside
+      const life = LAYERS.find(L => L.id === 'life')!;
+      this._deepBar = mountFilterSet(bar, { views: ['map'] }, [{
+        label: 'Layers', icon: LAYERS_ICON,
+        chips: [{ key: 'life', label: life.label, title: life.title, pic: PIC.life, group: life.group,
+          pressed: () => this.pressed('life'), toggle: () => this.set('life', !this.pressed('life')) }],
+        summary: () => { const on = this.pressed('life'); return { text: on ? 'Life' : 'No layers', stack: on ? [PIC.life] : [], aria: `Layers: ${on ? 'Life' : 'none'}` }; },
+      }]);
       subscribeRegions(() => { if (host.cv.clientWidth) host.render(); });
     }
     host.cv.addEventListener('pointermove', e => this.onMove(e));
@@ -885,12 +900,17 @@ export const MapLayers = {
     onThumbsReady(() => { if (this.on.people && host.cv.clientWidth && !host.deep()) host.render(); });
     this.syncDeep();
   },
-  syncChips() { this._bar?.sync(); },
+  syncChips() { this._bar?.sync(); this._deepBar?.sync(); },
+  _deepBar: null as RegionBar | null,
+  /** Is a layer on? Life without the reader's own choice follows the age (life.ts). */
+  pressed(id: LayerId): boolean { return id === 'life' ? Life.isOn() : this.on[id]; },
   /** Before history there is nothing to layer and no region to filter: the bar steps aside. */
   syncDeep() {
     if (this._bar && this.host) {
       const deep = this.host.deep();
       this._bar.setOff(deep);
+      this._deepBar?.setOff(!deep);
+      if (Life.explicit === null) this.syncChips();   // the default flips at ~10,000 years ago
     }
   },
 
@@ -1221,7 +1241,7 @@ export const MapLayers = {
     // but under Habitation the ground still has something to say
     if (!this.on.borders) {
       const [lon, lat] = host.screenToLonLat(e.clientX - r.left, e.clientY - r.top);
-      const extra = this.hoverExtra(lon, lat);
+      const extra = Life.tipAt(e.clientX - r.left, e.clientY - r.top) || this.hoverExtra(lon, lat);
       if (extra) showTip(e.clientX, e.clientY, extra); else hideTip();
     }
   },
@@ -1261,7 +1281,14 @@ export const MapLayers = {
     try {
       this.bind(host);
       const T = tokens(), w = this.wash();
-      if (w === 'pop') this.paintPop(ctx, host, dim);
+      // THE STORY OF LIFE, before history (life.ts); Habitation takes over from it at ~10,000 BCE
+      const ago = (YREF - host.exactYear()) / 1e6;
+      if (ago > HANDOFF[1] * 0.9) {
+        Life.paint(ctx, { tx: host.tx, ty: host.ty, s: host.k * dim.s0, MW: host.MW, MH: host.MH, px: l => host.px(l), py: l => host.py(l),
+          cw: dim.cw, ch: dim.ch, deep: false, rot: 0, t: ago, land: host.landPath(host.year()), T, light: (hexOklch(T.bg)[0] || 1) > 0.5 }, () => host.render());
+      } else Life.clear(ago);
+      const hA = Life.habitationAlpha(ago);
+      if (w === 'pop' && hA > 0.01) { ctx.save(); ctx.globalAlpha = hA; this.paintPop(ctx, host, dim); ctx.restore(); }
       else if (w === 'horizon') this.paintHorizon(ctx, host, dim, T);
       this.paintFields(ctx, host, dim, T);
       this.paintFlows(ctx, host, dim, T);
@@ -1676,10 +1703,11 @@ export const MapLayers = {
    */
   legendFields(ctx: CanvasRenderingContext2D, dim: Dim, lut: Uint8ClampedArray | null): boolean {
     const host = this.host;
-    if (!host || host.deep()) return false;
+    if (!host) return false;
     const shown = this.on.ideas || this.on.tech ? this._fields.filter(f => this.on[f.it.layer] && f.a >= 0.04) : [];
     const kinds = this.on.flows ? this.flowKinds() : [];
-    if (!shown.length && !kinds.length) return false;
+    const lifeRows = Life.keyRows().slice(0, KEY_N), lifeEx = Life.extinction();
+    if (!shown.length && !kinds.length && !lifeRows.length) return false;
     const T = tokens();
     const P = 11, SW = 14, GAP = 10, LH = 16, FSW = 30;
     const yr = fmtYear(TimeStore.year);
@@ -1711,9 +1739,18 @@ export const MapLayers = {
       flW = Math.max(capsW(flHead), FSW + labW);
       hFl = 24 + kinds.length * LH + 6;
     }
-    const w = Math.min(KEY_W, Math.max(fW, flW, lut ? 196 - 2 * P : 0) + 2 * P);
+    // ── life's section, measured: the groups on the map now (life.ts) ──
+    const lHead = lifeRows.length ? Life.keyHead() : '';
+    let lW = 0, hL = 0;
+    if (lifeRows.length) {
+      ctx.font = fontUI(12);
+      const labW = Math.max(...lifeRows.map(r => ctx.measureText(r.name).width), lifeEx ? ctx.measureText(lifeEx).width : 0);
+      lW = Math.max(capsW(lHead), SW + labW);
+      hL = 24 + (lifeRows.length + (lifeEx ? 1 : 0)) * LH + 6;
+    }
+    const w = Math.min(KEY_W, Math.max(fW, flW, lW, lut ? 196 - 2 * P : 0) + 2 * P);
     const hHeat = lut ? 52 : 0;
-    const h = hHeat + hF + hFl;
+    const h = hHeat + hL + hF + hFl;
     const x = dim.cw - w - KEY_R, y = dim.ch - h - 12;
     ctx.fillStyle = T.panel; ctx.globalAlpha = .93; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1;
     ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.strokeRect(x + .5, y + .5, w - 1, h - 1);
@@ -1736,10 +1773,25 @@ export const MapLayers = {
     };
     if (lut) {
       Pop.heatKeyBody(ctx, x, y, w, T, lut);
-      if (hF || hFl) rule(y + hHeat);
+      if (hL || hF || hFl) rule(y + hHeat);
+    }
+    if (hL) {
+      const ly = y + hHeat;
+      head(lHead, ly, 'key:life', Life.infoTip());
+      ctx.font = fontUI(12); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      lifeRows.forEach((r, i) => {
+        const cy = ly + 24 + i * LH;
+        ctx.fillStyle = r.col; ctx.beginPath(); ctx.arc(x + P + 4, cy + 7, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = T.ink2; ctx.fillText(fitText(ctx, r.name, w - 2 * P - SW), x + P + SW, cy + 11);
+      });
+      if (lifeEx) {
+        ctx.fillStyle = T.ink3; ctx.font = 'italic ' + fontUI(12);
+        ctx.fillText(fitText(ctx, lifeEx, w - 2 * P), x + P, ly + 24 + lifeRows.length * LH + 11);
+      }
+      if (hF || hFl) rule(ly + hL);
     }
     if (hF) {
-      const fy = y + hHeat, colW = (w - 2 * P - (cols - 1) * GAP) / cols;
+      const fy = y + hHeat + hL, colW = (w - 2 * P - (cols - 1) * GAP) / cols;
       head(fHead, fy, 'key:fields', `<div class=t>${fName}</div><div class=m>${fInfo}</div>`);
       ctx.font = fontUI(12);
       list.forEach((f, i) => {
@@ -1757,7 +1809,7 @@ export const MapLayers = {
       if (hFl) rule(fy + hF);
     }
     if (hFl) {
-      const fy = y + hHeat + hF;
+      const fy = y + hHeat + hL + hF;
       head(flHead, fy, 'key:flows', `<div class=t>Flows</div><div class=m>${FLOW_INFO}</div>`);
       kinds.forEach((k, i) => {
         const cy = fy + 24 + i * LH;

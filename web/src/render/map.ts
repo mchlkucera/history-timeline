@@ -16,6 +16,7 @@ import { anyRegionOff } from './regions';
 import { EARLY_MA, EARLY_NAMES, EARLY_NOTE, THEIA_AT, earlyTexture, geoClock, iceLand, iceWash, isEarly, paintImpact } from './earlyearth';
 import { momentAt, stateAt } from './globe/eras';
 import { loadMotion, motionAt, motionFailed, motionMax, motionReady } from './paleomotion';
+import { Life, type LifeFrame } from './life';
 
 /* =============================================================================
    THE ATLAS TINT — why 1492 was a soup, and what it is now.
@@ -797,6 +798,7 @@ export const WorldMap = {
     for (let lon = -180; lon <= 180; lon += 30) { ctx.moveTo(this.px(lon), 0); ctx.lineTo(this.px(lon), this.MH); }
     for (let lat = -60; lat <= 85; lat += 30) { ctx.moveTo(0, this.py(lat)); ctx.lineTo(this.MW, this.py(lat)); }
     ctx.stroke(); ctx.globalAlpha = 1;
+    this._dim = dim;
     if (this.deep()) { this.renderDeep(ctx, s0, T, lightGround); return; }
     const paths = this.buildPaths(y);
     const solo = this.soloFeature();
@@ -846,7 +848,9 @@ export const WorldMap = {
     } else if (land) MapLayers.paintLand(ctx, land, scale, T, lightGround);
     ctx.globalAlpha = 1;
     ctx.restore();
-    MapLayers.paintUnder(ctx, this, dim);            // the wash and the Ideas/Tech fields (maplayers.ts)
+    // before the first atlas map the layers go OVER the bare land, below (an opaque cover would hide them)
+    const aA = this.atlasAlpha();
+    if (aA > 0) MapLayers.paintUnder(ctx, this, dim);   // the wash and the Ideas/Tech fields (maplayers.ts)
     ctx.save();
     ctx.translate(this.tx, this.ty); ctx.scale(scale, scale);
     if (states && wash) {
@@ -864,8 +868,10 @@ export const WorldMap = {
     if (!states || wash) MapLayers.veil(ctx, paths, y, scale, T, lightGround, states);
     if (states) this.labels(ctx, paths, dim, T); else this._lbl = [];
     ctx.restore(); ctx.textAlign = 'left';
-    MapLayers.paint(ctx, this, dim);                 // people and the fields' names (maplayers.ts)
-    MapLayers.paintKeys(ctx, dim);
+    if (aA > 0) {
+      MapLayers.paint(ctx, this, dim);               // people and the fields' names (maplayers.ts)
+      MapLayers.paintKeys(ctx, dim);
+    }
     // THE BIG NUMBER IS WHERE YOU ARE, NOT WHAT IS DRAWN. Everywhere else the
     // 32px readout is TimeStore — "where you are" app-wide, the same rule the
     // span views state outright about the red index. The map answered with the
@@ -877,7 +883,6 @@ export const WorldMap = {
     // there and this changes nothing; only the card's arrival left them apart,
     // and it is the reader's position that is right. The snapshot keeps its own
     // line: the lede below already says "Nearest snapshot to 184 — …".
-    const aA = this.atlasAlpha();
     if (aA < 1) {
       // BEFORE THE ATLAS: the plain map laid over it, opaque until the last
       // PRE_BAND years, so the states and their names fade in rather than pop
@@ -892,6 +897,10 @@ export const WorldMap = {
       ctx.stroke(); ctx.globalAlpha = 1 - aA;
       if (land) paintPlain(ctx, [{ p: land, alpha: 1 }], scale, T, lightGround);
       ctx.restore();
+      // THE LAYERS OVER THE BARE LAND: Life, Habitation from 10,000 BCE, people moving (Flows)
+      MapLayers.paintUnder(ctx, this, dim);
+      MapLayers.paint(ctx, this, dim);
+      MapLayers.paintKeys(ctx, dim);
       if (aA < 0.5) this._lbl = [];
     }
     this.readout();
@@ -1012,9 +1021,11 @@ export const WorldMap = {
       paintPlain(ctx, [{ p: solid, alpha: 1 }, ...fade], scale, T, lightGround, ice);
       ctx.filter = 'none'; ctx.globalAlpha = 1;
       ctx.restore();
+      this.paintLife(ctx, scale, T, lightGround, t, centreAt(t), solid);
       if (drawn && gone < 0.5) this.deepLabels(ctx, ma, s0, T, false, moving ? Math.min(t, 1000) : ma);
     }
     ctx.restore(); ctx.textAlign = 'left';
+    this.deepKeys(ctx);
     geoClock(ctx, T, this.cv.clientWidth, at, ageWords(at));
     this.readout();
     // by STEP, not by year: a deep moment and its snapshot's year are never
@@ -1027,6 +1038,30 @@ export const WorldMap = {
       : PALEO_NOTE[ma] || '';
     $('#capsule')!.innerHTML = `${near}${momentLine(at)}<b>${t > 1000 ? ageWords(t) : fmtMapYear(y)}.</b> ${note}${tail}`;
   },
+  /** The last paint's size (paint() sets it): the deep frame's keys and Life need it. */
+  _dim: null as null | { cw: number; ch: number; s0: number },
+  /**
+   * LIFE ON THE DEEP MAP (life.ts): the colonies ride the plates. Called with the
+   * world transform up, under the deep names; draws in screen space. `rot` is
+   * the frame's turn (centreAt), `land` the reconstruction to clip to.
+   */
+  paintLife(ctx: CanvasRenderingContext2D, scale: number, T: any, light: boolean, t: number, rot: number, land: Path2D | null) {
+    const d = this._dim; if (!d) return;
+    ctx.save();
+    ctx.scale(1 / scale, 1 / scale); ctx.translate(-this.tx, -this.ty);
+    const fr: LifeFrame = { tx: this.tx, ty: this.ty, s: scale, MW: this.MW, MH: this.MH, px: l => this.px(l), py: l => this.py(l),
+      cw: d.cw, ch: d.ch, deep: true, rot, t, land, T, light };
+    try { Life.paint(ctx, fr, () => { if (this.deep()) this.render(); }); } catch (e) { console.error(e); }
+    ctx.restore();
+  },
+  /** The map key and the Layers menu before history: MapLayers binds and resets on
+   *  the deep frame too (it draws nothing there but Life's section of the key). */
+  deepKeys(ctx: CanvasRenderingContext2D) {
+    const d = this._dim; if (!d) return;
+    MapLayers.paintUnder(ctx, this, d);
+    MapLayers.paint(ctx, this, d);
+    MapLayers.paintKeys(ctx, d);
+  },
   /**
    * BEFORE THE OLDEST RECONSTRUCTION: a drawn state (earlyearth.ts) laid over
    * the same pole-to-pole frame, so the scroll from molten Earth to Rodinia
@@ -1038,8 +1073,10 @@ export const WorldMap = {
     ctx.beginPath(); ctx.rect(0, 0, this.MW, this.MH); ctx.clip();
     this.paintAncient(ctx, t, T, lightGround, scale);
     ctx.restore();
+    this.paintLife(ctx, scale, T, lightGround, t, 0, null);
     this.deepLabels(ctx, ma, s0, T, molten);
     ctx.restore(); ctx.textAlign = 'left';
+    this.deepKeys(ctx);
     geoClock(ctx, T, this.cv.clientWidth, at, ageWords(at));
     this.readout();
     const pre = at > 4570 ? '<b>Before the Earth.</b> The map begins when it forms.<br>'
@@ -1336,7 +1373,9 @@ export const WorldMap = {
       if (this._eraPinned) return;
       const r0 = cv.getBoundingClientRect();
       const dn = this.deepNameAt(e.clientX - r0.left, e.clientY - r0.top);
+      const lt = dn ? '' : MapLayers.hitAt(e.clientX - r0.left, e.clientY - r0.top)?.tip || Life.tipAt(e.clientX - r0.left, e.clientY - r0.top);
       if (dn) showTip(e.clientX, e.clientY, `<div class=t>${dn.name}</div><div class=m>${fmtMapYear(this.year())} · click to read</div>`);
+      else if (lt) showTip(e.clientX, e.clientY, lt);
       else hideTip();
       cv.style.cursor = dn ? 'pointer' : '';
       return;
