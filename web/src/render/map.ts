@@ -555,7 +555,8 @@ export const WorldMap = {
    *  20 years a second — 1914 → 1938 can be read, a billion years is a minute.
    *  `back`: the gap behind the year, for a move into the past. */
   pace(year: number, back = false): number {
-    const i = MAP_STEPS.findIndex(st => back ? st.year >= year : st.year > year);
+    const v = tv(year), E = 1e-6;                    // in v: ty(tv(y)) is y only to float precision
+    const i = MAP_STEPS.findIndex(st => back ? tv(st.year) >= v - E : tv(st.year) > v + E);
     const lo = i > 0 ? tv(MAP_STEPS[i - 1].year) : i === 0 ? tv(YMIN) : tv(MAP_STEPS[MAP_STEPS.length - 1].year);
     const hi = i >= 0 ? tv(MAP_STEPS[i].year) : tv(YMAX);
     return Math.max(20, (hi - lo) / 2.5);
@@ -564,12 +565,12 @@ export const WorldMap = {
    *  and the arrow keys. It stops on a snapshot, so one gap's speed is never
    *  carried into the next (the 10 Ma → 3000 BCE gap is ~70,000 v wide). */
   scrubBy(s: number) {
-    const y = this.exactYear();
-    let v = tv(y) + this.pace(y, s < 0) * s;
-    const next = MAP_STEPS.find(st => st.year > y), prev = [...MAP_STEPS].reverse().find(st => st.year < y);
-    if (s > 0 && next) v = Math.min(v, tv(next.year));
-    if (s < 0 && prev) v = Math.max(v, tv(prev.year));
-    this.goYear(ty(v));
+    const y = this.exactYear(), v0 = tv(y), E = 1e-6, v = v0 + this.pace(y, s < 0) * s;
+    const next = MAP_STEPS.find(st => tv(st.year) > v0 + E);
+    const prev = [...MAP_STEPS].reverse().find(st => tv(st.year) < v0 - E);
+    if (s > 0 && next && v >= tv(next.year)) this.goYear(next.year);
+    else if (s < 0 && prev && v <= tv(prev.year)) this.goYear(prev.year);
+    else this.goYear(ty(v));
   },
   /**
    * THE MAP COVERS THE STAGE — it does not letterbox inside it.

@@ -2479,7 +2479,7 @@ export default function Lab() {
     if (!yearEdit) return;
     const y = parseYear(yearEdit.text, YREF);
     if (y === null) { setYearEdit({ text: yearEdit.text, bad: yearEdit.bad + 1 }); return; }
-    closeYearEdit(true);
+    closeYearEdit(false);
     scrubTo(Math.max(YMIN, Math.min(YMAX, y)), false);
   };
 

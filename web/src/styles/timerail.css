@@ -85,7 +85,16 @@
   padding-right: var(--tl-space-4);
   border-right: var(--tl-border) solid var(--tl-rule-soft);
 }
-#timerail > .tl-timerail__year { border-right: 0; position: relative; }
+/* between its two step groups the readout centres, the way a date sits
+   between runningreality's buttons */
+#timerail > .tl-timerail__year {
+  border-right: 0;
+  position: relative;
+  align-items: center;
+  text-align: center;
+  padding: 0 var(--tl-space-3);
+}
+#timerail > .tl-timerail__year .tl-year { text-align: center; }
 .tl-railstep {
   display: inline-flex;
   align-items: center;
@@ -104,7 +113,7 @@
   cursor: pointer;
   transition: background var(--tl-dur-fast) var(--tl-ease), color var(--tl-dur-fast) var(--tl-ease);
 }
-.tl-railstep:hover { background: var(--tl-hover); color: var(--tl-ink); }
+@media (hover: hover) { .tl-railstep:hover { background: var(--tl-hover); color: var(--tl-ink); } }
 .tl-railstep:active { background: var(--tl-selected); }
 .tl-railstep svg { width: 11px; height: 11px; flex: none; }
 .tl-railplay { display: inline-grid; margin-left: var(--tl-space-2); }
@@ -117,16 +126,20 @@
 
 /* ── THE YEAR TAKES A TYPED YEAR on the one-year views ──────────────────────── */
 #timerail > .tl-timerail__year[data-edit] { cursor: text; border-radius: var(--tl-radius-control); outline: none; }
-#timerail > .tl-timerail__year[data-edit=""]:hover { background: var(--tl-hover); }
+@media (hover: hover) {
+  #timerail > .tl-timerail__year[data-edit=""]:hover { background: var(--tl-hover); }
+  #timerail > .tl-timerail__year[data-edit=""]:hover [data-on="true"] .tl-year__era { display: none; }
+  #timerail > .tl-timerail__year[data-edit=""]:hover .tl-year__edit {
+    display: block;
+    font: var(--tl-w-medium) var(--tl-text-meta)/1.2 var(--tl-font-ui);
+    color: var(--tl-ink);
+    white-space: nowrap;
+  }
+}
 #timerail > .tl-timerail__year[data-edit]:focus-visible { box-shadow: inset 0 0 0 1.5px var(--tl-focus-ring); }
 .tl-year__edit { display: none; }
-#timerail > .tl-timerail__year[data-edit=""]:is(:hover, :focus-visible) [data-on="true"] .tl-year__era { display: none; }
-#timerail > .tl-timerail__year[data-edit=""]:is(:hover, :focus-visible) .tl-year__edit {
-  display: block;
-  font: var(--tl-w-medium) var(--tl-text-meta)/1.2 var(--tl-font-ui);
-  color: var(--tl-ink);
-  white-space: nowrap;
-}
+/* the hint stands above the bar, so the cell stops clipping while it edits */
+#timerail > .tl-timerail__year[data-edit="open"] { overflow: visible; }
 .tl-yearedit {
   position: absolute;
   inset: 6px var(--tl-space-2);
@@ -138,7 +151,7 @@
   height: 100%;
   min-width: 0;
   padding: 0 var(--tl-space-4);
-  border: 1.5px solid var(--tl-accent);
+  border: 1.5px solid var(--tl-ink-2);
   border-radius: var(--tl-radius-control);
   background: var(--tl-surface);
   color: var(--tl-ink);
@@ -176,7 +189,7 @@
 #timerail:is([data-mode="live"], [data-mode="span"]) > .tl-scale[data-grabbing] { cursor: grabbing; }
 .tl-index__knob { display: none; }
 #timerail[data-mode="live"] .tl-index__knob {
-  --knob: 14px;
+  --knob: 16px;
   display: block;
   position: absolute;
   left: 50%;
@@ -195,27 +208,27 @@
   position: absolute;
   top: 50%;
   width: 5px;
-  height: 8px;
-  margin-top: -4px;
+  height: 9px;
+  margin-top: -4.5px;
   background: var(--tl-accent);
 }
 #timerail[data-mode="live"] .tl-index__knob::before { right: calc(100% + 3px); clip-path: polygon(100% 0, 0 50%, 100% 100%); }
 #timerail[data-mode="live"] .tl-index__knob::after { left: calc(100% + 3px); clip-path: polygon(0 0, 100% 50%, 0 100%); }
 #timerail[data-mode="live"] > .tl-scale[data-grabbing] .tl-index__knob { background: var(--tl-accent-soft); }
 /* the year tag steps out from under the ring and its ▶ */
-#timerail[data-mode="live"] .tl-index__flag { left: 17px; }
+#timerail[data-mode="live"] .tl-index__flag { left: 18px; }
 @media (pointer: coarse) {
-  #timerail[data-mode="live"] .tl-index__knob { --knob: 18px; }
-  #timerail[data-mode="live"] .tl-index__flag { left: 20px; }
+  #timerail[data-mode="live"] .tl-index__knob { --knob: 20px; }
+  #timerail[data-mode="live"] .tl-index__flag { left: 21px; }
 }
+/* in the strip above the year labels, so a grip never covers "2000" */
 #timerail .tl-scale__span::before,
 #timerail .tl-scale__span::after {
   content: "";
   position: absolute;
-  top: 50%;
+  top: 3px;
   width: 9px;
-  height: 18px;
-  margin-top: -9px;
+  height: 16px;
   border: var(--tl-border) solid var(--tl-rule-strong);
   border-radius: 3px;
   background:
@@ -231,10 +244,14 @@
   .tl-railstep[data-rung="0"] { display: none; }
 }
 @media (max-width: 759px) {
-  /* a phone keeps one step each side, chevron only, and Play */
+  /* a phone keeps one step each side, chevron only, and Play: narrow but the
+     rail's full height to hit, so the scale keeps most of the width */
+  #timerail { --tl-rail-readout: 100px; }
   .tl-railstep:not([data-rung="1"]) { display: none; }
   .tl-railstep .tl-railstep__n { display: none; }
-  #timerail > .tl-railsteps { padding: 0; }
+  #timerail > .tl-railsteps { padding: 0; align-items: stretch; }
+  #timerail > .tl-railsteps .tl-railstep { height: auto; min-width: 24px; padding: 0; }
+  #timerail > .tl-railsteps .tl-railplay { align-self: center; }
   #timerail > .tl-railsteps[data-side="fwd"] { padding-right: var(--tl-space-1); }
   .tl-railplay { margin-left: 0; }
 }
