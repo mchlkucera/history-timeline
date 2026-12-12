@@ -18,7 +18,7 @@
    without dragging three.js into the first-paint bundle.
    ============================================================================= */
 
-import { BELIEFS, EVENTS, GEO, PLACES, POLITIES, evId, CATBY, LANES, fmtRange, fmtYear, pip, sharpnessOf, clamp } from './shared';
+import { BELIEFS, EVENTS, atlasLoaded, geoExact, PLACES, POLITIES, evId, CATBY, LANES, fmtRange, fmtYear, pip, sharpnessOf, clamp } from './shared';
 // The event corpus's note table, keyed by title. Not routed through shared.ts:
 // nothing else needs it, and shared.ts re-exports EVENTS because every renderer
 // draws them — this is read in exactly one place, by describe().
@@ -515,10 +515,13 @@ export const aliveAt = (s: Subject, year: number) => year >= s.start && year <= 
    costs up to 121 point-in-polygon tests, and only the first ask pays.
 --------------------------------------------------------------------------- */
 const placeMemo = new Map<string, Place | null>();
+// The atlas lands a year at a time; a centroid taken before its year arrived is retaken.
+let placeMemoAt = -1;
 
 export function placeOf(s: Subject | null): Place | null {
   if (!s) return null;
   if (s.place) return s.place;                       // a map click carries its own
+  if (placeMemoAt !== atlasLoaded()) { placeMemo.clear(); placeMemoAt = atlasLoaded(); }
   const seen = placeMemo.get(s.id);
   if (seen !== undefined) return seen;
   const p = computePlace(s);
@@ -555,14 +558,14 @@ function polityCentroid(pid: string): Place | null {
   const a = ALIAS.get(pid);
   if (!a) return null;
   const years = Object.keys(a.match).map(Number)
-    .filter(y => (a.match[String(y)] || []).length && GEO[y]);
+    .filter(y => (a.match[String(y)] || []).length && geoExact(y)?.length);
   if (!years.length) return null;
   const mid = Math.round((a.start + a.end) / 2);
   years.sort((p, q) => Math.abs(p - mid) - Math.abs(q - mid));
   for (const y of years) {
     const want = new Set(a.match[String(y)]);
     let big: any = null;
-    for (const f of GEO[y]) if (want.has(f.sov) || want.has(f.name)) if (!big || f.area > big.area) big = f;
+    for (const f of geoExact(y)!) if (want.has(f.sov) || want.has(f.name)) if (!big || f.area > big.area) big = f;
     if (!big) continue;
     const pt = interiorPoint(big);
     if (pt) return { lon: pt[0], lat: pt[1], label: a.name };

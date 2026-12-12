@@ -27,6 +27,24 @@ const worldsSrc = fs.readFileSync(path.join(proto, 'worlds.js'), 'utf8');
 const WORLDS = unwrap(worldsSrc, 'WORLDS');
 fs.writeFileSync(path.join(out, 'worlds.json'), JSON.stringify(WORLDS));
 
+// ---- the same atlas, one file per snapshot year (public/data/atlas/<year>.json) ----
+// The browser fetches only the year the map shows, then its neighbours; worlds.json
+// stays for the scripts (build-polities, audit-coverage) that read every year at once.
+const atlasDir = path.join(out, 'atlas');
+fs.rmSync(atlasDir, { recursive: true, force: true });
+fs.mkdirSync(atlasDir, { recursive: true });
+const atlasYears = Object.keys(WORLDS).map(Number).sort((a, b) => a - b);
+for (const y of atlasYears) fs.writeFileSync(path.join(atlasDir, `${y}.json`), JSON.stringify(WORLDS[String(y)]));
+// shared.ts compiles the year list in (ATLAS_YEARS); a drift would 404 a year at runtime.
+{
+  const shared = fs.readFileSync(path.resolve(here, '../src/render/shared.ts'), 'utf8');
+  const m = shared.match(/ATLAS_YEARS[^=]*=\s*Object\.freeze\(\[([^\]]*)\]/);
+  const compiled = m ? m[1].split(',').map((s) => s.trim()).filter(Boolean).map(Number) : [];
+  if (compiled.join() !== atlasYears.join()) {
+    throw new Error(`ATLAS_YEARS in src/render/shared.ts (${compiled}) has drifted from worlds.js (${atlasYears})`);
+  }
+}
+
 // ---- datasets (one `const X=...;` per line) ----
 const dsSrc = fs.readFileSync(path.join(proto, 'datasets.js'), 'utf8');
 const NAMES = ['LIVES', 'CATMAP', 'POLIS', 'BELIEF', 'POPDATA', 'PLACEMAP'];
@@ -40,7 +58,7 @@ for (const name of NAMES) {
 fs.writeFileSync(path.join(out, 'datasets.json'), JSON.stringify(datasets));
 
 const kb = (p) => (fs.statSync(p).size / 1024).toFixed(0) + ' KB';
-console.log('worlds.json  ', Object.keys(WORLDS).length, 'snapshots,', kb(path.join(out, 'worlds.json')));
+console.log('worlds.json  ', Object.keys(WORLDS).length, 'snapshots,', kb(path.join(out, 'worlds.json')), '+ atlas/<year>.json ×', atlasYears.length);
 console.log('datasets.json', NAMES.map((n) => `${n}:${Array.isArray(datasets[n]) ? datasets[n].length : Object.keys(datasets[n]).length}`).join(' '), kb(path.join(out, 'datasets.json')));
 
 // ---- relations (spreads + weighted links) ----

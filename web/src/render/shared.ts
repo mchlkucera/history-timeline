@@ -17,7 +17,7 @@ export let BELIEFS: any = { systems: [] };
 export let POPS: any = null;
 export let PLACES: Record<string, any> = {};
 
-export let WORLDS: Record<string, any[]> = {};
+export const WORLDS: Record<string, any[]> = {};
 
 /**
  * THE EIGHTEEN SNAPSHOT YEARS, COMPILED IN — the one thing the atlas used to
@@ -70,11 +70,33 @@ export const GEO: Record<number, any[]> = new Proxy(_geo, {
   get(t, k, r) {
     if (typeof k === 'string') {
       const y = +k;
-      if (Number.isInteger(y) && String(y) === k) return ensureGeo(y);
+      if (Number.isInteger(y) && String(y) === k) return geoOrNearest(y);
     }
     return Reflect.get(t, k, r);
   },
 });
+
+/** The atlas arrives a year at a time, so a year still downloading answers with the
+ *  nearest year that has arrived: a scrubbed map keeps borders instead of flashing an
+ *  empty sea, and the arrival repaints through onAtlas. geoExact() never stands in. */
+function geoOrNearest(y: number): any[] | undefined {
+  const g = ensureGeo(y);
+  if (g !== NO_GEOMETRY) return g;
+  wantYear(y);
+  let best: number | null = null;
+  for (const yy of YEARS) if (WORLDS[String(yy)] && (best === null || Math.abs(yy - y) < Math.abs(best - y))) best = yy;
+  return best === null ? g : ensureGeo(best);
+}
+
+/** One snapshot's own geometry, or NO_GEOMETRY while it downloads (and asks for it).
+ *  For readers that memoise what they build from it and must not latch a neighbour. */
+export function geoExact(y: number): any[] | undefined {
+  const g = ensureGeo(y);
+  if (g === NO_GEOMETRY) wantYear(y);
+  return g;
+}
+/** How many snapshot years have arrived (0–18); a memo keyed on it rebuilds as they land. */
+export const atlasLoaded = () => YEARS.reduce((n, y) => n + (WORLDS[String(y)] ? 1 : 0), 0);
 
 /** Decode one snapshot, memoised. The biggest of the eighteen (1600, 617
  *  features) measures 1.7 ms — which is why this can be done on demand. */
@@ -191,15 +213,13 @@ export function initData(ds: Datasets) {
 ============================================================================= */
 export type AtlasState = 'idle' | 'loading' | 'ready' | 'failed';
 let _atlas: AtlasState = 'idle';
-let _atlasAt = 0;
-let _atlasP: Promise<boolean> | null = null;
 const _atlasSubs = new Set<(ok: boolean) => void>();
 /** how long a failure stands before the next ensureAtlas() is allowed to retry */
 const ATLAS_RETRY_MS = 4000;
 
 /** 'idle' | 'loading' | 'ready' | 'failed' — what a view can honestly say. */
 export const atlasState = () => _atlas;
-/** true once GEO can answer with real geometry. */
+/** true once GEO can answer with real geometry (at least one snapshot year is here). */
 export const hasAtlas = () => _atlas === 'ready';
 /** Fires once per resolution, with whether it worked. Returns an unsubscribe. */
 export function onAtlas(fn: (ok: boolean) => void) {
@@ -209,6 +229,14 @@ export function onAtlas(fn: (ok: boolean) => void) {
 function announceAtlas(ok: boolean) {
   for (const f of [..._atlasSubs]) { try { f(ok); } catch (e) { console.error(e); } }
 }
+// Years landing in one burst repaint once, not once each.
+let _annT: ReturnType<typeof setTimeout> | null = null;
+let _annOk = false;
+function queueAnnounce(ok: boolean) {
+  _annOk = _annOk || ok;
+  if (_annT) return;
+  _annT = setTimeout(() => { const v = _annOk; _annT = null; _annOk = false; announceAtlas(v); }, 0);
+}
 
 type IdleDeadline = { timeRemaining(): number };
 const idle = (fn: (d?: IdleDeadline) => void, timeout = 400) => {
@@ -216,48 +244,105 @@ const idle = (fn: (d?: IdleDeadline) => void, timeout = 400) => {
   else setTimeout(fn, 1);
 };
 
+// public/data/atlas/<year>.json, one per snapshot (build-data.mjs). worlds.json split:
+// the map's first frame waits on ~30 KB instead of the whole atlas.
+const _inflight = new Map<number, Promise<boolean>>();
+const _failAt = new Map<number, number>();
+/** years a reader asked for while missing: their arrival must repaint */
+const _wanted = new Set<number>();
+const recentlyFailed = (y: number) => Date.now() - (_failAt.get(y) ?? -Infinity) < ATLAS_RETRY_MS;
+
+/** The snapshot nearest a year — what the map opens on for TimeStore.year. */
+function nearestSnapshot(y: number) {
+  let best = YEARS[0];
+  for (const s of YEARS) if (Math.abs(s - y) < Math.abs(best - y)) best = s;
+  return best;
+}
+
 /**
- * Fetch and hold the atlas. Idempotent, and safe to call from anywhere: the
- * in-flight promise is shared. A failure stands for ATLAS_RETRY_MS before the
- * next caller is allowed to try again, so a flaky first byte does not cost the
- * reader the map for the rest of the session — and a permanently missing file
- * cannot be hammered by a repainting view.
+ * Fetch and hold one snapshot year. Idempotent: the in-flight promise is shared.
+ * A failure stands for ATLAS_RETRY_MS before the next caller may try again, so a
+ * permanently missing file cannot be hammered by a repainting view.
  */
-export function ensureAtlas(): Promise<boolean> {
-  if (_atlas === 'ready') return Promise.resolve(true);
-  const stale = _atlas === 'failed' && Date.now() - _atlasAt > ATLAS_RETRY_MS;
-  if (_atlasP && !stale) return _atlasP;
-  _atlas = 'loading';
-  return (_atlasP = (async () => {
+function fetchYear(y: number): Promise<boolean> {
+  if (WORLDS[String(y)]) return Promise.resolve(true);
+  const p0 = _inflight.get(y); if (p0) return p0;
+  if (recentlyFailed(y)) return Promise.resolve(false);
+  if (_atlas !== 'ready') _atlas = 'loading';
+  const p = (async () => {
     try {
-      const r = await fetch('/data/worlds.json');
-      if (!r.ok) throw new Error(`worlds.json → HTTP ${r.status}`);
-      WORLDS = await r.json();
-      _atlas = 'ready'; _atlasAt = Date.now();
-      if (process.env.NODE_ENV !== 'production') {
-        const keys = Object.keys(WORLDS).map(Number).sort((a, b) => a - b);
-        if (keys.length !== YEARS.length || keys.some((y, i) => y !== YEARS[i])) {
-          console.warn('[atlas] ATLAS_YEARS has drifted from worlds.json', { compiled: YEARS, file: keys });
-        }
-      }
-      announceAtlas(true);
-      warmGeo();
+      const r = await fetch(`/data/atlas/${y}.json`);
+      if (!r.ok) throw new Error(`atlas/${y}.json → HTTP ${r.status}`);
+      WORLDS[String(y)] = await r.json();
+      _failAt.delete(y);
+      const first = _atlas !== 'ready';
+      _atlas = 'ready';
+      if (first || _wanted.has(y)) queueAnnounce(true);
+      else idle(() => { ensureGeo(y); });          // prefetched: decode before anyone asks
+      _wanted.delete(y);
       return true;
     } catch (e) {
       console.error('[atlas] ' + String((e as Error)?.message || e));
-      _atlas = 'failed'; _atlasAt = Date.now();
-      announceAtlas(false);
+      _failAt.set(y, Date.now());
+      if (_atlas !== 'ready' && [..._inflight.keys()].every(k => k === y)) {
+        _atlas = 'failed';
+        queueAnnounce(false);
+      }
       return false;
+    } finally {
+      _inflight.delete(y);
     }
-  })());
+  })();
+  _inflight.set(y, p);
+  return p;
+}
+
+/** A year first, then the two snapshots either side of it. Resolves with the year's own result. */
+async function loadAround(y: number): Promise<boolean> {
+  const ok = await fetchYear(y);
+  const i = YEARS.indexOf(y);
+  for (const j of [i - 1, i + 1, i - 2, i + 2]) if (j >= 0 && j < YEARS.length) void fetchYear(YEARS[j]);
+  return ok;
+}
+
+let _restArmed = false;
+/** The remaining years, nearest first, one per idle — only once something has drawn borders. */
+function armRest(from: number) {
+  if (_restArmed) return;
+  _restArmed = true;
+  const order = YEARS.slice().sort((a, b) => Math.abs(YEARS.indexOf(a) - YEARS.indexOf(from)) - Math.abs(YEARS.indexOf(b) - YEARS.indexOf(from)));
+  const step = () => {
+    const next = order.find(y => !WORLDS[String(y)] && !_inflight.has(y) && !recentlyFailed(y));
+    if (next === undefined) { _restArmed = false; return; }
+    void fetchYear(next).then(() => idle(step, 1500));
+  };
+  idle(step, 1500);
+}
+
+/** A reader looked at a year that has not arrived: fetch it first, its neighbours next, the rest on idle. */
+function wantYear(y: number) {
+  if (!_atlasSet.has(y) || WORLDS[String(y)]) return;
+  _wanted.add(y);
+  if (!_inflight.has(y)) void loadAround(y);
+  armRest(y);
+}
+
+/**
+ * Make sure the atlas can answer: the snapshot nearest TimeStore.year and its
+ * neighbours. Resolves true once any year is in hand. Idempotent and safe to call
+ * on every paint; failures stand for ATLAS_RETRY_MS (see fetchYear).
+ */
+export function ensureAtlas(): Promise<boolean> {
+  if (_atlas === 'ready') return Promise.resolve(true);
+  return loadAround(nearestSnapshot(TimeStore.year)).then(() => hasAtlas());
 }
 
 let _armed = false;
 /**
- * THE PREFETCH. Call with no argument after first paint: the atlas is fetched
- * on the first idle the browser has, so opening the map later is instant in
- * practice rather than merely correct. Call with `true` from something that is
- * looking at borders RIGHT NOW.
+ * THE PREFETCH. Call with no argument after first paint: the snapshot the map
+ * would open on (and its neighbours) is fetched on the first idle the browser
+ * has, so opening the map later is instant in practice rather than merely
+ * correct. Call with `true` from something that is looking at borders RIGHT NOW.
  */
 export function warmAtlas(now = false): void {
   if (now) { void ensureAtlas(); return; }
@@ -267,24 +352,6 @@ export function warmAtlas(now = false): void {
   // one frame first: rAF fires before paint, so the idle is queued from a
   // callback that is already past React's commit and lands after the pixels.
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go); else go();
-}
-
-/**
- * Decode the remaining snapshots one at a time in idle slices, so the reader
- * who opens the map two seconds later never decodes anything at all. Each
- * slice is one snapshot — 0.2–1.7 ms — and it stops the moment the browser
- * says the idle period is spent.
- */
-function warmGeo() {
-  let i = 0;
-  const step = (d?: IdleDeadline) => {
-    while (i < YEARS.length) {
-      ensureGeo(YEARS[i++]);
-      if (d && d.timeRemaining() < 2) break;
-    }
-    if (i < YEARS.length) idle(step);
-  };
-  idle(step);
 }
 
 // ---------- shared helpers ----------

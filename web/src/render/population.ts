@@ -25,7 +25,7 @@
 // legacy carto* ids accepted as a fallback so this survives the shell rewrite either way.
 
 import {
-  $, GEO, POPS, TimeStore, clamp, fitCanvas, fmtYear, fontUI, hideTip, reduceMotion, repaintOnFonts, showTip,
+  $, geoExact, POPS, TimeStore, clamp, fitCanvas, fmtYear, fontUI, hideTip, reduceMotion, repaintOnFonts, showTip,
   tokens, type Tokens,
 } from './shared';
 import { stageHeight } from './frame';
@@ -277,7 +277,7 @@ const MPD = 4, MASK_W = 360 * MPD, MASK_H = 145 * MPD;
 let MASK: Uint8Array | null = null;
 function buildMask(): Uint8Array | null {
   if (MASK) return MASK;
-  const geo = GEO[1994]; if (!geo || !geo.length) return null;
+  const geo = geoExact(1994); if (!geo || !geo.length) return null;
   const c = document.createElement('canvas'); c.width = MASK_W; c.height = MASK_H;
   const x = c.getContext('2d', { willReadFrequently: true }); if (!x) return null;
   x.fillStyle = '#fff';
@@ -846,7 +846,7 @@ export const Pop = {
     // still on it (they are drawn after the clip is restored). Same failure map.ts
     // documents at buildPaths(); GEO's arrays are built once and never replaced, so
     // identity is the honest key.
-    const geo = GEO[1994] || [];
+    const geo = geoExact(1994) || [];
     // In DEGREES (x = lon + 180, y = 85 − lat) and drawn under a scale, so a
     // zoom or a pan never rebuilds it.
     if (!this._path || this._pg !== geo) {
