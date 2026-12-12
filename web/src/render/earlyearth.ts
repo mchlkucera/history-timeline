@@ -119,7 +119,7 @@ export function earlyTexture(ma: number, light: boolean, sea: string, land: stri
   const [sL, sC] = hexOklch(sea);
   const anox = oklchHex(clamp(sL + (light ? 0 : 0.02), 0, 1), Math.max(sC, light ? 0.03 : 0.025), 172);
   const deep = rgb(mix(sea, anox, st.anoxic));
-  const shelf = lerp3(deep, rgb(land), 0.3);
+  const shelf = lerp3(deep, rgb(land), 0.4);
   const landA = rgb(land);
   const [lL, lC, lh] = hexOklch(land);
   const landB = rgb(oklchHex(clamp(lL - (light ? 0.05 : 0.04), 0, 1), lC, lh));
@@ -130,7 +130,7 @@ export function earlyTexture(ma: number, light: boolean, sea: string, land: stri
   const thr = LAND_THR[ma] ?? 0.7;
   const iceLat = 90 - st.ice * 60;
   const volcanic = ma >= 4300, steam = ma >= 4300;
-  const fN = molten ? field('pool', 2.6, 5, 11) : field('land', 2.2, 5, 3);
+  const fN = molten ? field('pool', 2.6, 5, 11) : field('land', 2.2, 6, 3);
   const fR = molten ? field('vein', 3.2, 4, 23, true) : null;
   const fG = !molten && volcanic ? field('glow', 6, 3, 41) : null;
   const fI = !molten && st.ice > 0 ? field('ice', 4, 3, 57) : null;
@@ -148,9 +148,9 @@ export function earlyTexture(ma: number, light: boolean, sea: string, land: stri
         col = heat < 0.3 ? lerp3(crust, ember, heat / 0.3)
           : heat < 0.7 ? lerp3(ember, lava, (heat - 0.3) / 0.4) : lerp3(lava, hot, (heat - 0.7) / 0.3);
       } else {
-        const isLand = sstep(thr - 0.006, thr + 0.006, n);
-        const sw = lerp3(deep, shelf, sstep(thr - 0.035, thr, n) * 0.6);
-        const lc = lerp3(landA, landB, sstep(thr, thr + 0.12, n));
+        const isLand = sstep(thr - 0.004, thr + 0.004, n);
+        const sw = lerp3(deep, shelf, sstep(thr - 0.012, thr, n) * 0.7);
+        const lc = lerp3(landA, landB, sstep(thr + 0.02, thr + 0.14, n) * 0.5);
         col = lerp3(sw, lc, isLand);
         if (fG) col = lerp3(col, glowC, sstep(0.68, 0.75, at(fG)) * 0.85 * isLand);
         if (fI) col = lerp3(col, ice, sstep(iceLat - 3, iceLat + 3, latA + (at(fI) - 0.5) * 16) * 0.92);
