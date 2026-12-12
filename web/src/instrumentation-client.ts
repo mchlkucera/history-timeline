@@ -1,4 +1,5 @@
 import posthog from 'posthog-js';
+import './sw-register';   // the offline/installable layer (public/sw.js); production only
 
 /* PostHog, EU cloud, organization "History Timeline". The project token is a
    public write-only key, but it still comes from the environment
